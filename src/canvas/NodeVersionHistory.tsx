@@ -39,6 +39,7 @@ interface VersionListing {
 /** One inventory request per content change, never per node or pointer movement. */
 export function useNodeVersionCounts(projectId: string, enabled: boolean) {
   const [counts, setCounts] = useState<Record<string, number>>({});
+  useEffect(() => setCounts({}), [projectId]);
   useEffect(() => {
     if (!enabled) return;
     const client = creationClient(projectId);
@@ -48,7 +49,6 @@ export function useNodeVersionCounts(projectId: string, enabled: boolean) {
       ticket = 0;
     let timer: ReturnType<typeof setTimeout>;
     const abort = new AbortController();
-    setCounts({});
     const update = (snapshot: ProjectSnapshot) => {
       const next = JSON.stringify([
         snapshot.assets.map((asset) => asset.id),

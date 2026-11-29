@@ -14,13 +14,19 @@ export function CanvasSourceCard({
   selected,
   disabled,
   onSelect,
+  onOpen,
+  selectable = true,
   preview = true,
 }: {
   item: CanvasSource;
   projectId: string;
   selected: boolean;
   disabled: boolean;
-  onSelect: () => void;
+  onSelect: (event?: React.MouseEvent) => void;
+  /** Optional body click, e.g. a picker that toggles on the whole card. */
+  onOpen?: (event?: React.MouseEvent) => void;
+  /** Off when the whole card is the toggle and no corner checkbox is needed. */
+  selectable?: boolean;
   /** Off for the open canvas: its media is already on screen. */
   preview?: boolean;
 }) {
@@ -52,7 +58,7 @@ export function CanvasSourceCard({
   return (
     <MediaCard
       title={item.title}
-      src={src}
+      src={preview ? src : item.main.src}
       icon={
         item.kind === "subject"
           ? "subject"
@@ -76,7 +82,9 @@ export function CanvasSourceCard({
       }
       selected={selected}
       disabled={disabled}
+      selectable={selectable}
       onSelect={onSelect}
+      onOpen={onOpen}
     />
   );
 }

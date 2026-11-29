@@ -19,6 +19,13 @@ export function useCanvasWheelBoundary(
     let pointer = { x: 0, y: 0 };
     const wheel = (event: WheelEvent) => {
       if (!(event.ctrlKey || event.metaKey)) return;
+      // Editors with their own time-axis zoom handle the event locally. The
+      // document capture listener must not consume it before it reaches them.
+      if (
+        event.target instanceof Element &&
+        event.target.closest("[data-local-wheel-zoom]")
+      )
+        return;
       // A React wheel handler can be passive. Capture natively so browser page
       // zoom is cancelled even over controls rendered through a portal.
       event.preventDefault();

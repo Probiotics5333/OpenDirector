@@ -21,6 +21,7 @@ const api: Record<string, ProxyOptions> = {
 
 // Machine-local toolchains and project data are not frontend source files.
 const ignoredDirectories = [
+  "**/.cache/**",
   "**/.toolchain/**",
   "**/.venv/**",
   "**/projects/**",

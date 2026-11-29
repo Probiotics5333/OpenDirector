@@ -221,7 +221,15 @@ class ProjectCatalog:
             except Timeout:
                 # Ordinary publication leaves the directory in place. Its
                 # atomic manifest still names a complete immutable commit.
-                return self._find(None, project_id)
+                for attempt in range(4):
+                    try:
+                        return self._find(None, project_id)
+                    except ProjectError as error:
+                        # Windows can deny opening a manifest while another
+                        # process atomically replaces it. A scan then misses it.
+                        if error.status != 404 or attempt == 3:
+                            raise
+                        time.sleep(0.01)
         with self.local.transaction() as db:
             self._recover()
             return self._find(db, project_id)

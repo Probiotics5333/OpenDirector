@@ -104,7 +104,11 @@ def provider_failure(value, *, stage, headers=None, http_status=None, secrets=()
     diagnostic = error.get('message', '')
     diagnostic = diagnostic[:8192].lower() if isinstance(diagnostic, str) else ''
     if http_status in {400, 422} and category == 'input':
-        if 'reference_audio cannot be the only reference' in diagnostic:
+        if re.search(r'\b(?:video|image|audio) item with \d+ embedding tokens, which exceeds the pre-allocated encoder cache size \d+', diagnostic):
+            category, code = 'reference', 'multimodal_encoder_budget'
+            message = '参考素材超过模型服务的多模态编码预算。'
+            suggestion = '请检查模型服务的编码预算或调整参考素材。'
+        elif 'reference_audio cannot be the only reference' in diagnostic:
             category, message = 'reference', '音频参考不能单独使用，请搭配参考图片。'
             suggestion = '保留当前输入，添加参考图片后再生成。'
         elif re.search(r'(?:not support|unsupported|not supported)', diagnostic) and re.search(r'(?:reference_(?:image|video|audio)|image_url|video_url|audio_url|input_audio)', diagnostic):
@@ -173,9 +177,16 @@ async def checked(response, *, stage, secrets=()):
         http_status=response.status_code, secrets=secrets, expected_task_id=expected_task_id)
 
 
-def transport_failure(stage, *, timeout=False, status=None):
+def transport_failure(stage, *, timeout=False, status=None, kind=None):
     context = MODEL_JOB_CONTEXT.get()
-    logger.error(f'model.error {json.dumps({"project_id": context[0] if context else None, "job_id": context[1] if context else None, "stage": stage, "error_type": "TimeoutException" if timeout else "HTTPError"})}')
+    logger.error(f'model.error {json.dumps({"project_id": context[0] if context else None, "job_id": context[1] if context else None, "stage": stage, "error_type": kind or ("TimeoutException" if timeout else "HTTPError")})}')
+    if stage == 'check':
+        connect = kind in {'ConnectError', 'ConnectTimeout', 'ProxyError'}
+        code, message = (('chat_connect', '无法连接模型服务。') if connect else
+                         ('chat_timeout', '模型服务未在时限内返回。') if timeout else
+                         ('chat_disconnected', '模型服务连接中断。'))
+        return GenerationError(GenerationFailure(category='temporary', stage=stage, providerCode=code,
+            message=message, suggestion='请检查模型服务和网络后重试。'), status=504 if timeout else 503)
     unknown = stage == 'submit'
     return GenerationError(GenerationFailure(category='submission_unknown' if unknown else 'temporary', stage=stage,
         message='生成请求的提交结果不明。' if unknown else '生成服务连接超时或中断。',
@@ -189,4 +200,4 @@ def protocol_failure(stage, *, message='生成服务返回了无法识别或不�
     unknown = stage == 'submit'
     return GenerationError(GenerationFailure(category='submission_unknown' if unknown else 'protocol', stage=stage,
         message=message,
-        suggestion=suggestion or ('请先核对请求是否已被接收，避免重复生成。' if unknown else '请核对原任务状态和接口协议。')))
+        suggestion=suggestion or ('请先核对请求是否已被接收，避免重复生成。' if unknown else '请检查模型服务的响应格式。' if stage == 'check' else '请核对原任务状态和接口协议。')))

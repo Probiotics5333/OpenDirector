@@ -31,8 +31,8 @@ DELIVERY_GUIDANCE = ('Inspect this existing asset directly. Local copies and ext
 COLLECTIONS = {'canvas_item': 'canvasItems', 'generation_spec': 'generationSpecs',
                'reference': 'references', 'editor_document': 'editorDocuments',
                'asset': 'assets', 'job': 'jobs', 'result': 'results'}
-DOWNSTREAM = {'text': {'text', 'image', 'video'}, 'image': {'text', 'image', 'video', 'audio', 'timeline', 'subject'},
-              'video': {'text', 'video', 'timeline', 'subject'}, 'audio': {'text', 'video', 'audio', 'timeline'},
+DOWNSTREAM = {'text': {'text', 'image', 'video'}, 'image': {'text', 'image', 'video', 'audio', 'timeline', 'subject', 'character_workshop'},
+              'video': {'text', 'video', 'timeline', 'subject', 'character_workshop'}, 'audio': {'text', 'video', 'audio', 'timeline'},
               'subject': {'image', 'video', 'audio'}}
 
 
@@ -345,6 +345,19 @@ class CreationCanvas:
         validate_frame_reference_limit(result)
         from opendirector.application.subject_library import SubjectLibrary
         SubjectLibrary(self.projects).validate_imports(before, result)
+        for doc in result.editorDocuments:
+            if doc.kind == 'character_workshop':
+                old = next((d for d in before.editorDocuments if d.id == doc.id), None)
+                anchors = {a.id:a for s in old.data.segments for b in s.bindings for a in b.anchors} if old else {}
+                if any(anchors.get(a.id) != a for s in doc.data.segments for b in s.bindings for a in b.anchors):
+                    raise ContractError('role_restricted', 'Create video anchors through the workshop service.', doc.id)
+                if doc.data.operations != (old.data.operations if old else {}):
+                    raise ContractError('role_restricted', 'Workshop receipts are written by the service.', doc.id)
+                if doc.data.runs != (old.data.runs if old else ()) or doc.data.export is not None and (old is None or doc.data.export != old.data.export):
+                    raise ContractError('role_restricted', 'Execution evidence is written by the workshop service.', doc.id)
+                retained={s.id:s.resultClips for s in old.data.segments} if old else {}
+                if any(s.resultClips and s.resultClips!=retained.get(s.id) for s in doc.data.segments):
+                    raise ContractError('role_restricted', 'Retained results are edited by the workshop service.', doc.id)
         previous_inputs = {value.id: value for doc in before.editorDocuments for value in doc.inputConnections}
         items = {item.id: item for item in result.canvasItems}
         for doc in result.editorDocuments:

@@ -83,7 +83,7 @@ export function useWorkspaceRuntime(): WorkspaceRuntime {
     () => ({ projectId: doc.id, sources: liveCanvasSources(doc) }),
     [doc],
   );
-  const versionCounts = useNodeVersionCounts(doc.id, ready && !store.switching);
+  const versionCounts = useNodeVersionCounts(doc.id, ready && !store.switching && runtime.editing?.type !== "character_workshop");
   const switchPending = useRef(false);
   const revealCreatedNodes = useRef<(nodes: CanvasNode[], allNodes: CanvasNode[]) => void>(() => {});
   const viewportMoving = useRef(false);

@@ -45,6 +45,38 @@ const icons: Record<string, ReactNode> = {
       <path d="M7 18v-1a5 5 0 0 1 10 0v1Z" />
     </>
   ),
+  character_workshop: (
+    <>
+      <circle cx="12" cy="8" r="3" />
+      <path d="M7 19v-1a5 5 0 0 1 10 0v1M3 9V5h4M3 5l3 3M21 15v4h-4m4 0-3-3" />
+    </>
+  ),
+  /** Draw a frame around a person: the workshop's select tool. */
+  selectPerson: (
+    <>
+      <rect
+        x="3.2"
+        y="3.2"
+        width="17.6"
+        height="17.6"
+        rx="2"
+        strokeDasharray="3.2 2.6"
+      />
+      <circle cx="12" cy="10.4" r="2.1" />
+      <path d="M8.8 17.9a3.2 3.2 0 0 1 6.4 0" />
+    </>
+  ),
+  split: (
+    <>
+      <path d="M12 3v18M3 8h5v8H3M21 8h-5v8h5" />
+      <path d="m8 10 3 2-3 2m8-4-3 2 3 2" />
+    </>
+  ),
+  mergeClips: (
+    <>
+      <path d="M3 6h6v12H3M21 6h-6v12h6M9 12h6m-3-3 3 3-3 3" />
+    </>
+  ),
   /** A round smiling face: the identification-driven face preset. */
   face: (
     <>
@@ -362,6 +394,8 @@ const icons: Record<string, ReactNode> = {
     </>
   ),
   fullscreen: <path d="M3 9V3h6m6 0h6v6M3 15v6h6m6 0h6v-6" />,
+  maximizeWindow: <rect x="5" y="5" width="14" height="14" rx="1" />,
+  restoreWindow: <path d="M9 6V4h11v11h-2M4 9h11v11H4z" />,
   exitFullscreen: <path d="M9 3v6H3m12-6v6h6M9 21v-6H3m12 6v-6h6" />,
   volume: (
     <>

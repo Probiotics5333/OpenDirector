@@ -4,6 +4,7 @@ import type {
   AssetRef,
   BatchPayloadInput,
   CanvasItem,
+  CharacterWorkshopDocument,
   CommandInput,
   CommandReceipt,
   GenerationSpec,
@@ -101,6 +102,8 @@ export class CreationClient {
     promise: Promise<{ commandId: string; state: "applied" | "undone" }[]>;
   };
   private listeners = new Set<(snapshot: ProjectSnapshot) => void>();
+  private pendingRefresh?: Promise<ProjectSnapshot>;
+  private workshopReceipts = new Map<string, CharacterWorkshopDocument>();
   private subscription: AbortController | undefined;
   private textRead?: AbortController;
   private deferredTexts?: { cursor: number; contents?: Record<string, string> };
@@ -254,6 +257,11 @@ export class CreationClient {
     const changed = this.snapshot && this.snapshot.eventCursor !== snapshot.eventCursor;
     this.snapshot = snapshot;
     if (changed && this.deferredTexts && !this.deferredTexts.contents) this.readDeferredTexts();
+    for (const [id, receipt] of this.workshopReceipts) {
+      const current = snapshot.editorDocuments.find((doc) => doc.id === id);
+      if (current && current.revision >= receipt.revision)
+        this.workshopReceipts.delete(id);
+    }
     for (const listener of this.listeners) listener(snapshot);
   }
   projectedText(assetId: string) {
@@ -310,7 +318,37 @@ export class CreationClient {
     }, 500);
     controller.signal.addEventListener("abort", () => clearTimeout(timer), { once: true });
   }
-  async refresh() {
+  workshopDocument(nodeId: string) {
+    const item = this.snapshot?.canvasItems.find((value) => value.id === nodeId);
+    if (item?.binding.role !== "editor") return undefined;
+    const id = item.binding.objectRef.id;
+    const document = this.snapshot.editorDocuments.find((value) => value.id === id);
+    return this.workshopReceipts.get(id) ??
+      (document?.kind === "character_workshop" ? document : undefined);
+  }
+  rememberWorkshop(document: CharacterWorkshopDocument) {
+    const current = this.workshopReceipts.get(document.id) ??
+      this.snapshot?.editorDocuments.find((value) => value.id === document.id);
+    if (!current || document.revision > current.revision)
+      this.workshopReceipts.set(document.id, document);
+  }
+  async refresh(minimumCursor?: number): Promise<ProjectSnapshot> {
+    const inFlight = this.pendingRefresh;
+    if (inFlight) {
+      const snapshot = await inFlight;
+      if (minimumCursor === undefined || snapshot.eventCursor >= minimumCursor)
+        return snapshot;
+      return this.refresh(minimumCursor);
+    }
+    const pending = this.readProjection();
+    this.pendingRefresh = pending;
+    try {
+      return await pending;
+    } finally {
+      if (this.pendingRefresh === pending) this.pendingRefresh = undefined;
+    }
+  }
+  private async readProjection() {
     const projection = await storageRequest<{
       snapshot: ProjectSnapshot;
       edges: ReferenceEdgeEvidence[];
@@ -417,7 +455,7 @@ export class CreationClient {
         await this.refresh().catch(() => {});
         throw new CreationCommandError(receipt);
       }
-      await this.refresh();
+      await this.refresh(receipt.eventCursor ?? undefined);
       clearDelivery();
       return receipt;
     };
@@ -460,7 +498,7 @@ export class CreationClient {
               // A snapshot may already contain this or later events. Cursor
               // comparison makes repeated delivery and response races harmless.
               if (event.cursor > this.snapshot.eventCursor)
-                await this.refresh();
+                await this.refresh(event.cursor);
             }
           }
         } catch {
@@ -1010,6 +1048,7 @@ export class CreationClient {
     this.subscription?.abort();
     for (const read of this.mediaReads.values()) read.controller.abort();
     this.mediaReads.clear();
+    this.workshopReceipts.clear();
     for (const pending of this.media.values())
       void pending.then(URL.revokeObjectURL, () => {});
     this.media.clear();

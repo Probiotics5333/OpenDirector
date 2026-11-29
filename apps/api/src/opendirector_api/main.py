@@ -64,6 +64,9 @@ def create_app(store: LocalProjects | None = None, chat_provider=None, generatio
     creation_generation = CreationGeneration(creation_projects, model_configs, generation_provider, availability=availability)
     pipelines = PipelineExecutor(creation_projects, creation_generation, model_configs)
     creation_generation.pipelines = pipelines
+    from opendirector.application.character_workshop import CharacterWorkshop
+    character_workshop = CharacterWorkshop(creation_projects, creation_generation)
+    creation_generation.character_workshop = character_workshop
     creation_tools = ToolTasks(store, model_configs, CreationToolAssets(creation_projects), projects=creation_projects, availability=availability)
     catalog = ModelCatalog(model_configs, chat_provider or ChatCompletions(), availability)
 
@@ -83,6 +86,7 @@ def create_app(store: LocalProjects | None = None, chat_provider=None, generatio
             await asyncio.gather(*agents, return_exceptions=True)
             try:
                 await pipelines.close()
+                await character_workshop.close()
                 await creation_tools.close()
             finally:
                 await creation_generation.close()
@@ -91,7 +95,7 @@ def create_app(store: LocalProjects | None = None, chat_provider=None, generatio
     app = FastAPI(title="OpenDirector Local API", version="0.1.6", lifespan=lifespan)
     app.include_router(creation_routes(creation_projects, creation_generation,
         PromptOptimization(creation_projects, model_configs, chat_provider or ChatCompletions(),
-            cli_rewrite=_cli_prompt_rewrite)))
+            cli_rewrite=_cli_prompt_rewrite), workshop=character_workshop))
     app.include_router(agent_routes(creation_projects, creation_generation, model_configs, chat_provider, active=active_agents))
     app.include_router(library_routes(creation_projects))
     app.include_router(voice_routes(creation_generation.voices))
@@ -129,6 +133,7 @@ def create_app(store: LocalProjects | None = None, chat_provider=None, generatio
                 ),
                 "code": error.code,
                 **({'requiredCapability': required_capability} if required_capability else {}),
+                **({"details": error.details} if error.details is not None else {}),
             },
             status_code=error.status,
         )

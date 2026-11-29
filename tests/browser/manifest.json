@@ -658,6 +658,15 @@
       ],
       "previewSafe": false,
       "note": "Empty-canvas example picker: a wrapped .canvas download imports through the shared archive path, and an HTML page is reported without creating a project. The catalog and the sample are routed in-page, so no external host is needed."
+    },
+    {
+      "file": "character_workshop.mjs",
+      "fixture": false,
+      "previewSafe": false,
+      "lanes": [
+        "manual"
+      ],
+      "note": "Requires creation_server.py --workshop-fixture, PySceneDetect and FFmpeg. Models are explicit doubles."
     }
   ]
 }

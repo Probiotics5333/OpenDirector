@@ -1,0 +1,2968 @@
+import { useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
+import type {
+  CharacterWorkshopDocument,
+  CharacterWorkshopData,
+  WorkshopRun,
+  AssetRef,
+} from "../contracts/generated";
+import { creationClient, objectVersion } from "../backend/creationClient";
+import { request, storageRequest, json, errorMessage, ApiError } from "../backend/api";
+import type { ModelConfig } from "../backend/rules";
+import { useI18n, useT } from "../i18n/I18nProvider";
+import type { MessageKey } from "../i18n/types";
+import { RULE_FACTS } from "../contracts/ruleFacts.generated";
+import { resolveGenerationModel, type PreferredModels } from "./modelResolution";
+import { CanvasIcon } from "./CanvasIcon";
+import { TooltipButton, TooltipProvider, TooltipRegion } from "./TooltipButton";
+import { EditorModal } from "./EditorModal";
+import { useWorkshopAutosave } from "./useWorkshopAutosave";
+import { WorkshopTextDialog } from "./WorkshopTextDialog";
+import {
+  workshopResultAt,
+  workshopResultClips,
+  isWorkshopVideoCandidate,
+  workshopCurrentCandidate,
+  workshopCandidates,
+  workshopGenerationDiscards,
+  sameWorkshopBindings,
+  workshopPlaybackResult,
+  workshopLastFrame,
+} from "./workshopResults";
+import {
+  CharacterWorkshopTimeline,
+  type WorkshopTrackAction,
+  type WorkshopTimelineClock,
+} from "./CharacterWorkshopTimeline";
+import { WorkshopSelectionBox, type WorkshopBox } from "./WorkshopSelectionBox";
+import { WorkshopThumbStrip } from "./WorkshopThumbStrip";
+import { WorkshopThumbPreview } from "./WorkshopThumbPreview";
+import { WorkshopKeyframePreview } from "./WorkshopKeyframePreview";
+import { WorkshopImagePicker } from "./WorkshopImagePicker";
+import type { CanvasSource } from "../backend/canvasSources";
+import { WorkshopCandidateMenu } from "./WorkshopCandidateMenu";
+import { WorkshopVideoControls } from "./WorkshopVideoControls";
+import { AssetLibraryDialog } from "./library/AssetLibraryDialog";
+import { itemBlob, type LibraryItem } from "./library/libraryClient";
+import "./library/library.css";
+import "./character-workshop.css";
+
+type Box = WorkshopBox;
+type PendingImage = { id: string; assetId?: string; url?: string };
+type PendingSelection = {
+  id: string;
+  box: Box;
+  time: number;
+  segmentId: string;
+  sourceId: string;
+  label: string;
+  name?: string;
+};
+const SELECTION_COLORS = [
+  "var(--cw-timeline-playhead)",
+  "#58d9ed",
+  "#ffca63",
+  "#ff8fb1",
+  "#95da75",
+  "#81aaff",
+  "#ff986d",
+  "#5bdbb2",
+];
+const selectionColor = (index: number) =>
+  SELECTION_COLORS[index] ?? `hsl(${(index * 137.5) % 360} 85% 72%)`;
+const bindingColorIndex = (label: string) => label.charCodeAt(0) - 65;
+const active = (r: WorkshopRun) =>
+  ["queued", "analyzing", "generating", "restoring"].includes(r.status);
+const keyframePaused = (run?: WorkshopRun) =>
+  run?.error === "workshop_keyframe_failed" || run?.error === "workshop_keyframe_prompt_write";
+const bindingWarning = (run?: WorkshopRun) =>
+  run?.error === "workshop_binding_conflict" &&
+  (run.status === "binding_warning" || run.status === "failed");
+const keyframeEpsilon = 1e-7;
+const keyframePreference = "opendirector.workshop.useKeyframePreviews";
+const readCandidatePreviews = (key: string): Record<string, string> => {
+  try {
+    const stored: unknown = JSON.parse(localStorage.getItem(key) ?? "{}");
+    if (stored && typeof stored === "object" && !Array.isArray(stored))
+      return Object.fromEntries(Object.entries(stored).filter(([, id]) => typeof id === "string"));
+  } catch { /* Preview choices can still be kept in memory. */ }
+  return {};
+};
+function displayableKeyframe(run: WorkshopRun, data: CharacterWorkshopData, segment: CharacterWorkshopData["segments"][number]) {
+  if (!run.result || run.previewTime == null || run.status !== "succeeded" ||
+      run.source.assetId !== data.source?.assetId ||
+      run.source.fingerprint !== data.source?.fingerprint ||
+      run.source.revision !== data.source?.revision ||
+      run.segment.start !== segment.start || run.segment.end !== segment.end ||
+      (run.replacementScope ?? "whole") !== (data.replacementScope ?? "whole")) return false;
+  const bindings = run.previewAnchorId ? segment.bindings
+    .map((binding) => ({
+      ...binding,
+      anchors: binding.anchors.filter((anchor) => Math.abs(anchor.decodedTime - run.previewTime!) < keyframeEpsilon),
+    }))
+    .filter((binding) => binding.anchors.length) : segment.bindings;
+  const ids = new Set(bindings.map((binding) => binding.characterId));
+  return sameWorkshopBindings(run.segment, { ...segment, bindings }) &&
+    JSON.stringify(run.characters.filter((character) => ids.has(character.id))) ===
+    JSON.stringify(data.characters.filter((character) => ids.has(character.id)));
+}
+const matchingPrompt = (
+  data: CharacterWorkshopData | undefined,
+  segment: CharacterWorkshopData["segments"][number] | undefined,
+) =>
+  data?.runs
+    .filter(
+      (r) =>
+        segment &&
+        r.kind !== "frame" &&
+        (r.kind !== "prompt" || r.status === "succeeded") &&
+        (r.replacementScope ?? "whole") === (data.replacementScope ?? "whole") &&
+        r.segmentId === segment.id &&
+        r.prompt &&
+        r.rules === (segment.rules ?? "") &&
+        r.source.assetId === data.source?.assetId &&
+        r.segment.start === segment.start &&
+        r.segment.end === segment.end &&
+        sameWorkshopBindings(r.segment, segment),
+    )
+    .at(-1);
+const clock = (n: number) =>
+  `${Math.floor(n / 60)
+    .toString()
+    .padStart(2, "0")}:${(n % 60).toFixed(2).padStart(5, "0")}`;
+
+export function CharacterWorkshopEditor({
+  projectId,
+  nodeId,
+  canvasSources,
+  models,
+  modelsLoading,
+  preferredModels,
+  onClose,
+}: {
+  projectId: string;
+  nodeId: string;
+  canvasSources: readonly CanvasSource[];
+  models: ModelConfig[];
+  modelsLoading: boolean;
+  preferredModels: PreferredModels & { agent?: string | null };
+  onClose: () => void;
+}) {
+  const { locale } = useI18n();
+  const t = useT(),
+    client = creationClient(projectId);
+  const [doc, setDoc] = useState(() => client.workshopDocument(nodeId));
+  const [useKeyframePreviews, setUseKeyframePreviews] = useState(() => {
+    try { return localStorage.getItem(keyframePreference) === "true"; }
+    catch { return false; }
+  });
+  const [confirmation, setConfirmation] = useState<{
+    kind: "generation" | "adoption" | "detect" | "retry";
+    storageKey?: string;
+    message: string;
+    resolve: (accepted: boolean) => void;
+  }>();
+  const [skipReminder, setSkipReminder] = useState(false);
+  const confirmWorkshop = (kind: "generation" | "adoption" | "detect" | "retry", message: string) => {
+    const storageKey = kind === "retry" ? undefined :
+      `opendirector.workshop.confirm.${kind}${kind === "detect" ? `.${projectId}` : ""}`;
+    try {
+      if (storageKey && localStorage.getItem(storageKey) === "skip")
+        return Promise.resolve(true);
+    } catch { /* Storage can be disabled. */ }
+    setSkipReminder(false);
+    return new Promise<boolean>((resolve) => setConfirmation({ kind, message, resolve, storageKey }));
+  };
+  const finishConfirmation = (accepted: boolean) => {
+    if (!confirmation) return;
+    if (accepted && skipReminder && confirmation.storageKey) {
+      try {
+        localStorage.setItem(confirmation.storageKey, "skip");
+      } catch { /* The current confirmation still applies. */ }
+    }
+    setConfirmation(undefined);
+    confirmation.resolve(accepted);
+  };
+  const [promptAttempts, setPromptAttempts] = useState<
+    Record<string, { id: string; language: "zh" | "en" }>
+  >({});
+  const latest = useRef(doc);
+  if (doc && (!latest.current || doc.revision >= latest.current.revision))
+    latest.current = doc;
+  const [urls, setUrls] = useState<Record<string, string>>({});
+  /** Small previews for character photos; `urls` stays for videos and crops. */
+  const [thumbs, setThumbs] = useState<Record<string, string>>({});
+  const thumbCache = useRef<Record<string, string>>({});
+  /** Asset URLs survive document refreshes; re-downloading them on every save
+   * made a single image upload wait on unrelated media. */
+  const urlCache = useRef<Record<string, string>>({});
+  const ownedUrls = useRef<Set<string>>(new Set());
+  const [segmentId, setSegmentId] = useState(""),
+    [characterId, setCharacterId] = useState("");
+  const [bindingId, setBindingId] = useState("");
+  const previewKey = `opendirector.workshop.candidatePreviews.${projectId}.${nodeId}`;
+  const [previewIds, setPreviewIds] = useState(() => readCandidatePreviews(previewKey));
+  const rememberPreviews = (choices: Record<string, string>) => {
+    setPreviewIds((previous) => {
+      if (Object.entries(choices).every(([id, choice]) => (previous[id] ?? "") === choice)) return previous;
+      const updated = { ...previous };
+      for (const [id, choice] of Object.entries(choices)) {
+        if (choice) updated[id] = choice;
+        else delete updated[id];
+      }
+      return updated;
+    });
+  };
+  useEffect(() => {
+    try { localStorage.setItem(previewKey, JSON.stringify(previewIds)); }
+    catch { /* Preview choices can still be kept in memory. */ }
+  }, [previewKey, previewIds]);
+  const [activeAnchorId, setActiveAnchorId] = useState<string>();
+  const [generationMode, setGenerationMode] = useState<"current" | "batch">();
+  const [pendingGenerationSegments, setPendingGenerationSegments] = useState<readonly string[]>([]);
+  const [cancelling, setCancelling] = useState(false);
+  const batchStop = useRef(false),
+    admittedRuns = useRef<string[]>([]),
+    admissionDone = useRef(true);
+  const [time, setTime] = useState(0),
+    [busy, setBusy] = useState(false),
+    [error, setError] = useState("");
+  const [detecting, setDetecting] = useState(false);
+  const timelineClock = useRef<WorkshopTimelineClock>(null);
+  const visualTime = useRef(0);
+  const playbackView = useRef<string | undefined>(undefined);
+  const executing = useRef(false);
+  const [assigningBoxIds, setAssigningBoxIds] = useState<readonly string[]>([]);
+  const [selecting, setSelecting] = useState(false),
+    [box, setBox] = useState<Box>();
+  const [pendingSelections, setPendingSelections] = useState<PendingSelection[]>(
+    [],
+  );
+  const [dragCard, setDragCard] = useState("");
+  const [pendingImages, setPendingImages] = useState<
+    Record<string, PendingImage[]>
+  >({});
+  /** Cards removed optimistically, so the list reacts before the save lands. */
+  const [removedCharacters, setRemovedCharacters] = useState<Set<string>>(
+    new Set(),
+  );
+  const addPendingImages = (characterId: string, count: number): string[] => {
+    const ids: string[] = Array.from({ length: count }, () =>
+      crypto.randomUUID(),
+    );
+    setPendingImages((current) => ({
+      ...current,
+      [characterId]: [
+        ...(current[characterId] ?? []),
+        ...ids.map((id) => ({ id })),
+      ],
+    }));
+    return ids;
+  };
+  const previewPendingImage = (
+    characterId: string,
+    id: string,
+    assetId: string | undefined,
+    url: string,
+  ) =>
+    setPendingImages((current) => ({
+      ...current,
+      [characterId]: (current[characterId] ?? []).map((entry) =>
+        entry.id === id ? { ...entry, assetId, url } : entry,
+      ),
+    }));
+  const dropPendingImages = (
+    characterId: string,
+    keep: (entry: PendingImage) => boolean,
+  ) =>
+    setPendingImages((current) => {
+      const rest = (current[characterId] ?? []).filter(keep);
+      const next = { ...current };
+      if (rest.length) next[characterId] = rest;
+      else delete next[characterId];
+      return next;
+    });
+  const [thumbPreview, setThumbPreview] = useState<{
+    src: string;
+    alt: string;
+    anchor: DOMRect;
+  }>();
+  const thumbPreviewTimer = useRef<number | undefined>(undefined);
+  const [libraryTarget, setLibraryTarget] = useState<string>();
+  useEffect(() => {
+    if (libraryTarget)
+      document
+        .querySelector<HTMLInputElement>(".cw-lib-overlay input")
+        ?.focus();
+  }, [libraryTarget]);
+  const [threshold, setThreshold] = useState(3);
+  const [expanded, setExpanded] = useState<"rules" | "analysis" | "prompt">();
+  const [trackToolsHost, setTrackToolsHost] = useState<HTMLDivElement | null>(
+    null,
+  );
+  const actionQueue = useRef<Promise<unknown>>(Promise.resolve());
+  const trackHistory = useRef<{ past: string[]; future: string[] }>({
+    past: [],
+    future: [],
+  });
+  const flushRef = useRef<() => Promise<void>>(async () => {});
+  const playbackSegmentId = useRef<string | undefined>(undefined);
+  const requestedSeek = useRef<number | null>(null);
+  const videoFile = useRef<HTMLInputElement>(null);
+  const video = useRef<HTMLVideoElement>(null),
+    result = useRef<HTMLVideoElement>(null);
+  const surface = useRef<HTMLDivElement>(null),
+    start = useRef<{ x: number; y: number; pointerId: number } | undefined>(
+      undefined,
+    );
+  const [bounds, setBounds] = useState({
+    left: 0,
+    top: 0,
+    width: 1,
+    height: 1,
+  });
+  const data = doc?.data,
+    segment =
+      data?.segments.find((s) => s.id === segmentId) ?? data?.segments[0];
+  const defaultSourceName = (label: string) =>
+    t("workshop.sourceCharacter", { label });
+  const bindingName = (binding: NonNullable<typeof segment>["bindings"][number]) =>
+    binding.name || defaultSourceName(binding.label);
+  const usedLabels = new Set([
+    ...(segment?.bindings.map((binding) => binding.label) ?? []),
+    ...pendingSelections
+      .filter((pending) => pending.segmentId === segment?.id)
+      .map((pending) => pending.label),
+  ]);
+  const nextLabel = [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"].find((label) =>
+    !usedLabels.has(label) &&
+    !segment?.bindings.some((binding) => binding.name === defaultSourceName(label)) &&
+    !pendingSelections.some((pending) => pending.name === defaultSourceName(label)),
+  );
+  const frameSelections = pendingSelections
+    .filter(
+      (pending) =>
+        data &&
+        pending.segmentId === segment?.id &&
+        pending.sourceId === data.source?.assetId &&
+        Math.abs(pending.time - time) <= 0.5 / data.fps,
+    )
+    .map((pending) => ({
+      pending,
+      color: selectionColor(bindingColorIndex(
+        segment?.bindings.find((binding) => bindingName(binding) === pending.name)?.label ??
+          pendingSelections.find((other) => pending.name && other.name === pending.name)?.label ?? pending.label,
+      )),
+    }));
+  const drawingColor = selectionColor(bindingColorIndex(nextLabel ?? "A"));
+  const inFlight =
+    data?.runs.filter((r) => r.kind !== "prompt" && !r.keyframeParentId && active(r)) ?? [];
+  const runningMode =
+    generationMode ??
+    (inFlight.length ? (inFlight.length > 1 ? "batch" : "current") : undefined);
+  const generating = !!runningMode || cancelling;
+  useEffect(() => {
+    if (
+      generationMode &&
+      !busy &&
+      !cancelling &&
+      admissionDone.current &&
+      !inFlight.length
+    )
+      setGenerationMode(undefined);
+  }, [data?.runs, busy, cancelling, generationMode]);
+  const candidates = useMemo(() => data && segment
+    ? workshopCandidates(data, segment.id, true).map(({ run }) => run)
+    : [], [data, segment]);
+  const anchors = useMemo(() => segment?.bindings.flatMap((binding) =>
+    binding.anchors.map((anchor) => ({ anchor, binding })),
+  ) ?? [], [segment]);
+  const latestVideo = candidates.at(-1);
+  const keyframes = useMemo(() => {
+    const byTime = new Map<number, WorkshopRun>();
+    if (!data || !segment) return byTime;
+    for (const run of data.runs) {
+      if (run.segmentId === segment.id && run.keyframeOnly && !run.candidateHidden && displayableKeyframe(run, data, segment))
+        byTime.set(run.previewTime!, run);
+    }
+    return byTime;
+  }, [data, segment]);
+  const frameTasks = data?.runs.filter((run) =>
+    run.kind === "frame" && run.keyframeOnly && run.segmentId === segment?.id,
+  ) ?? [];
+  const frameTask = frameTasks.find(active);
+  const lastFrameTask = frameTasks.at(-1);
+  const failedFrame = lastFrameTask && !lastFrameTask.keyframeParentId &&
+    lastFrameTask.status === "failed" ? lastFrameTask : undefined;
+  useEffect(() => {
+    if (bindingId && !segment?.bindings.some((b) => b.id === bindingId)) {
+      setBindingId("");
+      setActiveAnchorId(undefined);
+    }
+  }, [segment?.bindings, bindingId]);
+  const rememberedId = segment && previewIds[segment.id];
+  const previewSelection = candidates.find((r) => r.id === rememberedId &&
+    (!r.result || !data || !segment || isWorkshopVideoCandidate(r, segment, data.source)));
+  const activeVideo = inFlight.find((run) => run.kind === "video" && run.segmentId === segment?.id);
+  const candidate =
+    previewSelection ??
+    activeVideo ??
+    (bindingWarning(latestVideo) || keyframePaused(latestVideo) ? latestVideo : undefined) ??
+    (data && segment && workshopCurrentCandidate(data, segment)) ??
+    data?.runs.find((r) => r.id === segment?.adoptedRunId) ??
+    (segment?.resultClips == null && segment?.intent !== "keep"
+      ? latestVideo
+      : undefined);
+  const standaloneFrame = inFlight.find((run) => run.kind === "frame" && run.segmentId === segment?.id);
+  const stageRun = !activeVideo && standaloneFrame
+    ? standaloneFrame
+    : previewSelection ? (active(previewSelection) ? previewSelection : undefined) : activeVideo;
+  const preparingKeyframes = !!activeVideo?.useKeyframePreviews && !activeVideo.jobId;
+  const pendingVideo = !!segment && !activeVideo && pendingGenerationSegments.includes(segment.id);
+  // The toolbar tracks the whole workshop, but the player follows the selected preview.
+  const showGenerationProgress = !!stageRun || pendingVideo;
+  const showKeyframes = pendingVideo || !candidate
+    ? useKeyframePreviews
+    : Boolean(candidate.useKeyframePreviews || candidate.frameReferenceRunId || candidate.frameReferenceRunIds?.length);
+  const visibleKeyframes = showKeyframes && data
+    ? [...keyframes].filter(([at]) => Math.abs(at - time) <= 0.5 / data.fps)
+    : [];
+  const retained =
+    data && segment ? workshopResultAt(data, segment, time) : undefined;
+  useEffect(() => {
+    if (!segment || pendingVideo || previewSelection) return;
+    const available = candidate && !candidate.candidateHidden &&
+      segment.intent !== "keep" && segment.resultClips == null &&
+      (!retained || segment.adoptedRunId === candidate.id);
+    if (available) rememberPreviews({ [segment.id]: candidate.id });
+    else if (rememberedId) rememberPreviews({ [segment.id]: "" });
+  }, [segment?.id, segment?.intent, segment?.resultClips, rememberedId, previewSelection?.id, candidate?.id, retained?.key, pendingVideo]);
+  const frameView = (value: number) => {
+    if (!data || !segment) return "";
+    const frame = Math.round(value * data.fps);
+    const marked = anchors.some(({ anchor }) => Math.abs(anchor.decodedTime - value) <= 0.5 / data.fps) ||
+      pendingSelections.some((pending) => Math.abs(pending.time - value) <= 0.5 / data.fps);
+    const retainedKey = workshopResultAt(data, segment, value)?.key ?? "";
+    return `${segment.id}:${retainedKey}:${marked ? frame : ""}`;
+  };
+  const useCandidate =
+    !!candidate?.result &&
+    (!!previewSelection ||
+      (!retained && segment?.intent !== "keep" && segment?.resultClips == null));
+  const resultAsset = showGenerationProgress
+    ? undefined
+    : useCandidate ? candidate?.result : retained?.asset;
+  const resultOffset = useCandidate
+    ? (segment?.start ?? 0)
+    : (retained?.offset ?? 0);
+  const resultStart = useCandidate
+    ? (segment?.start ?? 0)
+    : (retained?.start ?? 0);
+  const resultEnd = useCandidate ? (segment?.end ?? 0) : (retained?.end ?? 0);
+  const resultKey = useCandidate ? candidate?.id : retained?.key;
+  const syncResult = (sourceTime: number, tolerance = 0.025) => {
+    if (!result.current || result.current.readyState < 1 || result.current.seeking) return;
+    const value = Math.max(
+      0,
+      Math.max(
+        resultStart,
+        Math.min(resultEnd - 1 / (data?.fps ?? 25), sourceTime),
+      ) - resultOffset,
+    );
+    if (Math.abs(result.current.currentTime - value) > tolerance) {
+      result.current.currentTime = value;
+    }
+  };
+  const chosen =
+    data?.characters.find((c) => c.id === characterId) ?? data?.characters[0];
+  const segmentIndex = data?.segments.findIndex((s) => s.id === segment?.id) ?? -1;
+  const nextSegment = segmentIndex >= 0 ? data?.segments[segmentIndex + 1] : undefined;
+  const nextPlaybackAsset = data && nextSegment
+    ? workshopPlaybackResult(data, nextSegment)?.assetId : undefined;
+  useEffect(() => {
+    if (nextPlaybackAsset) void client.mediaUrl(nextPlaybackAsset).catch(() => {});
+  }, [client, nextPlaybackAsset]);
+
+  useEffect(() => {
+    setPendingSelections([]);
+    setBox(undefined);
+    setSelecting(false);
+    start.current = undefined;
+  }, [data?.source?.assetId, segment?.id]);
+  useEffect(() => {
+    trackHistory.current = { past: [], future: [] };
+    requestedSeek.current = null;
+  }, [data?.source?.assetId]);
+
+  useEffect(() => {
+    const read = () => {
+      const value = client.workshopDocument(nodeId);
+      if (value && (!latest.current || value.revision > latest.current.revision)) {
+        latest.current = value;
+        setDoc(value);
+      }
+    };
+    const unsubscribe = client.listen(read);
+    let closed = false;
+    read();
+    if (!latest.current) void client.refresh().catch((e) => {
+      if (!closed) setError(errorMessage(e));
+    });
+    return () => {
+      closed = true;
+      unsubscribe();
+    };
+  }, [client, nodeId]);
+  const adoptUrl = (assetId: string, url: string) => {
+    if (urlCache.current[assetId]) return;
+    urlCache.current[assetId] = url;
+    ownedUrls.current.add(url);
+    setUrls({ ...urlCache.current });
+  };
+  /**
+   * Character cards only ever paint a few hundred pixels, so they read the
+   * bounded thumbnail (a small WebP) instead of the original photo. Downloading
+   * multi-megabyte originals for a 24px strip made every card feel slow.
+   */
+  const adoptThumb = (assetId: string, url: string) => {
+    if (thumbCache.current[assetId] === url) return;
+    thumbCache.current[assetId] = url;
+    setThumbs({ ...thumbCache.current });
+  };
+  const bindingFrames = segment?.bindings.map((binding) =>
+    (binding.anchors.find((anchor) => anchor.id === activeAnchorId) ?? binding.anchors[0]).frame.assetId,
+  ) ?? [];
+  const thumbnailIds = useMemo(() => [...new Set([
+    ...bindingFrames,
+    ...Array.from(keyframes.values(), (run) => run.result!.assetId),
+    ...(data?.characters.map((character) => character.mainImageId) ?? []),
+    ...(data?.characters.flatMap((character) => character.images.map((asset) => asset.assetId)) ?? []),
+  ])].join(","), [bindingFrames.join(","), data?.characters, keyframes]);
+  useEffect(() => {
+    const missing = thumbnailIds.split(",").filter((id) => id && !thumbCache.current[id]);
+    if (!missing.length) return;
+    let closed = false;
+    // Small images share the browser's connection pool with the two monitors
+    // and saves. Keep a large reference library from taking every connection.
+    const load = async () => {
+      while (!closed && missing.length) {
+        const id = missing.shift()!;
+        try {
+          const url = await client.thumbnailUrl(id);
+          if (!closed) adoptThumb(id, url);
+        } catch {
+          // The primary monitor and other thumbnails can still load.
+        }
+      }
+    };
+    const timer = window.setTimeout(() => {
+      void load();
+      void load();
+    }, 0);
+    return () => {
+      closed = true;
+      window.clearTimeout(timer);
+    };
+  }, [thumbnailIds, client]);
+  const visibleMedia = [
+    data?.source?.assetId,
+    resultAsset?.assetId,
+  ].filter(Boolean).join(",");
+  const [mediaErrors, setMediaErrors] = useState<Record<string, string>>({});
+  useEffect(() => {
+    let closed = false;
+    setMediaErrors({});
+    for (const id of new Set(visibleMedia.split(","))) {
+      if (!id || urlCache.current[id]) continue;
+      void client.mediaUrl(id)
+        .then((url) => {
+          if (closed) return;
+          // CreationClient owns these shared URLs and revokes them on close.
+          urlCache.current[id] = url;
+          setUrls({ ...urlCache.current });
+        })
+        .catch((e) => {
+          if (!closed) setMediaErrors((current) => ({ ...current, [id]: errorMessage(e) }));
+        });
+    }
+    return () => { closed = true; };
+  }, [visibleMedia, client]);
+  useEffect(
+    () => () => {
+      for (const url of ownedUrls.current) URL.revokeObjectURL(url);
+      ownedUrls.current.clear();
+    },
+    [],
+  );
+  useEffect(() => {
+    const host = surface.current;
+    if (!host) return;
+    const observer = new ResizeObserver(() => {
+      const width = host.clientWidth,
+        height = host.clientHeight,
+        ratio = (data?.width ?? 16) / (data?.height ?? 9);
+      const w = Math.min(width, height * ratio),
+        h = w / ratio;
+      setBounds({
+        left: (width - w) / 2,
+        top: (height - h) / 2,
+        width: w,
+        height: h,
+      });
+    });
+    observer.observe(host);
+    return () => observer.disconnect();
+  }, [data?.width, data?.height, Boolean(doc)]);
+
+  const action = (
+    name: string,
+    extra:
+      | Record<string, unknown>
+      | ((current: CharacterWorkshopDocument) => Record<string, unknown>) = {},
+    operationId?: string,
+  ) => {
+    const send = async () => {
+      let id = operationId ?? crypto.randomUUID();
+      const before = latest.current;
+      if (!before) throw new Error(t("workshop.loading"));
+      // Function patches are recomputed against the latest revision on conflict.
+      // Track commands pin their segment IDs and are safe to retry on a newer
+      // run-status revision when the actual editing inputs have not changed.
+      const unchangedInputs = (updated: CharacterWorkshopDocument) =>
+        updated.data.source?.assetId === before.data.source?.assetId &&
+        JSON.stringify(updated.data.segments) === JSON.stringify(before.data.segments) &&
+        JSON.stringify(updated.data.characters) === JSON.stringify(before.data.characters);
+      for (let attempt = 0; ; attempt++) {
+        const current = latest.current;
+        if (!current) throw new Error(t("workshop.loading"));
+        const fields = typeof extra === "function" ? extra(current) : extra;
+        const prepared =
+          name === "generate"
+            ? matchingPrompt(
+                current.data,
+                current.data.segments.find((s) => s.id === fields.segmentId),
+              )
+            : undefined;
+        try {
+          const sendRequest = name === "settings" || name === "save" ? storageRequest : request;
+          const next = await sendRequest<CharacterWorkshopDocument>(
+            `/creation/projects/${projectId}/workshops/${current.id}`,
+            json("POST", {
+              action: name,
+              operationId: id,
+              revision: current.revision,
+              language: prepared
+                ? (prepared.promptLanguage ?? "en")
+                : (current.data.promptLanguageOverride ??
+                  (locale === "zh-CN" ? "zh" : "en")),
+              ...fields,
+            }),
+          );
+          client.rememberWorkshop(next);
+          if (!latest.current || next.revision >= latest.current.revision) {
+            latest.current = next;
+            setDoc(next);
+          }
+          if (name !== "resume") trackHistory.current.future = [];
+          return next;
+        } catch (e) {
+          if (
+            attempt >= 2 ||
+            !(e instanceof ApiError) ||
+            e.code !== "workshop_conflict"
+          )
+            throw e;
+          const updated = await storageRequest<CharacterWorkshopDocument>(
+            `/creation/projects/${projectId}/workshops/${current.id}`,
+          );
+          client.rememberWorkshop(updated);
+          if (updated.revision >= (latest.current?.revision ?? 0)) {
+            latest.current = updated;
+            setDoc(updated);
+          }
+          if (name !== "publishPreview" && name !== "settings" && !(name === "save" && typeof extra === "function") &&
+              !(["split", "merge", "keep", "deleteResult", "deleteAnchor", "selectCandidate", "adopt"].includes(name) &&
+                unchangedInputs(latest.current!))) throw e;
+          if (name === "settings" || name === "save") id = crypto.randomUUID();
+        }
+      }
+    };
+    const queued = actionQueue.current.catch(() => {}).then(send);
+    actionQueue.current = queued;
+    return queued;
+  };
+  const execute = async (
+    work: () => Promise<unknown>,
+    selection?: readonly string[],
+  ) => {
+    if (executing.current) return;
+    executing.current = true;
+    setBusy(true);
+    if (selection) setAssigningBoxIds(selection);
+    setError("");
+    try {
+      await flushRef.current();
+      await work();
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      if (selection) setAssigningBoxIds([]);
+      executing.current = false;
+      setBusy(false);
+    }
+  };
+  const save = (
+    patch:
+      | Partial<CharacterWorkshopData>
+      | ((current: CharacterWorkshopData) => Partial<CharacterWorkshopData>),
+  ) =>
+    action("save", (current) => ({
+      data: {
+        ...current.data,
+        ...(typeof patch === "function" ? patch(current.data) : patch),
+        export: current.data.export,
+      },
+    }));
+  const autosave = useWorkshopAutosave(save, (settings) => action("settings", { settings }));
+  flushRef.current = autosave.flush;
+  const deleteAnchor = (segmentId: string, anchorId: string) =>
+    void execute(async () => {
+      const operationId = crypto.randomUUID();
+      await action("deleteAnchor", { segmentId, anchorId }, operationId);
+      trackHistory.current.past = [...trackHistory.current.past.slice(-49), operationId];
+      setActiveAnchorId(undefined);
+    });
+  const trackEdit = (
+    name: WorkshopTrackAction,
+    ids: string[],
+    at?: number,
+    explicit = false,
+  ) =>
+    void execute(async () => {
+      const occupied = latest.current!.data.segments.some(
+        (s) => ids.includes(s.id) && (workshopResultClips(s).length ||
+          workshopCurrentCandidate(latest.current!.data, s)),
+      );
+      if (
+        name === "keep" &&
+        occupied &&
+        !explicit &&
+        !window.confirm(t("workshop.confirmReplace"))
+      )
+        return;
+      const operationId = crypto.randomUUID();
+      const next = await action(
+        name,
+        name === "split"
+          ? { segmentId: ids[0], time: at }
+          : {
+              segmentIds: ids,
+              ...(name === "keep"
+                ? { replaceConfirmed: occupied || explicit }
+                : {}),
+            },
+        operationId,
+      );
+      trackHistory.current.past = [
+        ...trackHistory.current.past.slice(-49),
+        operationId,
+      ];
+      if (!next.data.segments.some((s) => s.id === segmentId))
+        setSegmentId(
+          next.data.segments.find((s) => s.start <= visualTime.current && s.end > visualTime.current)?.id ??
+            next.data.segments[0]?.id ??
+            "",
+        );
+      rememberPreviews(Object.fromEntries(ids.map((id) => [id, ""])));
+    });
+  const placeCandidate = (
+    name: "selectCandidate" | "adopt",
+    id: string,
+    candidateId: string,
+  ) =>
+    void execute(async () => {
+      const operationId = crypto.randomUUID();
+      const discardRunIds = name === "adopt"
+        ? workshopCandidates(latest.current!.data, id, true).map(({ run }) => run.id).filter((runId) => runId !== candidateId)
+        : [];
+      if (name === "adopt" && !(await confirmWorkshop("adoption", t("workshop.confirmAdoptDiscard"))))
+        return;
+      await action(name, { segmentId: id, runId: candidateId, discardRunIds, useKeyframePreviews }, operationId);
+      trackHistory.current.past = [
+        ...trackHistory.current.past.slice(-49),
+        operationId,
+      ];
+      rememberPreviews({ [id]: candidateId });
+    });
+  /** Adopt every selected clip's current candidate in one go. */
+  const adoptSelected = (ids: string[]) =>
+    void execute(async () => {
+      if (!(await confirmWorkshop("adoption", t("workshop.confirmAdoptDiscard"))))
+        return;
+      for (const id of ids) {
+        const current = latest.current!.data;
+        const segment = current.segments.find((s) => s.id === id);
+        if (!segment) continue;
+        const candidate = workshopCurrentCandidate(current, segment);
+        if (!candidate || !sameWorkshopBindings(candidate.segment, segment))
+          continue;
+        const discardRunIds = workshopCandidates(current, id, true)
+          .map(({ run }) => run.id)
+          .filter((runId) => runId !== candidate.id);
+        await action("adopt", {
+          segmentId: id,
+          runId: candidate.id,
+          discardRunIds,
+          useKeyframePreviews,
+        });
+        rememberPreviews({ [id]: candidate.id });
+      }
+    });
+  /** Publish result clips as plain canvas videos: no line back to the workshop. */
+  const exportClips = (ids: string[]) =>
+    void execute(() => action("exportClips", { segmentIds: ids }));
+  const historyStep = (redo: boolean) =>
+    void execute(async () => {
+      const from = redo
+        ? trackHistory.current.future
+        : trackHistory.current.past;
+      const target = from.at(-1);
+      if (!target) return;
+      const current = await request<CharacterWorkshopDocument>(
+        `/creation/projects/${projectId}/workshops/${latest.current!.id}`,
+      );
+      await client.command(
+        redo ? "history.redo" : "history.undo",
+        { targetCommandId: target },
+        [objectVersion("editor_document", current)],
+      );
+      const snapshot = client.snapshot;
+      const updated = snapshot.editorDocuments.find(
+        (d) => d.id === current.id,
+      ) as CharacterWorkshopDocument;
+      client.rememberWorkshop(updated);
+      latest.current = updated;
+      setDoc(updated);
+      from.pop();
+      (redo ? trackHistory.current.past : trackHistory.current.future).push(
+        target,
+      );
+      const changes = Object.fromEntries(updated.data.segments.filter((segment) => {
+        const old = current.data.segments.find(({ id }) => id === segment.id);
+        return old?.selectedRunId !== segment.selectedRunId || old?.adoptedRunId !== segment.adoptedRunId ||
+          old?.intent !== segment.intent || JSON.stringify(old?.resultClips) !== JSON.stringify(segment.resultClips);
+      }).map((segment) => [segment.id, segment.selectedRunId ?? segment.adoptedRunId ?? ""]));
+      rememberPreviews(changes);
+      setBindingId("");
+      setPendingSelections([]);
+    });
+  const seek = (value: number) => {
+    const nextTime = Math.max(0, Math.min(value, data?.duration ?? 0));
+    const next =
+      data?.segments.find((s) => nextTime >= s.start && nextTime < s.end) ??
+      data?.segments.at(-1);
+    playbackSegmentId.current = next?.id;
+    displayTime(nextTime);
+    if (!video.current?.readyState) {
+      requestedSeek.current = nextTime;
+    } else if (Math.abs(video.current.currentTime - nextTime) > 1e-6) {
+      requestedSeek.current = nextTime;
+      video.current.currentTime = nextTime;
+    }
+    if (next && next.id !== segment?.id) {
+      setSegmentId(next.id);
+      setBindingId("");
+    } else syncResult(nextTime, 1e-6);
+  };
+  const chooseSegment = (id: string) => {
+    playbackSegmentId.current = id;
+    setSegmentId(id);
+    setBindingId("");
+    if (id !== segment?.id) setPendingSelections([]);
+  };
+  const goToAnchor = (sid: string, bid: string, aid: string, at: number) => {
+    video.current?.pause();
+    result.current?.pause();
+    seek(at);
+    setSegmentId(sid);
+    setBindingId(bid);
+    setActiveAnchorId(aid);
+  };
+  const startSelection = () => {
+    video.current?.pause();
+    setSelecting(!selecting);
+  };
+  const displayTime = (value: number, playing = false) => {
+    visualTime.current = value;
+    timelineClock.current?.display(value);
+    const view = frameView(value);
+    if (!playing || view !== playbackView.current) setTime(value);
+    playbackView.current = view;
+  };
+  const updatePlayback = (player: HTMLVideoElement) => {
+    if (!data) return;
+    const now = player.currentTime;
+    if (player.seeking) return;
+    const playingIndex = data.segments.findIndex((s) => s.id === playbackSegmentId.current);
+    if ((!player.paused || player.ended) && playingIndex >= 0) {
+      for (let index = playingIndex; index < data.segments.length; index++) {
+        const current = data.segments[index]!;
+        if (now < current.end) break;
+        const next = data.segments[index + 1];
+        if (!next) {
+          const last = workshopLastFrame(current, data.fps);
+          player.pause();
+          requestedSeek.current = last;
+          player.currentTime = last;
+          displayTime(last);
+          if (current.id === segment?.id) syncResult(last);
+          return;
+        }
+        playbackSegmentId.current = next.id;
+        setSegmentId(next.id);
+        setBindingId("");
+      }
+      displayTime(now, !player.paused);
+      return;
+    }
+    displayTime(now);
+    const pointed = data.segments.find((s) => now >= s.start && now < s.end);
+    if (pointed && pointed.id !== segment?.id) chooseSegment(pointed.id);
+    else syncResult(now);
+  };
+  const playbackUpdate = useRef(updatePlayback);
+  playbackUpdate.current = updatePlayback;
+  const sourceAssetId = data?.source?.assetId;
+  useEffect(() => {
+    const player = video.current;
+    if (!player) return;
+    let cancel = () => {};
+    const stop = () => cancel();
+    const start = () => {
+      stop();
+      const tick = () => {
+        if (player.paused || player.ended) return;
+        playbackUpdate.current(player);
+        if (!player.paused) schedule();
+      };
+      const schedule = () => {
+        // The media advances on decoded frames. rAF covers engines without
+        // the video-frame callback while keeping React off the playback clock.
+        if (typeof player.requestVideoFrameCallback === "function") {
+          const id = player.requestVideoFrameCallback(() => tick());
+          cancel = () => player.cancelVideoFrameCallback(id);
+        } else {
+          const id = requestAnimationFrame(tick);
+          cancel = () => cancelAnimationFrame(id);
+        }
+      };
+      schedule();
+    };
+    player.addEventListener("play", start);
+    player.addEventListener("pause", stop);
+    if (!player.paused) start();
+    return () => {
+      stop();
+      player.removeEventListener("play", start);
+      player.removeEventListener("pause", stop);
+    };
+  }, [sourceAssetId]);
+  const upload = async (
+    files: FileList | null,
+    kind: "video" | "image",
+    appendTo?: string,
+    pendingIds: string[] = [],
+  ) => {    if (!files?.length || busy) {
+      if (appendTo && pendingIds.length)
+        dropPendingImages(appendTo, (entry) => !pendingIds.includes(entry.id));
+      return;
+    }
+    const selectedFiles = Array.from(files);
+    // Show the empty slot with a spinner the moment the user picks files.
+    const pending =
+      pendingIds.length || kind !== "image" || !appendTo
+        ? pendingIds
+        : addPendingImages(appendTo, selectedFiles.length);
+    // The local bytes decode immediately, so the slot shows the real picture
+    // while the upload runs instead of spinning until the server answers.
+    const previews = selectedFiles.map((file, index) => {
+      if (kind !== "image" || !appendTo || !pending[index]) return undefined;
+      const url = URL.createObjectURL(file);
+      ownedUrls.current.add(url);
+      previewPendingImage(appendTo, pending[index], undefined, url);
+      return url;
+    });
+    try {
+      await execute(async () => {
+        const refs: AssetRef[] = [];
+        for (const [index, file] of selectedFiles.entries()) {
+          const reference = await client.importBlob(file, file.name, kind);
+          refs.push(reference);
+          if (
+            kind === "image" &&
+            appendTo &&
+            pending[index] &&
+            previews[index] &&
+            reference.kind === "image"
+          ) {
+            // Keep the already-decoded local image as this asset's thumbnail.
+            adoptUrl(reference.assetId, previews[index]!);
+            adoptThumb(reference.assetId, previews[index]!);
+            previewPendingImage(
+              appendTo,
+              pending[index],
+              reference.assetId,
+              previews[index]!,
+            );
+          }
+        }
+        if (kind === "video") {
+          await save({ source: refs[0], segments: [], duration: 0 });
+          await action("detect", { threshold });
+        } else {
+          const current = latest.current!.data;
+          const characters = appendTo
+            ? current.characters.map((c) =>
+                c.id === appendTo
+                  ? { ...c, images: [...c.images, ...refs] }
+                  : c,
+              )
+            : [
+                ...current.characters,
+                {
+                  id: crypto.randomUUID(),
+                  name: selectedFiles[0].name.replace(/\.[^.]+$/, ""),
+                  images: refs,
+                  mainImageId: refs[0].assetId,
+                },
+              ];
+          await save({ characters });
+          setCharacterId(appendTo ?? characters.at(-1)!.id);
+        }
+      });
+    } finally {
+      if (appendTo && pending.length)
+        dropPendingImages(appendTo, (entry) => !pending.includes(entry.id));
+    }
+  };
+  useEffect(() => {
+    const paste = (event: ClipboardEvent) => {
+      const files = event.clipboardData?.files;
+      if (
+        !busy &&
+        files?.length &&
+        Array.from(files).every((f) => f.type.startsWith("image/"))
+      ) {
+        event.preventDefault();
+        void upload(files, "image");
+      }
+    };
+    document.addEventListener("paste", paste);
+    return () => document.removeEventListener("paste", paste);
+  }, [busy, doc]);
+  const point = (event: PointerEvent<HTMLDivElement>, clamp = true) => {
+    const host = surface.current!;
+    const rect = host.getBoundingClientRect();
+    const x =
+      (event.clientX - rect.left - host.clientLeft - bounds.left) /
+      bounds.width;
+    const y =
+      (event.clientY - rect.top - host.clientTop - bounds.top) / bounds.height;
+    return {
+      x: clamp ? Math.max(0, Math.min(1, x)) : x,
+      y: clamp ? Math.max(0, Math.min(1, y)) : y,
+    };
+  };
+  const pointerDown = (event: PointerEvent<HTMLDivElement>) => {
+    if (!selecting || !segment || busy || start.current || event.button !== 0)
+      return;
+    const p = point(event, false);
+    if (p.x < 0 || p.x > 1 || p.y < 0 || p.y > 1) return;
+    event.preventDefault();
+    event.stopPropagation();
+    video.current?.pause();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    start.current = { ...p, pointerId: event.pointerId };
+    setBox(undefined);
+  };
+  const pointerMove = (event: PointerEvent<HTMLDivElement>) => {
+    if (start.current?.pointerId !== event.pointerId) return;
+    const p = point(event),
+      a = start.current;
+    setBox({
+      x: Math.min(p.x, a.x),
+      y: Math.min(p.y, a.y),
+      width: Math.abs(p.x - a.x),
+      height: Math.abs(p.y - a.y),
+    });
+  };
+  const pointerUp = (event: PointerEvent<HTMLDivElement>) => {
+    if (start.current?.pointerId !== event.pointerId || event.button !== 0)
+      return;
+    event.preventDefault();
+    event.stopPropagation();
+    video.current?.pause();
+    const p = point(event),
+      a = start.current;
+    const finalBox = {
+      x: Math.min(p.x, a.x),
+      y: Math.min(p.y, a.y),
+      width: Math.abs(p.x - a.x),
+      height: Math.abs(p.y - a.y),
+    };
+    start.current = undefined;
+    if (finalBox.width < 0.01 || finalBox.height < 0.01) {
+      setBox(undefined);
+      return;
+    }
+    setBox(undefined);
+    if (!nextLabel) {
+      setError(t("workshop.error.workshop_anchor_limit"));
+      return;
+    }
+    const frameTime = video.current?.currentTime ?? time;
+    displayTime(frameTime);
+    const pending = {
+      id: crypto.randomUUID(),
+      box: finalBox,
+      time: frameTime,
+      segmentId: segment!.id,
+      sourceId: data!.source!.assetId,
+      label: nextLabel,
+    };
+    setPendingSelections((current) => [...current, pending]);
+    requestAnimationFrame(() => setSelecting(false));
+  };
+  const removePending = (id: string) =>
+    setPendingSelections((current) =>
+      current.filter((pending) => pending.id !== id),
+    );
+  const assignPending = (
+    pending: PendingSelection,
+    characterId: string,
+    name = pending.name ?? defaultSourceName(pending.label),
+  ) => {
+    if (pending.sourceId !== latest.current?.data.source?.assetId)
+      return;
+    const group = [
+      pending,
+      ...pendingSelections.filter((other) =>
+        other.id !== pending.id && other.segmentId === pending.segmentId &&
+        (other.name ?? defaultSourceName(other.label)) === name,
+      ),
+    ];
+    void execute(async () => {
+      for (const entry of group) {
+        await action("anchor", (current) => ({
+          segmentId: entry.segmentId,
+          characterId,
+          bindingId: current.data.segments.find((s) => s.id === entry.segmentId)
+            ?.bindings.find((binding) => bindingName(binding) === name)?.id,
+          sourceName: name === defaultSourceName(entry.label) ? "" : name,
+          sourceLabel: entry.label,
+          time: entry.time,
+          box: entry.box,
+        }));
+        removePending(entry.id);
+      }
+    }, group.map((entry) => entry.id));
+  };
+  const namePending = (pending: PendingSelection, name: string) => {
+    const destination = segment?.bindings.find(
+      (binding) => bindingName(binding) === name,
+    );
+    if (destination) {
+      assignPending(pending, destination.characterId, name);
+      return;
+    }
+    setPendingSelections((current) => current.map((entry) =>
+      entry.id === pending.id ? { ...entry, name: name || undefined } : entry,
+    ));
+  };
+  const nameAnchor = (anchorId: string, label: string, name: string) =>
+    void execute(() => action("nameAnchor", (current) => ({
+      segmentId: segment?.id,
+      anchorId,
+      sourceName: name === defaultSourceName(label) ? "" : name,
+      bindingId: current.data.segments.find((s) => s.id === segment?.id)
+        ?.bindings.find((binding) => bindingName(binding) === name)?.id,
+    })));
+  const assignBinding = (id: string, characterId: string) => {
+    const binding = segment?.bindings.find((item) => item.id === id);
+    if (!binding || binding.characterId === characterId) return;
+    void execute(
+      () =>
+        save((current) => ({
+          segments: current.segments.map((s) =>
+            s.id === segment?.id
+              ? {
+                  ...s,
+                  adoptedRunId: null,
+                  bindings: s.bindings.map((b) =>
+                    b.id === id ? { ...b, characterId } : b,
+                  ),
+                }
+              : s,
+          ),
+        })),
+      binding.anchors.map((anchor) => anchor.id),
+    );
+  };
+  const closeAnchor = (id: string, anchorId: string) =>
+    void execute(() =>
+      save({
+        segments: latest.current!.data.segments.map((s) =>
+          s.id === segment?.id
+            ? {
+                ...s,
+                adoptedRunId: null,
+                bindings: s.bindings
+                  .map((b) =>
+                    b.id === id
+                      ? {
+                          ...b,
+                          anchors: b.anchors.filter((a) => a.id !== anchorId),
+                        }
+                      : b,
+                  )
+                  .filter((b) => b.anchors.length > 0),
+              }
+            : s,
+        ),
+      }),
+    );
+  const resizeAnchor = (anchorId: string, box: WorkshopBox) =>
+    void execute(() =>
+      action("anchorBox", {
+        segmentId: segment?.id,
+        anchorId,
+        box,
+      }),
+    );
+  /** Adding canvas images that already exist as assets needs no transfer. */
+  const addImageRefs = async (characterId: string, refs: AssetRef[]) => {
+    const current = latest.current!.data.characters.find(
+      (value) => value.id === characterId,
+    );
+    if (!current) return;
+    const known = new Set(current.images.map((image) => image.assetId));
+    const added = refs.filter((ref) => !known.has(ref.assetId));
+    if (!added.length || busy) return;
+    const pending = addPendingImages(characterId, added.length);
+    added.forEach((ref, index) => {
+      void client
+        .thumbnailUrl(ref.assetId)
+        .then((url) => {
+          adoptThumb(ref.assetId, url);
+          previewPendingImage(characterId, pending[index], ref.assetId, url);
+        })
+        .catch(() => {});
+    });
+    try {
+      await execute(async () => {
+        const latestData = latest.current!.data;
+        await save({
+          characters: latestData.characters.map((value) =>
+            value.id === characterId
+              ? { ...value, images: [...value.images, ...added] }
+              : value,
+          ),
+        });
+      });
+    } finally {
+      dropPendingImages(characterId, (entry) => !pending.includes(entry.id));
+    }
+  };
+  const removeCharacterImage = (characterId: string, assetId: string) =>
+    void execute(() =>
+      save({
+        characters: latest.current!.data.characters.map((value) => {
+          if (value.id !== characterId || value.images.length < 2)
+            return value;
+          const images = value.images.filter(
+            (image) => image.assetId !== assetId,
+          );
+          return {
+            ...value,
+            images,
+            mainImageId: images.some(
+              (image) => image.assetId === value.mainImageId,
+            )
+              ? value.mainImageId
+              : images[0]!.assetId,
+          };
+        }),
+      }),
+    );
+  /** Deleting a card also drops the boxes bound to it, or the data would
+   * reference a character that no longer exists. */
+  const deleteCandidate = (id: string) => {
+    void execute(() => action("deleteRun", { runId: id })).catch(() => {});
+  };
+  const selectPreview = (id: string) => {
+    const run = candidates.find((row) => row.id === id);
+    if (!run || !segment) return;
+    if (run.kind === "frame" && run.previewTime != null) {
+      const marked = anchors.find(({ anchor }) =>
+        Math.abs(anchor.decodedTime - run.previewTime!) < keyframeEpsilon,
+      );
+      if (!marked) return;
+      goToAnchor(segment.id, marked.binding.id, marked.anchor.id, marked.anchor.decodedTime);
+      rememberPreviews({ [segment.id]: id });
+      return;
+    }
+    if (!generating && data && isWorkshopVideoCandidate(run, segment, data.source) &&
+        (segment.adoptedRunId ?? workshopCurrentCandidate(data, segment)?.id) !== id)
+      placeCandidate("selectCandidate", segment.id, id);
+    else
+      rememberPreviews({ [segment.id]: id });
+  };
+  const removeCharacter = (characterId: string) => {
+    // Hide the card at once; the round trip must not feel like a stall.
+    setRemovedCharacters((current) => new Set(current).add(characterId));
+    setCharacterId((value) => (value === characterId ? "" : value));
+    setBindingId("");
+    void execute(() =>
+      save((current) => ({
+        characters: current.characters.filter(
+          (value) => value.id !== characterId,
+        ),
+        segments: current.segments.map((segment) => ({
+          ...segment,
+          bindings: segment.bindings.filter(
+            (binding) => binding.characterId !== characterId,
+          ),
+        })),
+      })),
+    ).catch(() =>
+      setRemovedCharacters((current) => {
+        const next = new Set(current);
+        next.delete(characterId);
+        return next;
+      }),
+    );
+  };
+  const generationDiscards = async (ids: readonly string[], excluded?: ReadonlySet<string>, approved?: readonly string[]) => {
+    const removals = ids.flatMap((id) =>
+      workshopGenerationDiscards(latest.current!.data, id, undefined, true, excluded),
+    );
+    const discardIds = removals.map(({ run }) => run.id);
+    if (discardIds.some((id) => !approved?.includes(id))) {
+      const labels = removals.map(({ run, number }) => {
+        const name = t(run.combinedPreview ? "workshop.imageAndVideo" : run.kind === "frame" ? "workshop.frame" : "workshop.video");
+        const index = latest.current!.data.segments.findIndex((item) => item.id === run.segmentId) + 1;
+        return ids.length > 1 ? t("workshop.segmentCandidate", { index, name, number }) : `${name} ${number}`;
+      });
+      if (!(await confirmWorkshop("generation", t("workshop.confirmGenerationDiscard", { candidates: labels.join(locale === "zh-CN" ? "、" : ", ") }))))
+        return undefined;
+    }
+    return discardIds;
+  };
+  const admitGeneration = async (mode: "current" | "batch", ids: readonly string[]) => {
+    const discards = await generationDiscards(ids);
+    if (!discards || batchStop.current) return;
+    const submit = async (discardRunIds: readonly string[], runIds?: readonly string[]) => {
+      setGenerationMode(mode);
+      setPendingGenerationSegments(ids);
+      const operationId = crypto.randomUUID();
+      const next = await action(mode === "current" ? "generate" : "generateBatch", {
+        ...(mode === "current" ? { segmentId: ids[0] } : { segmentIds: ids }),
+        discardRunIds, useKeyframePreviews, ...(runIds ? { runIds } : {}),
+      }, operationId);
+      const first = next.data.runs.find((run) => run.id === operationId);
+      if (!first) return;
+      const admitted = next.data.runs.filter((run) => run.kind === "video" && run.requestFingerprint === first.requestFingerprint);
+      admittedRuns.current.push(...admitted.map((run) => run.id));
+      rememberPreviews(Object.fromEntries(admitted.map((run) => [run.segmentId, run.id])));
+    };
+    try {
+      await submit(discards);
+    } catch (e) {
+      if (!(e instanceof ApiError) || e.code !== "workshop_submission_unknown") throw e;
+      const unknown = (e.details as { runIds?: unknown } | undefined)?.runIds;
+      if (!Array.isArray(unknown) || !unknown.length || !unknown.every((id) => typeof id === "string" && id.length)) throw e;
+      setPendingGenerationSegments([]);
+      setGenerationMode(undefined);
+      if (batchStop.current || !(await confirmWorkshop("retry", t("workshop.confirmUnconfirmedRetry")))) return;
+      const remainingDiscards = await generationDiscards(ids, new Set<string>(unknown), discards);
+      if (remainingDiscards && !batchStop.current) await submit(remainingDiscards, unknown);
+    }
+  };
+  const batch = async () => {
+    await autosave.flush();
+    const ids = latest
+      .current!.data.segments.filter(
+        (s) => s.intent === "replace" && s.bindings.length && !s.adoptedRunId,
+      )
+      .map((s) => s.id);
+    if (batchStop.current || !ids.length) return;
+    await admitGeneration("batch", ids);
+  };
+  const download = async () => {
+    const output = latest.current!.data.export ?? (await action("download")).data.export;
+    if (!output) return;
+    const blob = await client.blob(output.assetId),
+      url = URL.createObjectURL(blob),
+      link = document.createElement("a");
+    link.href = url;
+    link.download = "character-replacement.mp4";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+  const compiled = matchingPrompt(data, segment);
+  const rulesValue = segment ? (autosave.drafts.rules[segment.id] ?? segment.rules ?? "") : "";
+  const promptValue = segment
+    ? (autosave.drafts.prompts[segment.id] ??
+      (segment.promptOverride || compiled?.prompt || ""))
+    : "";
+  const promptTask = data?.runs.find(
+    (r) => r.segmentId === segment?.id && r.kind === "prompt" && active(r),
+  );
+  const latestPromptTask = data?.runs
+    .filter((r) => r.segmentId === segment?.id && r.kind === "prompt")
+    .at(-1);
+  const savePromptDraft = autosave.flush;
+  const regenerateFrame = async (run: WorkshopRun) => {
+    if (!segment || preparingKeyframes || frameTask || !run.previewAnchorId) return;
+    await savePromptDraft();
+    await action("frame", {
+      segmentId: segment.id,
+      anchorId: run.previewAnchorId,
+      useKeyframePreviews: true,
+      language: compiled?.promptLanguage ?? run.promptLanguage,
+    });
+  };
+  const generate = async () => {
+    const id = segment!.id;
+    await savePromptDraft();
+    if (!batchStop.current) await admitGeneration("current", [id]);
+  };
+  const startGeneration = (mode: "current" | "batch") => {
+    if (busy || generating) return;
+    batchStop.current = false;
+    admittedRuns.current = [];
+    admissionDone.current = false;
+    void execute(async () => {
+      try {
+        if (mode === "batch") await batch();
+        else await generate();
+      } finally {
+        admissionDone.current = true;
+        setPendingGenerationSegments([]);
+      }
+    }).finally(() => {
+      admissionDone.current = true;
+      if (
+        !latest.current?.data.runs.some((r) => r.kind !== "prompt" && active(r))
+      )
+        setGenerationMode(undefined);
+    });
+  };
+  const cancelGeneration = async () => {
+    if (cancelling) return;
+    batchStop.current = true;
+    setCancelling(true);
+    try {
+      await actionQueue.current.catch(() => {});
+      const current = latest.current!;
+      const ids = current.data.runs
+        .filter(
+          (r) =>
+            active(r) &&
+            r.kind !== "prompt" &&
+            (!generationMode || admittedRuns.current.includes(r.id)),
+        )
+        .map((r) => r.id);
+      if (ids.length) await action("cancel", { runIds: ids });
+      setGenerationMode(undefined);
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setCancelling(false);
+    }
+  };
+  const incompleteAnalysis = (r: WorkshopRun) => {
+    if (r.error === "workshop_analysis_incomplete") return true;
+    if (r.error !== "workshop_analysis" || !r.analysis?.trim()) return false;
+    // Old runs used the same failure code for an invalid JSON response and a bad binding.
+    try {
+      JSON.parse(r.analysis.trim().replace(/^```(?:json)?/, "").replace(/```$/, ""));
+      return false;
+    } catch {
+      return true;
+    }
+  };
+  const status = (r: WorkshopRun) =>
+    t(bindingWarning(r) ? "workshop.status.binding_warning" : `workshop.status.${incompleteAnalysis(r) ? "failed" : r.status}` as MessageKey);
+  const submissionUnknown = (r: WorkshopRun) => {
+    if (r.kind !== "video" || !["failed", "cancelled", "interrupted"].includes(r.status)) return false;
+    if (r.error === "workshop_submission_unknown") return true;
+    // Older workshop records stored only the generic failure; the shared job
+    // still retains the submission phase and whether the provider gave us an ID.
+    const job = r.jobId ? client.snapshot?.jobs.find((item) => item.id === r.jobId) : undefined;
+    return !!job && ["failed", "cancelled", "interrupted"].includes(job.status) &&
+      !job.externalTaskId && job.recovery === "review" &&
+      (job.phase === "submit" || job.errorDetails?.category === "submission_unknown");
+  };
+  /** A failure names the stage it happened in, so "failed" is never ambiguous:
+   * a run without analysis never got past understanding the source people. */
+  const failureLabel = (r: WorkshopRun) => {
+    if (bindingWarning(r)) return t("workshop.status.binding_warning");
+    if (submissionUnknown(r)) return t("workshop.failed.submissionUnknown");
+    if (incompleteAnalysis(r)) return t("workshop.failed.analysisIncomplete");
+    if (r.error === "workshop_analysis")
+      return t("workshop.failed.analysisAnchor");
+    if (r.error === "workshop_duration") return t("workshop.failed.duration");
+    if (r.error === "workshop_reference_frame") return t("workshop.failed.referenceFrame");
+    if (keyframePaused(r)) return t("workshop.keyframePaused");
+    if (r.error === "workshop_prompt_write") return t("workshop.failed.promptWrite");
+    if (r.error === "workshop_interrupted")
+      return t("workshop.failed.interrupted");
+    if (r.status === "cancelled") return t("workshop.failed.cancelled");
+    // The service can fail on either side of the analysis; its evidence tells us.
+    if (r.error?.startsWith("workshop_analysis_"))
+      return t("workshop.failed.analysis");
+    if (r.error === "workshop_service")
+      return r.analysis || r.prompt
+        ? t(r.kind === "frame" ? "workshop.failed.imageGeneration" : "workshop.failed.generation")
+        : t("workshop.failed.analysis");
+    if (r.error)
+      return t(r.kind === "frame" ? "workshop.failed.imageGeneration" : "workshop.failed.generation");
+    return status(r);
+  };
+  const resumable = (r?: WorkshopRun) =>
+    !!r &&
+    !submissionUnknown(r) &&
+    r.error !== "workshop_image_moderation" &&
+    r.error !== "workshop_image_reference" &&
+    r.error !== "workshop_image_geometry" &&
+    (incompleteAnalysis(r) || [
+      "queued",
+      "analyzing",
+      "failed",
+      "binding_warning",
+      "interrupted",
+      "generating",
+      "restoring",
+      "cancelled",
+    ].includes(r.status));
+  const resumeRun = (r: WorkshopRun, skipFailedKeyframes = false) =>
+    void execute(async () => {
+      await action("resume", { runId: r.id, skipFailedKeyframes });
+      if (r.kind === "video") rememberPreviews({ [r.segmentId]: r.id });
+    });
+  const cancelThumbPreview = () => {
+    window.clearTimeout(thumbPreviewTimer.current);
+    setThumbPreview(undefined);
+  };
+  /** Hovering a reference thumbnail for a moment shows a page-sized look. */
+  const scheduleThumbPreview = (
+    element: HTMLElement,
+    assetId: string,
+    alt: string,
+  ) => {
+    window.clearTimeout(thumbPreviewTimer.current);
+    // The bounded thumbnail is already ~480px, enough for this hover look.
+    const src = thumbs[assetId] ?? urls[assetId];
+    if (!src) return;
+    const anchor = element.getBoundingClientRect();
+    thumbPreviewTimer.current = window.setTimeout(
+      () => setThumbPreview({ src, alt, anchor }),
+      800,
+    );
+  };
+  useEffect(() => {
+    if (!thumbPreview) return;
+    const hide = () => cancelThumbPreview();
+    window.addEventListener("scroll", hide, true);
+    window.addEventListener("pointerdown", hide, true);
+    return () => {
+      window.removeEventListener("scroll", hide, true);
+      window.removeEventListener("pointerdown", hide, true);
+    };
+  }, [thumbPreview]);
+  useEffect(() => () => window.clearTimeout(thumbPreviewTimer.current), []);
+  const analysisModels = models.filter(
+    (m) => m.kind === "agent" && m.inputModalities?.includes("image"),
+  );
+  const videoModels = models.filter(
+    (m) =>
+      m.kind === "video" &&
+      m.inputRules.videoModes.includes("reference") &&
+      m.inputRules.maxVideos > 0,
+  );
+  const draftSettings = autosave.drafts.settings;
+  const currentVideoModel = videoModels.find(
+    (m) => m.id === (draftSettings.videoModelId === undefined ? data?.videoModelId : draftSettings.videoModelId),
+  );
+  const initializedModels = useRef(false);
+  useEffect(() => {
+    if (!doc || modelsLoading || busy || initializedModels.current) return;
+    initializedModels.current = true;
+    const analysis = analysisModels.find((m) => m.id === preferredModels.agent) ?? analysisModels[0];
+    const video = resolveGenerationModel({}, "video", videoModels, preferredModels);
+    const image = resolveGenerationModel({}, "image", models, preferredModels);
+    const defaults = {
+      analysisModelId: analysis?.id,
+      videoModelId: video.status === "default" ? video.modelConfigId : undefined,
+      imageModelId: image.status === "default" ? image.modelConfigId : undefined,
+    };
+    if (!Object.entries(defaults).some(([field, id]) => id && !doc.data[field as keyof typeof defaults])) return;
+    void execute(() => save((current) => ({
+      analysisModelId: current.analysisModelId ?? defaults.analysisModelId ?? null,
+      videoModelId: current.videoModelId ?? defaults.videoModelId ?? null,
+      imageModelId: current.imageModelId ?? defaults.imageModelId ?? null,
+    })));
+  }, [doc, modelsLoading, busy, models, preferredModels]);
+  const detectScenes = () => void execute(async () => {
+    const durations = currentVideoModel?.inputRules.videoCapabilities?.outputs.flatMap((output) => output.durations);
+    const message = currentVideoModel && durations?.length
+      ? t("workshop.confirmDetectLimit", { model: currentVideoModel.modelId, seconds: Math.min(15, Math.max(...durations)) })
+      : t("workshop.confirmDetectWithoutLimit");
+    if (!(await confirmWorkshop("detect", message))) return;
+    setDetecting(true);
+    try {
+      await action("detect", { threshold });
+    } finally {
+      setDetecting(false);
+    }
+  });
+  const batchCount =
+    data?.segments.filter(
+      (s) => s.intent === "replace" && s.bindings.length && !s.adoptedRunId,
+    ).length ?? 0;
+
+  const replacementScope = data?.replacementScope ?? "whole";
+  const promptKey = `${segment?.id}:${locale}:${replacementScope}`;
+  const attempt = promptAttempts[promptKey];
+  const attemptSucceeded = data?.runs.some(
+    (r) => r.id === attempt?.id && r.status === "succeeded",
+  );
+  const nextPromptLanguage = attempt
+    ? attemptSucceeded
+      ? attempt.language === "en"
+        ? "zh"
+        : "en"
+      : attempt.language
+    : locale === "zh-CN"
+      ? "en"
+      : "zh";
+  const promptActionLabel = t(
+    nextPromptLanguage === "en"
+      ? "workshop.generateEnglishPrompt"
+      : "workshop.generateChinesePrompt",
+  );
+  const promptLanguageButton = (
+    <TooltipButton
+      className="cw-ws-prompt-language"
+      aria-label={promptActionLabel}
+      label={t("workshop.tip.preparePrompt")}
+      disabled={busy || !!promptTask || !segment?.bindings.length}
+      onClick={(e) => {
+        e.preventDefault();
+        if (!segment) return;
+        void execute(async () => {
+          const id = crypto.randomUUID();
+          await action(
+            "prompt",
+            { segmentId: segment.id, language: nextPromptLanguage, useKeyframePreviews },
+            id,
+          );
+          setPromptAttempts((prev) => ({
+            ...prev,
+            [promptKey]: { id, language: nextPromptLanguage },
+          }));
+          autosave.clearPrompt(segment.id);
+        });
+      }}
+    >
+      {promptTask ? status(promptTask) : promptActionLabel}
+    </TooltipButton>
+  );
+
+  return (
+    <TooltipProvider delay={300}>
+      <EditorModal
+        title={t("workshop.title")}
+        subtitle={t("workshop.subtitle")}
+        onClose={() => void execute(async () => onClose())}
+        hideFooter
+        maximizable
+        className="cw-character-workshop cw-editing-theme"
+        error={error || Object.values(mediaErrors)[0]}
+      >
+        {!data ? (
+          <p>{t("workshop.loading")}</p>
+        ) : (
+          <>
+            <input
+              hidden
+              ref={videoFile}
+              type="file"
+              accept="video/*"
+              aria-label={t("workshop.replaceSource")}
+              onChange={(e) => {
+                void upload(e.target.files, "video");
+                e.target.value = "";
+              }}
+            />
+            <div className="cw-ws-main">
+              <aside className="cw-ws-characters">
+                <h3>{t("workshop.characters")}</h3>
+                <TooltipButton
+                  aria-label={t("workshop.addCharacter")}
+                  label={t("workshop.tip.addCharacter")}
+                  disabled={busy}
+                  onClick={() => setLibraryTarget("new-character")}
+                >
+                  {t("workshop.addCharacter")}
+                </TooltipButton>
+                {data.characters
+                  .filter((c) => !removedCharacters.has(c.id))
+                  .map((c) => (
+                  <article
+                    key={c.id}
+                    className={chosen?.id === c.id ? "is-active" : ""}
+                    draggable={dragCard === c.id}
+                    onPointerOver={(e) => {
+                      // The thumbnail strip scrolls and the name is editable:
+                      // starting a card drag there would swallow both.
+                      const target = e.target as HTMLElement;
+                      setDragCard(
+                        target.closest(
+                          ".cw-ws-thumbs, input, .cw-ws-card-actions, .cw-ws-card-close",
+                        )
+                          ? ""
+                          : c.id,
+                      );
+                    }}
+                    onPointerLeave={() =>
+                      setDragCard((value) => (value === c.id ? "" : value))
+                    }
+                    onDragStart={(e) => {
+                      if (dragCard !== c.id) {
+                        e.preventDefault();
+                        return;
+                      }
+                      e.dataTransfer.setData(
+                        "application/opendirector-character",
+                        c.id,
+                      );
+                      e.dataTransfer.effectAllowed = "copy";
+                    }}
+                    onDragEnd={() => setDragCard("")}
+                    onClick={() => setCharacterId(c.id)}
+                  >
+                    <img
+                      src={thumbs[c.mainImageId] ?? urls[c.mainImageId]}
+                      alt={c.name}
+                      draggable={false}
+                    />
+                    <input
+                      aria-label={t("workshop.characterName")}
+                      defaultValue={c.name}
+                      key={c.name}
+                      onBlur={(e) => {
+                        if (e.target.value.trim() && e.target.value !== c.name)
+                          void execute(() =>
+                            save({
+                              characters: data.characters.map((v) =>
+                                v.id === c.id
+                                  ? { ...v, name: e.target.value }
+                                  : v,
+                              ),
+                            }),
+                          );
+                      }}
+                    />
+                    <WorkshopThumbStrip>
+                      {c.images.map((a) => (
+                        <div
+                          key={a.assetId}
+                          className={`cw-ws-thumb${a.assetId === c.mainImageId ? " is-main" : ""}`}
+                        >
+                          <button
+                            type="button"
+                            title={t("workshop.primary")}
+                            aria-label={t("workshop.primary")}
+                            aria-pressed={a.assetId === c.mainImageId}
+                            onPointerEnter={(event) =>
+                              scheduleThumbPreview(
+                                event.currentTarget,
+                                a.assetId,
+                                c.name,
+                              )
+                            }
+                            onPointerLeave={cancelThumbPreview}
+                            onFocus={(event) =>
+                              scheduleThumbPreview(
+                                event.currentTarget,
+                                a.assetId,
+                                c.name,
+                              )
+                            }
+                            onBlur={cancelThumbPreview}
+                            onClick={() =>
+                              void execute(() =>
+                                save({
+                                  characters: data.characters.map((v) =>
+                                    v.id === c.id
+                                      ? { ...v, mainImageId: a.assetId }
+                                      : v,
+                                  ),
+                                }),
+                              )
+                            }
+                          >
+                            <img src={thumbs[a.assetId] ?? urls[a.assetId]} alt="" />
+                          </button>
+                          {c.images.length > 1 && (
+                            <button
+                              type="button"
+                              className="cw-ws-thumb-delete"
+                              title={t("workshop.removeImage")}
+                              aria-label={t("workshop.removeImage")}
+                              disabled={busy}
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                removeCharacterImage(c.id, a.assetId);
+                              }}
+                            >
+                              <CanvasIcon name="close" size={7} />
+                            </button>
+                          )}
+                        </div>
+                      ))}
+                      {(pendingImages[c.id] ?? [])
+                        .filter(
+                          (entry) =>
+                            !entry.assetId ||
+                            !c.images.some((a) => a.assetId === entry.assetId),
+                        )
+                        .map((entry) => (
+                          <div
+                            key={entry.id}
+                            className={`cw-ws-thumb is-pending${entry.url ? " has-preview" : ""}`}
+                            aria-hidden="true"
+                          >
+                            {entry.url ? (
+                              <img src={entry.url} alt="" />
+                            ) : (
+                              <span className="cw-ws-thumb-spinner" />
+                            )}
+                          </div>
+                        ))}
+                    </WorkshopThumbStrip>
+                    <div className="cw-ws-card-actions">
+                      <TooltipButton
+                        className="cw-ws-overlay-button"
+                        aria-label={t("workshop.addFromLibrary")}
+                        label={t("workshop.addFromLibrary")}
+                        disabled={busy}
+                        onClick={() => setLibraryTarget(c.id)}
+                      >
+                        <CanvasIcon name="plus" size={13} />
+                      </TooltipButton>
+                      <TooltipButton
+                        className="cw-ws-overlay-button"
+                        aria-label={t("workshop.uploadViews")}
+                        label={t("workshop.uploadViews")}
+                        disabled={busy}
+                        onClick={() =>
+                          document
+                            .getElementById(`workshop-views-${c.id}`)
+                            ?.click()
+                        }
+                      >
+                        <CanvasIcon name="upload" size={13} />
+                      </TooltipButton>
+                      <input
+                        hidden
+                        id={`workshop-views-${c.id}`}
+                        type="file"
+                        multiple
+                        accept="image/*"
+                        onChange={(e) =>
+                          void upload(e.target.files, "image", c.id)
+                        }
+                      />
+                    </div>
+                    <TooltipButton
+                      className="cw-ws-overlay-button cw-ws-card-close"
+                      aria-label={t("workshop.removeCharacter")}
+                      label={t("workshop.removeCharacter")}
+                      disabled={busy}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        removeCharacter(c.id);
+                      }}
+                    >
+                      <CanvasIcon name="close" size={13} />
+                    </TooltipButton>
+                  </article>
+                ))}
+              </aside>
+              <section className="cw-ws-player">
+                <header>
+                  <h3>{t("workshop.source")}</h3>
+                </header>
+                <div
+                  ref={surface}
+                  className={`cw-ws-surface ${selecting ? "is-selecting" : ""}`}
+                  onContextMenu={(e) => {
+                    if (!selecting) return;
+                    e.preventDefault();
+                    e.stopPropagation();
+                    if (!start.current) setSelecting(false);
+                  }}
+                >
+                  <TooltipButton
+                    className="cw-ws-select-icon"
+                    aria-label={t("workshop.selectPerson")}
+                    label={t("workshop.tip.selectPerson")}
+                    aria-pressed={selecting}
+                    disabled={busy || !segment || !data.source}
+                    onClick={() => startSelection()}
+                  >
+                    <CanvasIcon name="selectPerson" size={20} />
+                  </TooltipButton>
+                  {data.source && (
+                    <>
+                      <TooltipButton
+                        className="cw-ws-replace-source cw-ws-replace-from-library"
+                        aria-label={t("workshop.replaceFromLibrary")}
+                        label={t("workshop.tip.replaceFromLibrary")}
+                        disabled={busy || modelsLoading}
+                        onClick={() => setLibraryTarget("source")}
+                      >
+                        <CanvasIcon name="rail-folder" size={17} />
+                      </TooltipButton>
+                      <TooltipButton
+                        className="cw-ws-replace-source"
+                        aria-label={t("workshop.replaceFromLocal")}
+                        label={t("workshop.tip.replaceFromLocal")}
+                        disabled={busy || modelsLoading}
+                        onClick={() => videoFile.current?.click()}
+                      >
+                        <CanvasIcon name="upload" size={17} />
+                      </TooltipButton>
+                    </>
+                  )}
+                  {data.source ? (
+                    <video
+                      ref={video}
+                      src={urls[data.source.assetId]}
+                      aria-label={t("workshop.source")}
+                      controls={false}
+                      playsInline
+                      preload="metadata"
+                      onLoadedMetadata={(e) => {
+                        const pending = requestedSeek.current;
+                        if (pending == null) return;
+                        if (Math.abs(e.currentTarget.currentTime - pending) > 1e-6)
+                          e.currentTarget.currentTime = pending;
+                        else requestedSeek.current = null;
+                      }}
+                      onTimeUpdate={(e) => {
+                        const player = e.currentTarget;
+                        if (player.paused || player.seeking) updatePlayback(player);
+                        else if (playbackSegmentId.current === segment?.id)
+                          syncResult(player.currentTime, 0.12);
+                      }}
+                      onEnded={(e) => { if (e.currentTarget.ended) updatePlayback(e.currentTarget); }}
+                      onPlay={(e) => {
+                        if (selecting) {
+                          e.currentTarget.pause();
+                          return;
+                        }
+                        const start = requestedSeek.current ?? e.currentTarget.currentTime;
+                        const playing = data.segments.find((s) => start >= s.start && start < s.end);
+                        if (playing && playing.id !== segment?.id) chooseSegment(playing.id);
+                        playbackSegmentId.current = playing?.id ?? data.segments.at(-1)?.id;
+                        if (playing?.id === segment?.id && result.current) {
+                          syncResult(start);
+                          void result.current.play().catch(() => {});
+                        }
+                      }}
+                      onPause={(e) => {
+                        result.current?.pause();
+                          if (requestedSeek.current == null && !e.currentTarget.ended)
+                          updatePlayback(e.currentTarget);
+                      }}
+                      onSeeked={(e) => {
+                        requestedSeek.current = null;
+                        updatePlayback(e.currentTarget);
+                      }}
+                    />
+                  ) : (
+                    <div className="cw-ws-empty-source">
+                      <button
+                        disabled={busy || modelsLoading}
+                        onClick={() => setLibraryTarget("source")}
+                      >
+                        <CanvasIcon name="rail-folder" size={18} />
+                        {t("workshop.addFromLibrary")}
+                      </button>
+                      <button
+                        disabled={busy || modelsLoading}
+                        onClick={() => videoFile.current?.click()}
+                      >
+                        <CanvasIcon name="upload" size={18} />
+                        {t("workshop.localUpload")}
+                      </button>
+                    </div>
+                  )}
+                  {data.source && !selecting && (
+                    <WorkshopVideoControls
+                      video={video}
+                      assetKey={data.source.assetId}
+                      fps={data.fps}
+                      onSeek={seek}
+                    />
+                  )}
+                  <div
+                    className="cw-ws-boxes"
+                    style={{
+                      left: bounds.left,
+                      top: bounds.top,
+                      width: bounds.width,
+                      height: bounds.height,
+                    }}
+                  >
+                    {segment?.bindings.flatMap((binding) =>
+                      binding.anchors
+                        .filter(
+                          (anchor) =>
+                            Math.abs(anchor.decodedTime - time) <=
+                            0.5 / data.fps,
+                        )
+                        .map((anchor) => (
+                          <WorkshopSelectionBox
+                            key={anchor.id}
+                            box={anchor}
+                            bounds={bounds}
+                            characters={data.characters}
+                            characterId={binding.characterId}
+                            label={binding.label}
+                            name={bindingName(binding)}
+                            color={selectionColor(
+                              bindingColorIndex(binding.label),
+                            )}
+                            disabled={busy}
+                            assigning={assigningBoxIds.includes(anchor.id)}
+                            onAssign={(id) => assignBinding(binding.id, id)}
+                            onName={(name) => nameAnchor(anchor.id, binding.label, name)}
+                            onResize={(next) => resizeAnchor(anchor.id, next)}
+                            onClose={() => closeAnchor(binding.id, anchor.id)}
+                          />
+                        )),
+                    )}
+                    {frameSelections.map(({ pending, color }) => (
+                      <WorkshopSelectionBox
+                        key={pending.id}
+                        box={pending.box}
+                        bounds={bounds}
+                        characters={data.characters}
+                        name={pending.name ?? defaultSourceName(pending.label)}
+                        color={color}
+                        disabled={busy}
+                        assigning={assigningBoxIds.includes(pending.id)}
+                        onAssign={(id) => assignPending(pending, id)}
+                        onName={(name) => namePending(pending, name)}
+                        onResize={(next) =>
+                          setPendingSelections((current) =>
+                            current.map((entry) =>
+                              entry.id === pending.id
+                                ? { ...entry, box: next }
+                                : entry,
+                            ),
+                          )
+                        }
+                        onClose={() => removePending(pending.id)}
+                      />
+                    ))}
+                    {box && (
+                      <div
+                        className="cw-ws-box draft is-drawing"
+                        style={{
+                          left: `${box.x * 100}%`,
+                          top: `${box.y * 100}%`,
+                          width: `${box.width * 100}%`,
+                          height: `${box.height * 100}%`,
+                          borderColor: drawingColor,
+                        }}
+                      />
+                    )}
+                  </div>
+                  {selecting && (
+                    <div
+                      className="cw-ws-selection-layer"
+                      onPointerDown={pointerDown}
+                      onPointerMove={pointerMove}
+                      onPointerUp={pointerUp}
+                      onClick={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                      }}
+                      onLostPointerCapture={(e) => {
+                        if (start.current?.pointerId === e.pointerId) {
+                          start.current = undefined;
+                          setBox(undefined);
+                        }
+                      }}
+                    >
+                      <span role="status">{t("workshop.selectionHint")}</span>
+                    </div>
+                  )}
+                </div>
+              </section>
+              <section className="cw-ws-player">
+                <header>
+                  <h3>{t("workshop.result")}</h3>
+                  <div className="cw-ws-result-controls">
+                    {candidates.length > 0 ? (
+                      <WorkshopCandidateMenu
+                        candidates={candidates}
+                        status={status}
+                        value={candidate?.id ?? ""}
+                        disabled={busy}
+                        onSelect={selectPreview}
+                        onDelete={(id) => deleteCandidate(id)}
+                      />
+                    ) : (
+                      <span>{t("workshop.noCandidate")}</span>
+                    )}
+                    {candidate?.error && (!resultAsset || bindingWarning(candidate)) && (
+                      <span className={`cw-ws-result-state${bindingWarning(candidate) ? " is-warning" : ""}`}>{failureLabel(candidate)}</span>
+                    )}
+                    <div className="cw-ws-transport">
+                      {!generating && candidate?.kind === "video" && !candidate.candidateHidden &&
+                        candidate.status === "succeeded" && (
+                          <button
+                            disabled={
+                              busy ||
+                              candidate?.kind !== "video" ||
+                              candidate.status !== "succeeded"
+                            }
+                            onClick={() => {
+                              if (segment?.adoptedRunId !== candidate.id)
+                                placeCandidate("adopt", segment!.id, candidate.id);
+                            }}
+                          >
+                            {segment?.adoptedRunId === candidate?.id
+                              ? t("workshop.adopted")
+                              : t("workshop.adopt")}
+                          </button>
+                        )}
+                      {candidate?.jobId && active(candidate) && (
+                        <button
+                          disabled={busy}
+                          onClick={() =>
+                            void execute(async () => {
+                              await action("cancel", { runId: candidate.id });
+                            })
+                          }
+                        >
+                          {t("workshop.cancel")}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </header>
+                <div className="cw-ws-surface">
+                  {candidate && (
+                    <TooltipButton
+                      className="cw-ws-delete-candidate"
+                      aria-label={t("workshop.deleteCandidate")}
+                      label={t("workshop.deleteCandidate")}
+                      disabled={busy}
+                      onClick={() => deleteCandidate(candidate.id)}
+                    >
+                      <CanvasIcon name="trash" size={15} />
+                    </TooltipButton>
+                  )}
+                  {resultAsset && !bindingWarning(candidate) && !keyframePaused(candidate) ? (
+                      <video
+                        key={resultKey}
+                        ref={result}
+                        src={urls[resultAsset.assetId]}
+                        muted
+                        playsInline
+                        controls={false}
+                        preload="metadata"
+                        onLoadedMetadata={() => {
+                          syncResult(visualTime.current, 1e-6);
+                          if (video.current && !video.current.paused)
+                            void result.current?.play().catch(() => {});
+                        }}
+                        onPlay={() => {
+                          if (video.current?.paused)
+                            void video.current.play().catch(() => {});
+                        }}
+                        onSeeked={() => {
+                          if (video.current?.paused) syncResult(visualTime.current, 1e-6);
+                        }}
+                      />
+                  ) : !showGenerationProgress ? (
+                    candidate &&
+                    (candidate.error || candidate.status === "cancelled" || submissionUnknown(candidate)) ? (
+                      <div className={`cw-ws-result-error${bindingWarning(candidate) ? " is-warning" : ""}`} role={bindingWarning(candidate) ? "status" : "alert"}>
+                        <strong>{failureLabel(candidate)}</strong>
+                        <p>
+                          {bindingWarning(candidate) ? t("workshop.bindingWarningDescription") : submissionUnknown(candidate)
+                            ? t("workshop.error.workshop_submission_unknown") : incompleteAnalysis(candidate)
+                            ? t("workshop.error.workshop_analysis_incomplete") : candidate.error
+                            ? t(`workshop.error.${candidate.kind === "frame" && candidate.error === "workshop_generation" ? "workshop_image_generation" : candidate.error}` as MessageKey)
+                            : t("workshop.error.workshop_cancelled")}
+                        </p>
+                        {submissionUnknown(candidate) && (
+                          <button type="button" disabled={busy || generating} onClick={() => startGeneration("current")}>
+                            {t("workshop.retrySubmission")}
+                          </button>
+                        )}
+                        {resumable(candidate) && (
+                          <button
+                            type="button"
+                            disabled={busy || (incompleteAnalysis(candidate) && generating)}
+                            title={t("workshop.tip.resume")}
+                            onClick={() => resumeRun(candidate)}
+                          >
+                            {t(keyframePaused(candidate) ? "workshop.retryKeyframes" : "workshop.resume")}
+                          </button>
+                        )}
+                        {keyframePaused(candidate) && (
+                          <button type="button" disabled={busy} onClick={() => resumeRun(candidate, true)}>
+                            {t("workshop.continueWithKeyframes")}
+                          </button>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="cw-ws-result-hint">
+                        <p>
+                          {t("workshop.resultHint")}
+                          <br />
+                          {t("workshop.keyframeResultHint")}
+                        </p>
+                        {segment && segment.intent !== "keep" && !segment.bindings.length && (
+                          <>
+                            <p>{t("workshop.keepHint")}</p>
+                            <TooltipButton
+                              aria-label={t("workshop.keep")}
+                              label={t("workshop.tip.keep")}
+                              disabled={busy || generating}
+                              onClick={() => trackEdit("keep", [segment.id])}
+                            >
+                              {t("workshop.keep")}
+                            </TooltipButton>
+                          </>
+                        )}
+                      </div>
+                    )
+                  ) : null}
+                  {showGenerationProgress && (
+                    <div
+                      className={`cw-ws-generation-progress${stageRun?.useKeyframePreviews ? " is-keyframe-reference" : ""}`}
+                      role="status"
+                      aria-live="polite"
+                    >
+                      <div className="cw-ws-tick-spinner" aria-hidden="true" />
+                      <span>
+                        {cancelling
+                          ? t("workshop.cancelling")
+                          : frameTask
+                            ? t("workshop.generatingKeyframeAt", { time: clock(frameTask.previewTime ?? 0) })
+                          : preparingKeyframes && stageRun?.analysis
+                            ? t("workshop.addingKeyframeReference")
+                          : stageRun
+                            ? status(stageRun)
+                            : t("workshop.preparing")}
+                      </span>
+                    </div>
+                  )}
+                  {visibleKeyframes.length > 0 && (
+                    <div className="cw-ws-keyframe-strip">
+                      <div className="cw-ws-keyframe-list">
+                        {visibleKeyframes.map(([time, run]) => {
+                          const assetId = run.result!.assetId;
+                          return (
+                            <WorkshopKeyframePreview
+                              key={run.id}
+                              thumbnail={thumbs[assetId]}
+                              label={t("workshop.framePreviewAt", { time: clock(time) })}
+                              busy={busy || preparingKeyframes || !!frameTask || !data.imageModelId}
+                              onRegenerate={() => void execute(() => regenerateFrame(run))}
+                              onOpen={() => {
+                                if (!data.publishedPreviews?.some((asset) => asset.assetId === assetId))
+                                  void action("publishPreview", { runId: run.id })
+                                    .catch((failure) => setError(errorMessage(failure)));
+                                return client.mediaUrl(assetId);
+                              }}
+                            />
+                          );
+                        })}
+                      </div>
+                      {failedFrame && visibleKeyframes.some(([at]) => at === failedFrame.previewTime) && (
+                        <div className="cw-ws-keyframe-hint" role="status">
+                          {t("workshop.keyframeRetryFailed", { time: clock(failedFrame.previewTime ?? 0) })}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                  {resultAsset && !bindingWarning(candidate) && !keyframePaused(candidate) && (
+                    <WorkshopVideoControls
+                      video={result}
+                      assetKey={resultKey}
+                      fps={data.fps}
+                      onPause={() => video.current?.pause()}
+                      onSeek={(value) => seek(Math.max(resultStart, Math.min(resultEnd, resultOffset + value)))}
+                    />
+                  )}
+                </div>
+              </section>
+            </div>
+
+            <div className="cw-ws-toolbar">
+              <div className="cw-ws-imports">
+                <TooltipButton
+                  aria-label={t("workshop.detect")}
+                  label={t("workshop.tip.detect")}
+                  disabled={busy || generating || modelsLoading || !data.source}
+                  aria-busy={detecting}
+                  onClick={detectScenes}
+                >
+                  {detecting ? t("workshop.detecting") : t("workshop.detect")}
+                </TooltipButton>
+                <label title={t("workshop.tip.sensitivity")}>
+                  {t("workshop.sensitivity")}
+                  <input
+                    disabled={busy || generating}
+                    aria-label={t("workshop.sensitivity")}
+                    type="number"
+                    min="1"
+                    max="10"
+                    step="0.5"
+                    value={threshold}
+                    onChange={(e) => setThreshold(Number(e.target.value))}
+                  />
+                </label>
+                <div
+                  className="cw-ws-track-tool-slot"
+                  ref={setTrackToolsHost}
+                />
+              </div>
+              <div className="cw-ws-actions">
+                <TooltipRegion
+                  className="cw-ws-replacement-scope"
+                  label={t("workshop.tip.replacementScope")}
+                >
+                  <span>{t("workshop.replacementScope")}</span>
+                  <select
+                    aria-label={t("workshop.replacementScope")}
+                    value={replacementScope}
+                    disabled={busy || generating || !!promptTask}
+                    onChange={(e) => {
+                      const scope = e.currentTarget
+                        .value as typeof replacementScope;
+                      void execute(async () => {
+                        await save({ replacementScope: scope });
+                      });
+                    }}
+                  >
+                    <option value="whole">
+                      {t("workshop.replacementScope.whole")}
+                    </option>
+                    <option value="head">
+                      {t("workshop.replacementScope.head")}
+                    </option>
+                    <option value="face">
+                      {t("workshop.replacementScope.face")}
+                    </option>
+                  </select>
+                </TooltipRegion>
+                <TooltipRegion className="cw-ws-keyframe-control" label={t("workshop.tip.useKeyframePreviews")}>
+                  <label className="cw-ws-keyframe-option">
+                    <input
+                      type="checkbox"
+                      checked={useKeyframePreviews}
+                      disabled={busy || generating}
+                      onChange={(event) => {
+                        const checked = event.target.checked;
+                        setUseKeyframePreviews(checked);
+                        try { localStorage.setItem(keyframePreference, String(checked)); }
+                        catch { /* The current setting still applies. */ }
+                      }}
+                    />
+                    {t("workshop.useKeyframePreviews")}
+                  </label>
+                </TooltipRegion>
+                <TooltipButton
+                  aria-label={t(
+                    runningMode === "current"
+                      ? "workshop.cancelCurrent"
+                      : "workshop.generate",
+                  )}
+                  label={t(
+                    runningMode === "current"
+                      ? "workshop.cancelCurrent"
+                      : "workshop.tip.generate",
+                  )}
+                  className="cw-domain-primary"
+                  disabled={
+                    runningMode === "current"
+                      ? cancelling
+                      : busy ||
+                        generating ||
+                        !!promptTask ||
+                        !segment?.bindings.length ||
+                        segment.intent === "keep"
+                  }
+                  onClick={() =>
+                    runningMode === "current"
+                      ? void cancelGeneration()
+                      : startGeneration("current")
+                  }
+                >
+                  {t(
+                    runningMode === "current"
+                      ? cancelling
+                        ? "workshop.cancelling"
+                        : "workshop.cancelCurrent"
+                      : "workshop.generate",
+                  )}
+                </TooltipButton>
+                <TooltipButton
+                  aria-label={
+                    runningMode === "batch"
+                      ? t("workshop.cancelBatch")
+                      : t("workshop.generateAll", { count: batchCount })
+                  }
+                  label={t(
+                    runningMode === "batch"
+                      ? "workshop.cancelBatch"
+                      : "workshop.tip.generateAll",
+                  )}
+                  className="cw-domain-primary"
+                  disabled={
+                    runningMode === "batch"
+                      ? cancelling
+                      : busy || generating || !!promptTask || !batchCount
+                  }
+                  onClick={() =>
+                    runningMode === "batch"
+                      ? void cancelGeneration()
+                      : startGeneration("batch")
+                  }
+                >
+                  {runningMode === "batch"
+                    ? t(
+                        cancelling
+                          ? "workshop.cancelling"
+                          : "workshop.cancelBatch",
+                      )
+                    : t("workshop.generateAll", { count: batchCount })}
+                </TooltipButton>
+                <TooltipButton
+                  aria-label={t("workshop.export")}
+                  label={t("workshop.tip.export")}
+                  disabled={busy || generating || !data.segments.length}
+                  onClick={() => void execute(() => action("export"))}
+                >
+                  {t("workshop.export")}
+                </TooltipButton>
+                <TooltipButton
+                  aria-label={t("workshop.download")}
+                  label={t("workshop.tip.download")}
+                  disabled={busy || generating || !data.segments.length}
+                  onClick={() => void execute(download)}
+                >
+                  {t("workshop.download")}
+                </TooltipButton>
+                <TooltipButton
+                  aria-label={t("workshop.exportTimeline")}
+                  label={t("workshop.tip.exportTimeline")}
+                  disabled={busy || generating || !data.segments.length}
+                  onClick={() => void execute(() => action("exportTimeline"))}
+                >
+                  {t("workshop.exportTimeline")}
+                </TooltipButton>
+              </div>
+            </div>
+            <CharacterWorkshopTimeline
+              data={data}
+              selectedId={segment?.id}
+              clockRef={timelineClock}
+              onSelect={chooseSegment}
+              onSeek={(value) => {
+                video.current?.pause();
+                result.current?.pause();
+                seek(value);
+              }}
+              status={status}
+              busy={busy || generating}
+              onEdit={trackEdit}
+              onCandidate={placeCandidate}
+              onAdoptMany={adoptSelected}
+              onExport={exportClips}
+              onExportSource={(segmentId) => void execute(() => action("exportSourceClip", { segmentId }))}
+              onHistory={historyStep}
+              onAnchor={goToAnchor}
+              onDeleteAnchor={deleteAnchor}
+              activeAnchorId={activeAnchorId}
+              toolbarHost={trackToolsHost}
+            />
+            <div className="cw-ws-binding-bar">
+              <div className="cw-ws-bindings">
+                {segment?.bindings.map((binding) => {
+                  const anchor =
+                    binding.anchors.find((a) => a.id === activeAnchorId) ??
+                    binding.anchors[0];
+                  const character = data.characters.find(
+                    (c) => c.id === binding.characterId,
+                  )!;
+                  const thumbScale = Math.max(
+                    21 / (anchor.width * data.width),
+                    21 / (anchor.height * data.height),
+                  );
+                  return (
+                    <div
+                      key={binding.id}
+                      className={bindingId === binding.id ? "is-selected" : ""}
+                      data-binding-id={binding.id}
+                    >
+                      <TooltipButton
+                        className="cw-ws-source-person"
+                        aria-label={t("workshop.goToAnchor", {
+                          label: bindingName(binding),
+                          time: clock(anchor.decodedTime),
+                        })}
+                        label={t("workshop.goToAnchor", {
+                          label: bindingName(binding),
+                          time: clock(anchor.decodedTime),
+                        })}
+                        onClick={() =>
+                          goToAnchor(
+                            segment.id,
+                            binding.id,
+                            anchor.id,
+                            anchor.decodedTime,
+                          )
+                        }
+                      >
+                        <span className="cw-ws-person-crop">
+                          <img
+                            src={thumbs[anchor.frame.assetId]}
+                            alt=""
+                            style={{
+                              width: data.width * thumbScale,
+                              height: data.height * thumbScale,
+                              left:
+                                10.5 -
+                                (anchor.x + anchor.width / 2) *
+                                  data.width *
+                                  thumbScale,
+                              top:
+                                10.5 -
+                                (anchor.y + anchor.height / 2) *
+                                  data.height *
+                                  thumbScale,
+                            }}
+                          />
+                        </span>
+                        {bindingName(binding)}
+                      </TooltipButton>
+                      <span aria-hidden="true">→</span>
+                      <label className="cw-ws-target-person">
+                        <img src={thumbs[character.mainImageId] ?? urls[character.mainImageId]} alt="" />
+                        <select
+                          aria-label={t("workshop.bindingFor", {
+                            label: bindingName(binding),
+                          })}
+                          value={binding.characterId}
+                          disabled={busy}
+                          onChange={(e) =>
+                            assignBinding(binding.id, e.target.value)
+                          }
+                        >
+                          {data.characters.map((c) => (
+                            <option key={c.id} value={c.id}>
+                              {c.name}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <TooltipButton
+                        className="cw-ws-remove-binding cw-ws-expand"
+                        aria-label={t("workshop.removeBinding")}
+                        label={t("workshop.removeBinding")}
+                        disabled={busy}
+                        onClick={() =>
+                          void execute(() =>
+                            save((current) => ({
+                              segments: current.segments.map((s) =>
+                                s.id === segment.id
+                                  ? {
+                                      ...s,
+                                      adoptedRunId: null,
+                                      bindings: s.bindings.filter(
+                                        (b) => b.id !== binding.id,
+                                      ),
+                                    }
+                                  : s,
+                              ),
+                            })),
+                          )
+                        }
+                      >
+                        <CanvasIcon name="close" size={14} />
+                      </TooltipButton>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+            <div className="cw-ws-bottom">
+              <div className="cw-ws-config" aria-busy={autosave.saving}>
+                {(
+                  ["analysisModelId", "videoModelId", "imageModelId"] as const
+                ).map((field, i) => (
+                  <label key={field}>
+                    {t(
+                      (
+                        [
+                          "workshop.analysisModel",
+                          "workshop.videoModel",
+                          "workshop.imageModel",
+                        ] as const
+                      )[i],
+                    )}
+                    <select
+                      aria-label={t(
+                        (
+                          [
+                            "workshop.analysisModel",
+                            "workshop.videoModel",
+                            "workshop.imageModel",
+                          ] as const
+                        )[i],
+                      )}
+                      value={(draftSettings[field] === undefined ? data[field] : draftSettings[field]) ?? ""}
+                      disabled={busy}
+                      onChange={(e) => {
+                        const value = e.target.value;
+                        autosave.settings({ [field]: value || null });
+                      }}
+                    >
+                      <option value="">{t("workshop.chooseModel")}</option>
+                      {(i === 1
+                        ? videoModels
+                        : i === 0 ? analysisModels : models.filter((m) => m.kind === "image")
+                      ).map((m) => (
+                        <option key={m.id} value={m.id}>
+                          {m.modelId}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                ))}
+                <label>
+                  {t("workshop.resolution")}
+                  <select
+                    value={draftSettings.resolution ?? data.resolution}
+                    disabled={busy}
+                    onChange={(e) => {
+                      const value = e.target.value;
+                      autosave.settings({ resolution: value });
+                    }}
+                  >
+                    <option value="auto">{t("workshop.auto")}</option>
+                    {currentVideoModel?.inputRules.videoCapabilities?.outputs.map(
+                      (o) => (
+                        <option key={o.resolution}>{o.resolution}</option>
+                      ),
+                    )}
+                  </select>
+                </label>
+                <label className="cw-ws-rules-field">
+                  {t("workshop.rules")}
+                  <span>
+                    <input
+                      aria-label={t("workshop.rules")}
+                      value={rulesValue}
+                      disabled={busy || !segment}
+                      maxLength={4000}
+                      placeholder={t("workshop.rulesExample")}
+                      onChange={(e) => segment && autosave.rules(segment.id, e.target.value)}
+                      onBlur={() => void autosave.flush().catch(() => {})}
+                    />
+                    <TooltipButton
+                      className="cw-ws-expand"
+                      aria-label={t("workshop.expandRules")}
+                      label={t("workshop.expandRules")}
+                      disabled={!segment}
+                      onClick={() => setExpanded("rules")}
+                    >
+                      <CanvasIcon name="expand" size={14} />
+                    </TooltipButton>
+                  </span>
+                </label>
+              </div>
+              {autosave.error && (
+                <p role="alert">
+                  {autosave.error}{" "}
+                  <button type="button" disabled={busy} onClick={() => void autosave.flush().catch(() => {})}>
+                    {t("workshop.retrySave")}
+                  </button>
+                </p>
+              )}
+            </div>
+            <div className="cw-ws-details cw-ws-permanent-details">
+              <div className="cw-ws-text-panels">
+                <details className="cw-ws-analysis-panel cw-ws-text-section">
+                  <summary>
+                    <span className="cw-ws-summary-title">
+                      {t("workshop.analysisRecord")}
+                    </span>
+                    <small className="cw-ws-summary-help">
+                      {t("workshop.analysisHelp")}
+                    </small>
+                    <TooltipButton
+                      className="cw-ws-expand"
+                      aria-label={t("workshop.expandAnalysis")}
+                      label={t("workshop.expandAnalysis")}
+                      onClick={(e) => {
+                        e.preventDefault();
+                        setExpanded("analysis");
+                      }}
+                    >
+                      <CanvasIcon name="expand" size={14} />
+                    </TooltipButton>
+                  </summary>
+                  <textarea
+                    readOnly
+                    aria-label={t("workshop.analysisRecord")}
+                    value={(compiled ?? candidate)?.analysis ?? ""}
+                    rows={3}
+                  />
+                </details>
+                <details className="cw-ws-prompt-editor cw-ws-text-section">
+                  <summary>
+                    <span className="cw-ws-summary-title">
+                      {t("workshop.prompt")}
+                    </span>
+                    <small className="cw-ws-summary-help">
+                      {t("workshop.promptHelp")}
+                    </small>
+                    {promptLanguageButton}
+                    <TooltipButton
+                      className="cw-ws-expand"
+                      aria-label={t("workshop.expandPrompt")}
+                      label={t("workshop.expandPrompt")}
+                      onClick={(e) => {
+                        e.preventDefault();
+                        setExpanded("prompt");
+                      }}
+                    >
+                      <CanvasIcon name="expand" size={14} />
+                    </TooltipButton>
+                  </summary>
+                  {latestPromptTask?.error && (
+                    bindingWarning(latestPromptTask) ? (
+                      <div className="cw-ws-result-error is-warning" role="status">
+                        <strong>{status(latestPromptTask)}</strong>
+                        <p>{t("workshop.bindingWarningDescription")}</p>
+                        <button type="button" disabled={busy || generating || !!promptTask} onClick={() => resumeRun(latestPromptTask)}>
+                          {t("workshop.resume")}
+                        </button>
+                      </div>
+                    ) : (
+                      <p role="alert">{t(`workshop.error.${latestPromptTask.error}` as MessageKey)}</p>
+                    )
+                  )}
+                  <textarea
+                    aria-label={t("workshop.prompt")}
+                    value={promptValue}
+                    disabled={busy || !!promptTask || !segment}
+                    rows={3}
+                    maxLength={RULE_FACTS.promptMaxLength}
+                    onChange={(e) =>
+                      segment && autosave.prompt(segment.id, e.target.value)
+                    }
+                    onBlur={() => void autosave.flush().catch(() => {})}
+                  />
+                </details>
+              </div>
+            </div>
+            {libraryTarget === "source" && (
+              <div
+                onKeyDown={(e) => {
+                  e.stopPropagation();
+                  if (e.key === "Escape") {
+                    e.preventDefault();
+                    setLibraryTarget(undefined);
+                  }
+                }}
+              >
+                <AssetLibraryDialog
+                  currentId={projectId}
+                  onClose={() => setLibraryTarget(undefined)}
+                  onInsert={async (items: LibraryItem[]) => {
+                    if (items.some((i) => i.mediaKind !== "video"))
+                      throw new Error(t("workshop.libraryKind"));
+                    const files = await Promise.all(
+                      items.map(
+                        async (i) =>
+                          new File([await itemBlob(i)], i.name, {
+                            type:
+                              i.metadata?.mimeType ??
+                              "application/octet-stream",
+                          }),
+                      ),
+                    );
+                    const transfer = new DataTransfer();
+                    files.forEach((f) => transfer.items.add(f));
+                    await upload(transfer.files, "video");
+                    setLibraryTarget(undefined);
+                  }}
+                />
+              </div>
+            )}
+            {libraryTarget && libraryTarget !== "source" && (
+              <div
+                onKeyDown={(e) => {
+                  e.stopPropagation();
+                  if (e.key === "Escape") {
+                    e.preventDefault();
+                    setLibraryTarget(undefined);
+                  }
+                }}
+              >
+                <WorkshopImagePicker
+                  projectId={projectId}
+                  sources={canvasSources}
+                  resolveRef={(nodeId) => {
+                    const snapshot = client.snapshot;
+                    const item = snapshot?.canvasItems.find(
+                      (value) => value.id === nodeId,
+                    );
+                    if (!item || !("objectRef" in item.binding))
+                      return undefined;
+                    const ref = item.binding.objectRef;
+                    if (!("assetId" in ref) || ref.kind !== "image")
+                      return undefined;
+                    // Prefer the asset's current revision: a canvas node may
+                    // still pin an older one, and a stale reference would be
+                    // copied into the character card.
+                    const asset = snapshot?.assets.find(
+                      (value) => value.id === ref.assetId,
+                    );
+                    return asset
+                      ? {
+                          assetId: asset.id,
+                          revision: asset.revision,
+                          fingerprint: asset.fingerprint,
+                          kind: asset.kind,
+                        }
+                      : ref;
+                  }}
+                  onClose={() => setLibraryTarget(undefined)}
+                  onPick={async (picks) => {
+                    const target = libraryTarget;
+                    if (target === "new-character") {
+                      await execute(async () => {
+                        const images: AssetRef[] = [];
+                        for (const pick of picks) {
+                          if (pick.ref) images.push(pick.ref);
+                          else if (pick.file) images.push(await client.importBlob(pick.file, pick.file.name, "image"));
+                        }
+                        const unique = [...new Map(images.map((image) => [image.assetId, image])).values()];
+                        const main = unique[0];
+                        if (!main) return;
+                        const id = crypto.randomUUID();
+                        const name = picks[0]!.title.replace(/\.[^.]+$/, "");
+                        await save({ characters: [...latest.current!.data.characters, {
+                          id, name, images: unique, mainImageId: main.assetId,
+                        }] });
+                        setCharacterId(id);
+                        setLibraryTarget(undefined);
+                      });
+                      return;
+                    }
+                    const refs = picks.flatMap((pick) =>
+                      pick.ref ? [pick.ref] : [],
+                    );
+                    const files = picks.flatMap((pick) =>
+                      pick.file ? [pick.file] : [],
+                    );
+                    if (refs.length) await addImageRefs(target, refs);
+                    if (files.length) {
+                      const transfer = new DataTransfer();
+                      files.forEach((file) => transfer.items.add(file));
+                      await upload(transfer.files, "image", target);
+                    }
+                    setLibraryTarget(undefined);
+                  }}
+                />
+              </div>
+            )}
+            {expanded && (
+              <WorkshopTextDialog
+                title={t(
+                  expanded === "rules"
+                    ? "workshop.rules"
+                    : expanded === "analysis"
+                      ? "workshop.analysisRecord"
+                      : "workshop.prompt",
+                )}
+                value={
+                  expanded === "rules"
+                    ? rulesValue
+                    : expanded === "analysis"
+                      ? ((compiled ?? candidate)?.analysis ?? "")
+                      : promptValue
+                }
+                toolbar={
+                  expanded === "prompt" ? promptLanguageButton : undefined
+                }
+                disabled={(expanded === "prompt" && (busy || !!promptTask)) || (expanded === "rules" && !segment)}
+                maxLength={expanded === "rules" ? 4000 : undefined}
+                placeholder={expanded === "rules" ? t("workshop.rulesExample") : undefined}
+                readOnly={expanded === "analysis"}
+                onChange={(text) =>
+                  expanded === "rules"
+                    ? segment && autosave.rules(segment.id, text)
+                    : segment && autosave.prompt(segment.id, text)
+                }
+                onClose={() => void execute(async () => setExpanded(undefined))}
+              />
+            )}
+          </>
+        )}
+      </EditorModal>
+      {confirmation && (
+        <EditorModal
+          title={t(confirmation.kind === "detect" ? "workshop.confirmDetectTitle"
+            : confirmation.kind === "retry" ? "workshop.confirmUnconfirmedTitle" : "workshop.confirmDiscardTitle")}
+          subtitle=""
+          className="cw-character-workshop cw-ws-confirm-dialog"
+          onClose={() => finishConfirmation(false)}
+          onApply={() => finishConfirmation(true)}
+          applyLabel={t("common.confirm")}
+        >
+          <p>{confirmation.message}</p>
+          {confirmation.storageKey && (
+            <label>
+              <input type="checkbox" checked={skipReminder} onChange={(event) => setSkipReminder(event.currentTarget.checked)} />
+              {t(confirmation.kind === "detect" ? "workshop.skipDetectReminder" : "workshop.skipDiscardReminder")}
+            </label>
+          )}
+        </EditorModal>
+      )}
+      {thumbPreview && (
+        <WorkshopThumbPreview
+          src={thumbPreview.src}
+          alt={thumbPreview.alt}
+          anchor={thumbPreview.anchor}
+        />
+      )}
+    </TooltipProvider>
+  );
+}

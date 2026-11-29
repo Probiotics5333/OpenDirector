@@ -3,6 +3,7 @@
 Sizes are wire dimensions, not a promise about an arbitrary remote model.
 Unknown compatible services retain the adapter's fixed-size choices.
 """
+from math import log
 from .projects import ProjectError
 from .video_output import RATIOS
 from .bigmodel_image import BIGMODEL_IMAGE_OUTPUTS
@@ -46,6 +47,10 @@ def image_outputs(config, profile):
 def resolve_image_output(config, rules, parameters):
     outputs = rules['imageOutputs']
     ratio, size = parameters.get('aspectRatio'), parameters.get('size', 'auto')
+    if _minimax_h3_edit_sizes(config) and ratio is None and 'x' in size:
+        width, height = map(int, size.split('x'))
+        if 100 <= min(width, height) and max(width, height) <= 8192 and width * height <= 20_000_000:
+            return size
     if ratio is None and size in {'auto', '2K'}:
         ratio = '16:9' if rules['profile'] in {'vllm-omni-image', 'vllm-omni-qwen-image'} else outputs[0]['aspectRatio']
     choices = [item for item in outputs if ratio is None or item['aspectRatio'] == ratio]
@@ -53,3 +58,21 @@ def resolve_image_output(config, rules, parameters):
     if not match:
         raise ProjectError('当前图片适配器不支持所选比例或尺寸，请重新选择。', 422)
     return match['size']
+
+
+def _minimax_h3_edit_sizes(config):
+    return (config.get('protocol') == 'openai' and config.get('connectionType') == 'self_hosted'
+            and config['modelId'].rsplit('/', 1)[-1].lower() == 'minimax-h3-image')
+
+
+def keyframe_image_parameters(config, rules, width, height):
+    if _minimax_h3_edit_sizes(config) and 100 <= min(width, height) and max(width, height) <= 8192 and width * height <= 20_000_000:
+        return {'size': f'{width}x{height}'}
+    def distance(output):
+        ratio = output['aspectRatio']
+        if ratio == 'auto':
+            return 0
+        w, h = map(int, ratio.split(':'))
+        return abs(log((w / h) / (width / height)))
+    output = min(rules['imageOutputs'], key=distance)
+    return {'size': output['size'], **({'aspectRatio': output['aspectRatio']} if output['aspectRatio'] != 'auto' else {})}

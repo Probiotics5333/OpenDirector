@@ -7,13 +7,17 @@ import { CanvasNodeView } from "../CanvasNodeView";
 import { type ActiveGeneration } from "../generationActivity";
 
 import { incomingReferenceNodes } from "../generationReferenceContent.ts";
-import { type CanvasDocument, type CanvasNodeData, type CanvasNodeKind, type Point } from "../model";
+import {
+  type CanvasDocument,
+  type CanvasNodeData,
+  type CanvasNodeKind,
+  type Point,
+} from "../model";
 
 import type { MessageKey } from "../../i18n/types";
 import { type CanvasToolId } from "../toolCatalog";
 import { TooltipButton } from "../TooltipButton";
 import { type PortSide } from "../useCanvasReferences";
-
 
 export const DirectorStage = lazy(() =>
   import("../DirectorStage").then((module) => ({
@@ -75,30 +79,87 @@ export const helpShortcuts = (
     ? [
         [t("canvas.workspace.help.pan"), t("canvas.workspace.help.panKeys")],
         [t("canvas.workspace.help.zoom"), t("canvas.workspace.help.zoomKeys")],
-        [t("canvas.workspace.help.marquee"), t("canvas.workspace.help.marqueeKeys")],
-        [t("canvas.workspace.help.tools"), t("canvas.workspace.help.toolsKeys")],
-        [t("canvas.workspace.help.upload"), t("canvas.workspace.help.uploadKeys")],
-        [t("canvas.workspace.help.undoRedo"), t("canvas.workspace.help.undoRedoKeys")],
-        [t("canvas.workspace.help.clipboard"), t("canvas.workspace.help.clipboardKeys")],
-        [t("canvas.workspace.help.group"), t("canvas.workspace.help.groupKeys")],
+        [
+          t("canvas.workspace.help.marquee"),
+          t("canvas.workspace.help.marqueeKeys"),
+        ],
+        [
+          t("canvas.workspace.help.tools"),
+          t("canvas.workspace.help.toolsKeys"),
+        ],
+        [
+          t("canvas.workspace.help.upload"),
+          t("canvas.workspace.help.uploadKeys"),
+        ],
+        [
+          t("canvas.workspace.help.undoRedo"),
+          t("canvas.workspace.help.undoRedoKeys"),
+        ],
+        [
+          t("canvas.workspace.help.clipboard"),
+          t("canvas.workspace.help.clipboardKeys"),
+        ],
+        [
+          t("canvas.workspace.help.group"),
+          t("canvas.workspace.help.groupKeys"),
+        ],
         [t("canvas.workspace.help.fit"), t("canvas.workspace.help.fitKeys")],
-        [t("canvas.workspace.help.nudge"), t("canvas.workspace.help.nudgeKeys")],
-        [t("canvas.workspace.help.delete"), t("canvas.workspace.help.deleteKeys")],
-        [t("canvas.workspace.help.toggleAssistant"), t("canvas.workspace.help.doubleShift")],
+        [
+          t("canvas.workspace.help.nudge"),
+          t("canvas.workspace.help.nudgeKeys"),
+        ],
+        [
+          t("canvas.workspace.help.delete"),
+          t("canvas.workspace.help.deleteKeys"),
+        ],
+        [
+          t("canvas.workspace.help.toggleAssistant"),
+          t("canvas.workspace.help.doubleShift"),
+        ],
       ]
     : [
         [t("canvas.workspace.help.pan"), t("canvas.workspace.help.panKeys")],
-        [t("canvas.workspace.help.zoom"), t("canvas.workspace.help.zoomKeysPc")],
-        [t("canvas.workspace.help.marquee"), t("canvas.workspace.help.marqueeKeys")],
-        [t("canvas.workspace.help.tools"), t("canvas.workspace.help.toolsKeys")],
-        [t("canvas.workspace.help.upload"), t("canvas.workspace.help.uploadKeysPc")],
-        [t("canvas.workspace.help.undoRedo"), t("canvas.workspace.help.undoRedoKeysPc")],
-        [t("canvas.workspace.help.clipboard"), t("canvas.workspace.help.clipboardKeysPc")],
-        [t("canvas.workspace.help.group"), t("canvas.workspace.help.groupKeysPc")],
+        [
+          t("canvas.workspace.help.zoom"),
+          t("canvas.workspace.help.zoomKeysPc"),
+        ],
+        [
+          t("canvas.workspace.help.marquee"),
+          t("canvas.workspace.help.marqueeKeys"),
+        ],
+        [
+          t("canvas.workspace.help.tools"),
+          t("canvas.workspace.help.toolsKeys"),
+        ],
+        [
+          t("canvas.workspace.help.upload"),
+          t("canvas.workspace.help.uploadKeysPc"),
+        ],
+        [
+          t("canvas.workspace.help.undoRedo"),
+          t("canvas.workspace.help.undoRedoKeysPc"),
+        ],
+        [
+          t("canvas.workspace.help.clipboard"),
+          t("canvas.workspace.help.clipboardKeysPc"),
+        ],
+        [
+          t("canvas.workspace.help.group"),
+          t("canvas.workspace.help.groupKeysPc"),
+        ],
         [t("canvas.workspace.help.fit"), t("canvas.workspace.help.fitKeys")],
-        [t("canvas.workspace.help.nudge"), t("canvas.workspace.help.nudgeKeys")],
-        [t("canvas.workspace.help.delete"), t("canvas.workspace.help.deleteKeysPc")],
-        [t("canvas.workspace.help.toggleAssistant"), t("canvas.workspace.help.doubleShift")],
+        [
+          t("canvas.workspace.help.nudge"),
+          t("canvas.workspace.help.nudgeKeys"),
+        ],
+        [
+          t("canvas.workspace.help.delete"),
+          t("canvas.workspace.help.deleteKeysPc"),
+        ],
+        [
+          t("canvas.workspace.help.toggleAssistant"),
+          t("canvas.workspace.help.doubleShift"),
+        ],
       ];
 export const nodeTypes = {
   image: CanvasNodeView,
@@ -112,6 +173,7 @@ export const nodeTypes = {
   stack: CanvasNodeView,
   tool: CanvasNodeView,
   external: CanvasNodeView,
+  character_workshop: CanvasNodeView,
 };
 export const edgeTypes = { reference: CanvasReferenceEdge };
 export const referenceSideKeys: Record<PortSide, MessageKey> = {
@@ -133,6 +195,7 @@ export const nodeKindKeys: Record<CanvasNodeKind, MessageKey> = {
   stack: "canvas.workspace.kind.stack",
   tool: "canvas.workspace.kind.tool",
   external: "canvas.workspace.kind.external",
+  character_workshop: "workshop.title",
 };
 export const kinds: CanvasNodeKind[] = [
   "image",
@@ -144,6 +207,7 @@ export const kinds: CanvasNodeKind[] = [
   "stack",
   "tool",
   "external",
+  "character_workshop",
   "file",
   "group",
 ];

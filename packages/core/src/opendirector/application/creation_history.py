@@ -229,6 +229,8 @@ class CreationHistory:
                     if actual is None:
                         raise ContractError('missing_object', '历史对象已不存在。', UUID(key))
                     for path, old_value, new_value in fields(left, right):
+                        if collection == 'editorDocuments' and actual.get('kind') == 'character_workshop' and path[:2] == ('data', 'operations'):
+                            continue  # Operation receipts remain facts when an editing gesture is undone.
                         if collection == 'generationSpecs' and path == ('purpose',) and undo and old_value == 'draft' and any(str(job.inputSnapshot.spec.id) == key for job in before.jobs):
                             continue  # Accepted execution is not undone with an earlier reference edit.
                         if collection == 'canvasItems' and path[0] == 'binding' and undo and left.get('binding', {}).get('role') == 'empty':

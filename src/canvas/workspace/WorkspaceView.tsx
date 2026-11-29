@@ -101,6 +101,7 @@ import { subjectImportSelection, subjectTargetIdentity } from "../subjectLibrary
 
 import { TextNodeComposer } from "../TextNodeComposer";
 import "../themes.css";
+import { CharacterWorkshopEditor } from "../CharacterWorkshopEditor";
 import { TimelineEditor } from "../TimelineEditor";
 import { TimelineOutputShortcut, useTimelineOutput } from "../TimelineOutput";
 import { CANVAS_TOOLS, createCanvasToolTask, initialToolParameters } from "../toolCatalog";
@@ -141,6 +142,7 @@ export function WorkspaceView({ rt, editingState, editSession }: {
     addNode,
     assetListAnchor,
     assistantLayout,
+    assistantModels,
     assistantOpen,
     assistantSelectionRequest,
     backendCatalog,
@@ -2282,7 +2284,7 @@ export function WorkspaceView({ rt, editingState, editSession }: {
                 single.data.src &&
                 menuButton(t("canvas.workspace.menu.editImage"), "crop", () => openEditor(single))}
               {single &&
-                ["timeline", "stack", "tool", "external"].includes(
+                ["timeline", "stack", "tool", "external", "character_workshop"].includes(
                   single.type,
                 ) &&
                 menuButton(t("canvas.workspace.menu.openEditor"), single.type, () => openEditor(single))}
@@ -2837,6 +2839,18 @@ export function WorkspaceView({ rt, editingState, editSession }: {
             )}
           </div>
         </div>
+      )}
+      {editing && editorMode === "default" && editing.type === "character_workshop" && (
+        <CharacterWorkshopEditor
+          key={editing.id}
+          projectId={doc.id}
+          nodeId={editing.id}
+          canvasSources={liveCanvas.sources}
+          models={backendCatalog.models}
+          modelsLoading={backendCatalog.loading}
+          preferredModels={assistantModels}
+          onClose={closeEditor}
+        />
       )}
       {editing && editorMode === "default" && editing.type === "timeline" && (
         <TimelineEditor

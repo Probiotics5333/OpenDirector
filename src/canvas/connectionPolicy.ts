@@ -15,7 +15,7 @@ import { assemblyIssue, isAssemblyTarget } from "./editorAssembly.ts";
 /** Product port capabilities; model-specific input limits remain separate. */
 export function nodePorts(kind: CanvasNodeKind) {
   return {
-    source: !["group", "stack", "timeline"].includes(kind),
+    source: !["group", "stack", "timeline", "character_workshop"].includes(kind),
     target: !["group", "stack", "tool", "external"].includes(kind),
   };
 }
@@ -24,8 +24,8 @@ export const downstreamKinds: Partial<
   Record<CanvasNodeKind, readonly CanvasNodeKind[]>
 > = {
   text: ["text", "image", "video"],
-  image: ["text", "image", "video", "audio", "timeline", "subject"],
-  video: ["text", "video", "timeline", "subject"],
+  image: ["text", "image", "video", "audio", "timeline", "subject", "character_workshop"],
+  video: ["text", "video", "timeline", "subject", "character_workshop"],
   audio: ["text", "video", "audio", "timeline"],
   subject: ["image", "video", "audio"],
 };

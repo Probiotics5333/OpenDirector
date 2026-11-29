@@ -99,13 +99,30 @@
   font-size: 11px;
   line-height: 1.6;
 }
-.cw-domain-header > button {
+.cw-domain-header > .cw-domain-window-actions {
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+  gap: 4px;
+}
+.cw-domain-window-actions > button {
   width: 30px;
   height: 30px;
   flex: 0 0 auto;
   padding: 0;
   border: 0;
   background: transparent;
+}
+.cw-domain-overlay.is-maximized {
+  padding: 0;
+}
+.cw-domain-overlay.is-maximized > .cw-domain-dialog {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  border-radius: 0;
 }
 .cw-domain-body {
   min-height: 0;

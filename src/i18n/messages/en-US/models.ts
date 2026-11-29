@@ -113,7 +113,7 @@ export const models = {
   "models.service.adapterFastH3":
     "FastH3-Omni (8 steps, multi-asset reference)",
   "models.service.adapterFastH3Dual":
-    "FastH3-Omni (first/last keyframe anchors)",
+    "FastH3-Omni (omni reference and keyframes)",
   "models.service.adapterMiniMaxH3":
     "Native MiniMax-H3 (first frame, asset references, continuation)",
   "models.service.adapterStandard":

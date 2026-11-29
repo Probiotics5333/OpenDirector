@@ -6,12 +6,15 @@ and by a bounded background warm, never by trusting a bare timestamp.
 import threading
 import time
 from contextlib import contextmanager
+from dataclasses import dataclass
 from hashlib import sha256
+from uuid import UUID
 
 from opendirector.domain.projects import ProjectError
 from opendirector.infrastructure.creation_records import CommitRecord
 from opendirector.infrastructure.directories import directory
 from opendirector.infrastructure.local_projects import child, read_json
+from opendirector.infrastructure.windows_file_change import native_change_time
 
 
 # Every history read validates the whole commit chain, and each record holds a
@@ -21,6 +24,7 @@ from opendirector.infrastructure.local_projects import child, read_json
 RECORD_CACHE_ENTRIES = 4096
 RECORD_CACHE_BYTES = 1024 * 1024 * 1024
 # Only the validated head of each open project is kept, so this stays small.
+HISTORY_FACT_ENTRIES = 32768
 CURRENT_CACHE_ENTRIES = 16
 # A head served without replaying its ancestry is validated in the background
 # so the first autosave after a cold open reuses the parsed chain. At most a
@@ -34,13 +38,19 @@ def _file_signature(file):
     return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns
 
 
-def _head_signature(path, head, verify_bytes=False):
+def _head_signature(path, head, verify_bytes=False, native=False):
     """Cheap identity of a commit file, or None when it cannot be read."""
     file = child(directory(child(path, 'commits')), f'{head}.json')
+    return _commit_signature(file, verify_bytes, native)
+
+
+def _commit_signature(file, verify_bytes, native):
     try:
         signature = _file_signature(file)
         if verify_bytes:
-            content = sha256(file.read_bytes()).digest()
+            with file.open('rb') as stream:
+                changed = native_change_time(stream) if native else None
+                content = changed if changed is not None else sha256(stream.read()).digest()
             if _file_signature(file) != signature:
                 return None
             return (*signature, content)
@@ -49,12 +59,46 @@ def _head_signature(path, head, verify_bytes=False):
         return None
 
 
+@dataclass(frozen=True, slots=True)
+class HistoryFact:
+    command_id: UUID
+    previous_head: UUID | None
+    project_id: UUID
+    project_name: str
+    cursor: int
+    command_type: str
+    event_source: str | None
+    target_command_id: UUID | None
+
+    @classmethod
+    def from_record(cls, record):
+        return cls(record.command.commandId, record.previousHead,
+                   record.snapshot.project.id, record.snapshot.project.name,
+                   record.snapshot.eventCursor, record.command.type,
+                   record.event.source if record.event else None,
+                   getattr(record.command.payload, 'targetCommandId', None))
+
+
 class CommitLog:
     """Validated commit records, the head cache, and history queries."""
 
-    def _record(self, path, head):
-        file = child(directory(child(path, 'commits')), f'{head}.json')
+    def _remember_history_fact(self, file, signature, record):
+        fact = HistoryFact.from_record(record)
+        with self._cache_lock:
+            self._history_facts_cache[file] = (signature, fact)
+            self._history_facts_cache.move_to_end(file)
+            while len(self._history_facts_cache) > HISTORY_FACT_ENTRIES:
+                self._history_facts_cache.popitem(last=False)
+        return fact
+
+    def _record(self, path, head, *, commits=None, history_scan=False, facts_only=False):
+        file = child(commits if commits is not None else directory(child(path, 'commits')), f'{head}.json')
         try:
+            if facts_only:
+                with self._cache_lock:
+                    known = self._history_facts_cache.get(file)
+                if known is not None and known[0] == _commit_signature(file, self._verify_record_bytes, self._native_change_time):
+                    return known[1]
             before = _file_signature(file)
             with self._cache_lock:
                 cached = self._records_cache.get(file)
@@ -69,32 +113,39 @@ class CommitLog:
             if cached and cached[0] == before and not self._verify_record_bytes:
                 # Private repository records are read-only. Public query
                 # boundaries copy returned values, not every historical snapshot.
-                return cached[1]
-            if cached and cached[0] == before and cached[2] is not None:
-                # Windows: ctime is creation time and mtime can be restored by
-                # an outside writer, so the recorded bytes are verified too.
-                content = sha256(file.read_bytes()).digest()
-                if _file_signature(file) != before:
-                    raise ValueError('Commit changed during read')
+                return self._remember_history_fact(file, before, cached[1]) if facts_only else cached[1]
+            change_time = None
+            raw = None
+            if self._verify_record_bytes:
+                with file.open('rb') as stream:
+                    if self._native_change_time:
+                        change_time = native_change_time(stream)
+                    if (change_time is not None and cached and cached[0] == before
+                            and cached[3] == change_time and _file_signature(file) == before):
+                        return self._remember_history_fact(file, (*before, change_time), cached[1]) if facts_only else cached[1]
+                    raw = stream.read()
+                    if change_time is not None and native_change_time(stream) != change_time:
+                        raise ValueError('Commit changed during read')
+            content = sha256(raw).digest() if raw is not None else None
+            if raw is not None and _file_signature(file) != before:
+                raise ValueError('Commit changed during read')
+            if cached and cached[0] == before and cached[2] is not None and content is not None:
                 if content != cached[2]:
                     raise ValueError('Commit content changed')
-                return cached[1]
-            raw = file.read_bytes()
-            content = sha256(raw).digest() if self._verify_record_bytes else None
-            if self._verify_record_bytes and _file_signature(file) != before:
-                raise ValueError('Commit changed during read')
-            if cached and cached[0] == before and self._verify_record_bytes and cached[2] == content:
-                with self._cache_lock:
-                    self._records_cache.move_to_end(file)
-                return cached[1]
+                if cached[3] == change_time:
+                    return self._remember_history_fact(file, (*before, change_time or content), cached[1]) if facts_only else cached[1]
             if cached:
                 with self._cache_lock:
                     removed = self._records_cache.pop(file, None)
                     if removed is not None:
                         self._records_cache_bytes -= removed[0][2]
-            record = CommitRecord.model_validate_json(raw)
+            record = CommitRecord.model_validate_json(raw if raw is not None else file.read_bytes())
             if _file_signature(file) != before:
                 raise ValueError('Commit changed during read')
+            signature = (*before, change_time or content) if self._verify_record_bytes else before
+            fact = self._remember_history_fact(file, signature, record)
+            if facts_only:
+                return fact
             if before[2] <= 8 * 1024 * 1024:
                 with self._cache_lock:
                     # Another reader (a warm or a caught-up changes() poll) may
@@ -103,43 +154,57 @@ class CommitLog:
                     replaced = self._records_cache.pop(file, None)
                     if replaced is not None:
                         self._records_cache_bytes -= replaced[0][2]
-                    self._records_cache[file] = (before, record, content)
-                    self._records_cache_bytes += before[2]
-                    while len(self._records_cache) > RECORD_CACHE_ENTRIES or self._records_cache_bytes > RECORD_CACHE_BYTES:
-                        _, removed = self._records_cache.popitem(last=False)
-                        self._records_cache_bytes -= removed[0][2]
+                    has_room = (len(self._records_cache) < RECORD_CACHE_ENTRIES
+                                and self._records_cache_bytes + before[2] <= RECORD_CACHE_BYTES)
+                    if has_room or not history_scan:
+                        self._records_cache[file] = (before, record, content, change_time)
+                        self._records_cache_bytes += before[2]
+                        while len(self._records_cache) > RECORD_CACHE_ENTRIES or self._records_cache_bytes > RECORD_CACHE_BYTES:
+                            _, removed = self._records_cache.popitem(last=False)
+                            self._records_cache_bytes -= removed[0][2]
             return record
         except (ValueError, TypeError, KeyError, FileNotFoundError):
             raise ProjectError('工程提交记录缺失或损坏，已阻止自动覆盖。', 409, code='storage_unavailable') from None
 
     def _history(self, path, manifest):
+        return self._walk_history(path, manifest, facts_only=False)
+
+    def _history_facts(self, path, manifest):
+        return self._walk_history(path, manifest, facts_only=True)
+
+    def _walk_history(self, path, manifest, *, facts_only):
         records, seen, head = [], set(), manifest.head
+        commits = directory(child(path, 'commits'))
+        newer = None
+        first = None
         last_yield = time.perf_counter()
         while head is not None:
             if head in seen:
                 raise ProjectError('工程提交历史存在循环，原文件已保留。', 409, code='storage_unavailable')
             seen.add(head)
-            record = self._record(path, head)
-            if record.command.commandId != head or record.snapshot.project.id != manifest.id:
+            record = (self._record(path, head, commits=commits, facts_only=True) if facts_only
+                      else self._record(path, head, commits=commits, history_scan=True))
+            fact = record if facts_only else HistoryFact.from_record(record)
+            if fact.command_id != head or fact.project_id != manifest.id:
                 raise ProjectError('工程提交身份不一致，原文件已保留。', 409, code='storage_unavailable')
-            if records:
-                newer = records[-1]
-                if newer.snapshot.eventCursor != record.snapshot.eventCursor + (1 if newer.event else 0):
-                    raise ProjectError('工程变更游标不连续，原文件已保留。', 409, code='storage_unavailable')
+            if newer and newer.cursor != fact.cursor + bool(newer.event_source):
+                raise ProjectError('工程变更游标不连续，原文件已保留。', 409, code='storage_unavailable')
+            if first is None:
+                first = fact
             records.append(record)
-            head = record.previousHead
+            newer, head = fact, fact.previous_head
             now = time.perf_counter()
             if now - last_yield >= 0.025:
                 # Periodically release the GIL during long cold-history parses so
                 # the ASGI event loop can keep serving static assets and opens.
                 time.sleep(0.001)
                 last_yield = time.perf_counter()
-        if (not records or records[-1].command.type != 'project.create' or records[-1].snapshot.eventCursor != 1
-                or records[0].snapshot.project.name != manifest.name):
+        if (first is None or newer.command_type != 'project.create' or newer.cursor != 1
+                or first.project_name != manifest.name):
             raise ProjectError('工程提交历史与清单不一致，原文件已保留。', 409, code='storage_unavailable')
         # The chain behind this head is now proven; a head served earlier by
         # the head-only fast path may be reused by caught-up change polling.
-        self._mark_validated(path, records[0].command.commandId)
+        self._mark_validated(path, first.command_id)
         return records
 
     def _load(self, db, project_id):
@@ -148,7 +213,7 @@ class CommitLog:
         return path, manifest, records
 
     def _remember_current(self, path, record):
-        signature = _head_signature(path, record.command.commandId, self._verify_record_bytes)
+        signature = _head_signature(path, record.command.commandId, self._verify_record_bytes, self._native_change_time)
         if signature is None:
             return
         key = (str(path), str(record.command.commandId), signature)
@@ -228,7 +293,7 @@ class CommitLog:
     def _warm(self, path, manifest, key, event):
         validated = False
         try:
-            self._history(path, manifest)
+            self._history_facts(path, manifest)
             validated = True
         except BaseException:
             # Reads stay correct: every path that needs the chain replays it
@@ -246,6 +311,21 @@ class CommitLog:
                         self._warmed.popitem(last=False)
             event.set()
 
+    def verify_media_history(self, project_id, path, manifest):
+        """Coalesce cold media reads and verify ancestry outside the catalog lock."""
+        gate = self._media_history_locks[manifest.id.int % len(self._media_history_locks)]
+        with gate:
+            self._await_warm(project_id, manifest.head)
+            if self._published_manifest(project_id) != (path, manifest):
+                return  # The caller resolves the new head before opening a file.
+            if self._current_record(None, project_id, path, manifest)[1]:
+                return
+            try:
+                self._history_facts(path, manifest)
+            except (OSError, ProjectError):
+                if self._published_manifest(project_id) == (path, manifest):
+                    raise
+
     def _current_record(self, db, project_id, path, manifest):
         """The head commit and whether its ancestry has been replayed.
 
@@ -256,7 +336,7 @@ class CommitLog:
         still fail here; ancestors are proven by commit/history/receipt/changes
         reads and by the background warm an open read schedules.
         """
-        signature = _head_signature(path, manifest.head, self._verify_record_bytes)
+        signature = _head_signature(path, manifest.head, self._verify_record_bytes, self._native_change_time)
         key = (str(path), str(manifest.head), signature)
         if signature is not None:
             with self._cache_lock:
@@ -294,17 +374,21 @@ class CommitLog:
         """
         return self._current_record(db, project_id, path, manifest)[0]
 
-    def snapshot(self, project_id):
+    def _published_snapshot(self, project_id):
+        """Read the immutable head without taking a lease or the writer lock."""
         path, manifest = self._published_manifest(project_id)
         while True:
             try:
                 record, _ = self._current_record(None, project_id, path, manifest)
-                return record.snapshot.model_copy(deep=True)
+                return record.snapshot
             except (OSError, ProjectError):
                 current = self._published_manifest(project_id)
                 if current == (path, manifest):
                     raise
                 path, manifest = current
+
+    def snapshot(self, project_id):
+        return self._published_snapshot(project_id).model_copy(deep=True)
 
     def head(self, project_id):
         """The current head commit, cheap enough to gate content-addressed caches.
@@ -327,13 +411,21 @@ class CommitLog:
             return self._find(db, project_id)
 
     @contextmanager
-    def _write_basis(self, project_id):
+    def _write_basis(self, project_id, command_id, *, with_history):
         while True:
             path, manifest = self._read_manifest(project_id)
             self._await_warm(project_id, manifest.head)
-            signature = _head_signature(path, manifest.head, self._verify_record_bytes)
+            signature = _head_signature(path, manifest.head, self._verify_record_bytes, self._native_change_time)
             try:
-                records = self._history(path, manifest)
+                if with_history:
+                    records = self._history(path, manifest)
+                    head = records[0]
+                    duplicate = next((r for r in records if r.command.commandId == command_id), None)
+                else:
+                    records = ()
+                    head = self._record(path, manifest.head)
+                    facts = self._history_facts(path, manifest)
+                    duplicate = self._record(path, command_id) if any(f.command_id == command_id for f in facts) else None
             except (OSError, ProjectError):
                 if (path, manifest) != self._read_manifest(project_id):
                     continue
@@ -342,9 +434,9 @@ class CommitLog:
                 self._recover()
                 if (path, manifest) != self._find(db, project_id):
                     continue
-                if signature is None or signature != _head_signature(path, manifest.head, self._verify_record_bytes):
+                if signature is None or signature != _head_signature(path, manifest.head, self._verify_record_bytes, self._native_change_time):
                     raise ProjectError('工程提交身份不一致，原文件已保留。', 409, code='storage_unavailable')
-                yield db, path, manifest, records
+                yield db, path, manifest, head, records, duplicate
                 return
 
     def records_with_path(self, project_id):
@@ -400,12 +492,22 @@ class CommitLog:
 
     def history_index(self, project_id):
         """Small detached event metadata; toolbar queries need no snapshots."""
-        records = self.records(project_id)
-        return records[0].snapshot.undoClearedThrough, tuple(dict(
-            commandId=r.command.commandId, type=r.command.type,
-            cursor=r.event.cursor, source=r.event.source,
-            targetCommandId=getattr(r.command.payload, 'targetCommandId', None),
-        ) for r in records if r.event is not None)
+        path, manifest = self._read_manifest(project_id)
+        while True:
+            try:
+                self._await_warm(project_id, manifest.head)
+                head = self._record(path, manifest.head)
+                records = self._history_facts(path, manifest)
+                break
+            except (OSError, ProjectError):
+                current = self._read_manifest(project_id)
+                if current == (path, manifest):
+                    raise
+                path, manifest = current
+        return head.snapshot.undoClearedThrough, tuple(dict(
+            commandId=r.command_id, type=r.command_type, cursor=r.cursor,
+            source=r.event_source, targetCommandId=r.target_command_id,
+        ) for r in records if r.event_source is not None)
 
     def receipt(self, project_id, command_id):
         records = self.records(project_id)
@@ -428,6 +530,33 @@ class CommitLog:
             raise ProjectError('变更游标超出当前工程，请重新读取快照。', 409)
         if after == cursor and validated:
             return dict(events=[], nextCursor=after, currentCursor=cursor, hasMore=False)
+        if validated and after:
+            try:
+                # Recent updates need only the suffix of an already validated
+                # chain. Keep full replay for cold heads and explicit history reads.
+                recent = []
+                record = head
+                while record.snapshot.eventCursor > after:
+                    if record.event:
+                        recent.append(record.event)
+                    if record.previousHead is None:
+                        break
+                    previous = self._record(path, record.previousHead)
+                    if (previous.command.commandId != record.previousHead
+                            or previous.snapshot.project.id != manifest.id
+                            or previous.snapshot.eventCursor != record.snapshot.eventCursor - bool(record.event)):
+                        raise ProjectError('工程变更游标不连续，原文件已保留。', 409, code='storage_unavailable')
+                    record = previous
+                events = list(reversed(recent))[:limit]
+            except (OSError, ProjectError):
+                current = self._read_manifest(project_id)
+                if current == (path, manifest):
+                    raise
+                path, manifest = current
+            else:
+                return dict(events=[event.model_copy(deep=True) for event in events],
+                            nextCursor=events[-1].cursor if events else after, currentCursor=cursor,
+                            hasMore=bool(events and events[-1].cursor < cursor))
         records = self._read_history(project_id, path, manifest)
         cursor = records[0].snapshot.eventCursor
         if after > cursor:

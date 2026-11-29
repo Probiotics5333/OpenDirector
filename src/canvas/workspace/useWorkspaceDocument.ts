@@ -25,6 +25,7 @@ import type { WorkspaceRuntime } from "./runtimeTypes.ts";
 export function useWorkspaceDocument(rt: WorkspaceRuntime, readOnly: boolean) {
   const {
     doc,
+    editing,
     editorOrigin,
     editorSaving,
     flow,
@@ -82,6 +83,7 @@ export function useWorkspaceDocument(rt: WorkspaceRuntime, readOnly: boolean) {
     textEditingId,
     uploadTarget,
   } = rt;
+  const workshopOpen = editing?.type === "character_workshop";
 
   const autosaveEpoch = useRef(0);
   const invalidateScheduledAutosave = useCallback(() => {
@@ -528,7 +530,7 @@ export function useWorkspaceDocument(rt: WorkspaceRuntime, readOnly: boolean) {
     return () => clearTimeout(timeout);
   }, [doc, ready, switching, projectRenaming, historyReplaying, persist, textEditingId, rt.history.transaction, readOnly]);
   useEffect(() => {
-    if (!ready) return;
+    if (!ready || workshopOpen) return;
     const client = creationClient(doc.id),
       projection = workspaceProjection(doc.id),
       queue = saveQueue.current!;
@@ -618,7 +620,7 @@ export function useWorkspaceDocument(rt: WorkspaceRuntime, readOnly: boolean) {
       active = false;
       unsubscribe();
     };
-  }, [doc.id, ready, notify, historyRenderVersion, readOnly]);
+  }, [doc.id, ready, notify, historyRenderVersion, readOnly, workshopOpen]);
   useEffect(() => {
     if (!ready) return;
     const projection = workspaceProjection(doc.id);
@@ -640,7 +642,7 @@ export function useWorkspaceDocument(rt: WorkspaceRuntime, readOnly: boolean) {
     return unsubscribe;
   }, [doc.id, ready]);
   useEffect(() => {
-    if (!ready || switching) return;
+    if (!ready || switching || workshopOpen) return;
     const abort = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
     let active = true,
@@ -672,7 +674,7 @@ export function useWorkspaceDocument(rt: WorkspaceRuntime, readOnly: boolean) {
       abort.abort();
       unsubscribe();
     };
-  }, [doc.id, ready, switching, notify]);
+  }, [doc.id, ready, switching, notify, workshopOpen]);
   useEffect(() => {
     const epoch = autosaveEpoch.current;
     const canPersist = !editorSaving.current;

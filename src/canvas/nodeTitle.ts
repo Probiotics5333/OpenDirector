@@ -15,6 +15,7 @@ const KIND_LABELS: Record<CanvasNodeKind, MessageKey> = {
   stack: "canvasNodes.kind.stack",
   tool: "canvasNodes.kind.tool",
   external: "canvasNodes.kind.external",
+  character_workshop: "workshop.title",
 };
 
 const SOURCE_LOCALES: readonly Locale[] = ["zh-CN", "en-US"];
@@ -36,9 +37,9 @@ export function displayNodeTitle(
   if (!title.trim()) return translate(locale, KIND_LABELS[kind]);
   for (const source of SOURCE_LOCALES) {
     const label = translate(source, KIND_LABELS[kind]);
-    const match = new RegExp(
-      `^${escapeRegExp(label)}\\s*([1-9]\\d*)?$`,
-    ).exec(title.trim());
+    const match = new RegExp(`^${escapeRegExp(label)}\\s*([1-9]\\d*)?$`).exec(
+      title.trim(),
+    );
     if (!match) continue;
     const translated = translate(locale, KIND_LABELS[kind]);
     return match[1] ? `${translated} ${match[1]}` : translated;

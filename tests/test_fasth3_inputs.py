@@ -82,16 +82,20 @@ def test_panel_duration_outside_supported_range_is_rejected(seconds):
         video_parameters({'referenceIds': [], 'prompt': '人物动作'}, {}, duration_seconds=seconds)
 
 
-def test_native_prompt_and_full_duration_reach_actual_video_multipart():
+def test_native_prompt_and_full_duration_reach_actual_video_multipart(tmp_path):
     import asyncio
     from email.parser import BytesParser
     from email.policy import default
     import httpx
     from opendirector.integrations.providers import GenerationProviders
+    from opendirector.media import character_workshop as media
+    path = tmp_path/'original.mp4'
+    media.ffmpeg('-f','lavfi','-i','color=red:size=64x64:rate=24','-f','lavfi','-i','sine=frequency=440',
+                 '-t',15,'-c:v','libx264','-c:a','aac',path)
     video = source('video', 'original.mp4', fingerprint='fixture', durationMs=15000, hasAudio=True)
     picture = source('image', 'person.png', fingerprint='fixture')
     picture['type'] = 'image/png'
-    assets = {video['id']: (b'video-bytes', video), picture['id']: (b'\x89PNG\r\n\x1a\nfixture', picture)}
+    assets = {video['id']: (path.read_bytes(), video), picture['id']: (b'\x89PNG\r\n\x1a\nfixture', picture)}
     store = SimpleNamespace(asset=lambda owner, key: assets[key])
     content = [{'type': 'text', 'text': '替换'}, {'type': 'reference', 'assetId': video['id'], 'name': video['name']},
                {'type': 'text', 'text': '的人物为'}, {'type': 'reference', 'assetId': picture['id'], 'name': picture['name']}]
@@ -110,7 +114,8 @@ def test_native_prompt_and_full_duration_reach_actual_video_multipart():
             assert fields['fps'] == b'24' and 'seconds' not in fields
             assert 'duration' not in json.loads(fields['extra_params'])
             assert request.content.count(b'name="input_references"') == 2
-            assert b'video-bytes' in request.content
+            video_part = next(part for part in message.iter_parts() if part.get_filename() == video['name'])
+            assert video_part.get_payload(decode=True) == path.read_bytes()
             return httpx.Response(200, json={'id': 'verified-wire'})
         if request.url.path.endswith('/content'):
             return httpx.Response(200, content=b'generated')

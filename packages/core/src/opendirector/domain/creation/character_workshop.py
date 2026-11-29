@@ -1,0 +1,297 @@
+"""Character replacement intent and execution evidence, independent of the canvas."""
+from typing import Literal
+from uuid import UUID
+from pydantic import Field, model_validator
+from opendirector.domain.rule_facts import PROMPT_MAX_LENGTH
+from .base import Contract, Identifier, NonNegative, Positive, unique
+from .assets import AssetRef
+
+ReplacementScope = Literal['whole', 'head', 'face']
+
+
+class CharacterAnchor(Contract):
+    id: UUID = Field(description='id')
+    time: NonNegative = Field(description='time')
+    decodedTime: NonNegative = Field(description='decodedTime')
+    frame: AssetRef = Field(description='frame')
+    x: float = Field(ge=0, lt=1, description='x')
+    y: float = Field(ge=0, lt=1, description='y')
+    width: float = Field(gt=0, le=1, description='width')
+    height: float = Field(gt=0, le=1, description='height')
+
+    @model_validator(mode='after')
+    def bounds(self):
+        if self.x + self.width > 1.000001 or self.y + self.height > 1.000001 or self.frame.kind != 'image':
+            raise ValueError('Invalid character anchor')
+        return self
+
+
+class WorkshopCharacter(Contract):
+    id: UUID = Field(description='id')
+    name: str = Field(min_length=1, max_length=255, description='name')
+    images: tuple[AssetRef, ...] = Field(min_length=1, max_length=9, description='images')
+    mainImageId: UUID = Field(description='mainImageId')
+
+    @model_validator(mode='after')
+    def images_valid(self):
+        unique([a.assetId for a in self.images], 'character images')
+        if any(a.kind != 'image' for a in self.images) or self.mainImageId not in {a.assetId for a in self.images}:
+            raise ValueError('Character references must include its primary image')
+        return self
+
+
+class CharacterBinding(Contract):
+    id: UUID = Field(description='id')
+    label: str = Field(min_length=1, max_length=8, description='label')
+    name: str = Field(default='', max_length=64, exclude_if=lambda value: value == '', description='Optional display name of the source person.')
+    characterId: UUID = Field(description='characterId')
+    anchors: tuple[CharacterAnchor, ...] = Field(min_length=1, max_length=20, description='anchors')
+
+
+def binding_identity(bindings):
+    return [(b.id, b.label, b.characterId, b.anchors) for b in bindings]
+
+
+class WorkshopResultClip(Contract):
+    start: NonNegative = Field(description='Original source start time.')
+    end: Positive = Field(description='Original source exclusive end time.')
+    runId: UUID | None = Field(default=None, description='Accepted video run, or null for source footage.')
+
+
+class WorkshopSegment(Contract):
+    id: UUID = Field(description='id')
+    start: NonNegative = Field(description='start')
+    end: Positive = Field(description='end')
+    internalCuts: tuple[float, ...] = Field(default=(), description='internalCuts')
+    intent: Literal['replace', 'keep'] = Field(default='replace', description='intent')
+    bindings: tuple[CharacterBinding, ...] = Field(default=(), description='bindings')
+    rules: str = Field(default='', max_length=4000, exclude_if=lambda value: value == '', description='Additional replacement instructions for this segment.')
+    adoptedRunId: UUID | None = Field(default=None, description='adoptedRunId')
+    selectedRunId: UUID | None = Field(default=None, exclude_if=lambda value: value is None, description='Video candidate currently placed in the result track without adoption.')
+    promptOverride: str = Field(default='', max_length=PROMPT_MAX_LENGTH, exclude_if=lambda value: value == '', description='Editable draft used to extract instructions for a freshly analyzed video prompt.')
+    resultClips: tuple[WorkshopResultClip, ...] | None = Field(default=None, exclude_if=lambda value: value is None, description='Retained result slices after editing; an empty list explicitly clears the result.')
+
+    @model_validator(mode='after')
+    def range_valid(self):
+        if self.end - self.start < .5 - 1e-8:
+            raise ValueError('Processing segments must be at least 0.5 seconds')
+        unique([b.id for b in self.bindings], 'source object IDs')
+        unique([a.id for b in self.bindings for a in b.anchors], 'anchor IDs')
+        if any(not self.start <= a.time < self.end or not self.start <= a.decodedTime < self.end
+               for b in self.bindings for a in b.anchors):
+            raise ValueError('Anchor is outside the source interval')
+        if any(not self.start < cut < self.end for cut in self.internalCuts):
+            raise ValueError('Internal cut is outside the source interval')
+        return self
+
+
+class WorkshopRun(Contract):
+    id: UUID = Field(description='id')
+    segmentId: UUID = Field(description='segmentId')
+    kind: Literal['video', 'frame', 'prompt'] = Field(description='kind')
+    status: Literal['queued', 'analyzing', 'needs_anchor', 'binding_warning', 'generating', 'restoring', 'succeeded', 'failed', 'interrupted', 'cancelled'] = Field(default='queued', description='status')
+    continueBindingConflict: bool = Field(default=False, exclude_if=lambda value: not value, description='The user chose to continue this run with its original bindings after an analysis warning.')
+    source: AssetRef = Field(description='source')
+    segment: WorkshopSegment = Field(description='segment')
+    characters: tuple[WorkshopCharacter, ...] = Field(description='characters')
+    modelConfigId: UUID = Field(description='modelConfigId')
+    analysisModelId: UUID = Field(description='analysisModelId')
+    resolution: str = Field(default='auto', description='resolution')
+    generationSeconds: Positive = Field(description='generationSeconds')
+    previewTime: NonNegative | None = Field(default=None, description='previewTime')
+    previewAnchorId: UUID | None = Field(default=None, exclude_if=lambda value: value is None, description='Anchor used to select the decoded keyframe for this image.')
+    jobId: UUID | None = Field(default=None, description='jobId')
+    specId: UUID | None = Field(default=None, description='specId')
+    prepared: AssetRef | None = Field(default=None, description='prepared')
+    raw: AssetRef | None = Field(default=None, description='raw')
+    result: AssetRef | None = Field(default=None, description='result')
+    rules: str = Field(default='', max_length=4000, description='Frozen replacement rules.')
+    replacementScope: ReplacementScope = Field(default='whole', exclude_if=lambda value: value == 'whole', description='Frozen appearance region to replace.')
+    modelFingerprint: str = Field(default='', description='Accepted public generation configuration digest.')
+    analysisFingerprint: str = Field(default='', description='Accepted public analysis configuration digest.')
+    requestFingerprint: str = Field(default='', description='Accepted operation input digest.')
+    analysisVersion: str = Field(default='', exclude_if=lambda value: value == '', description='Analysis and prompt compiler version used for cache validation.')
+    analysisCacheRunId: UUID | None = Field(default=None, exclude_if=lambda value: value is None, description='Previous execution supplying identical, validated multimodal analysis.')
+    frameReferenceRunId: UUID | None = Field(default=None, exclude_if=lambda value: value is None, description='Frozen successful replacement-frame attempt supplied as an appearance reference, never a first-frame constraint.')
+    frameReferenceRunIds: tuple[UUID, ...] = Field(default=(), exclude_if=lambda value: not value, description='Ordered keyframe images used as video references.')
+    useKeyframePreviews: bool = Field(default=False, exclude_if=lambda value: not value, description='Prepare and use replacement images for bound keyframes.')
+    keyframeImageModelId: UUID | None = Field(default=None, exclude_if=lambda value: value is None, description='Image model accepted for automatic keyframe preparation.')
+    keyframeImageFingerprint: str = Field(default='', exclude_if=lambda value: not value, description='Frozen image model configuration fingerprint.')
+    keyframeParentId: UUID | None = Field(default=None, exclude_if=lambda value: value is None, description='Video run preparing this keyframe image.')
+    keyframeOnly: bool = Field(default=False, exclude_if=lambda value: not value, description='Keyframe image available in the thumbnail strip rather than the candidate menu.')
+    skipFailedKeyframes: bool = Field(default=False, exclude_if=lambda value: not value, description='Continue using the available keyframe images after an image failure.')
+    candidateNumber: int | None = Field(default=None, ge=1, exclude_if=lambda value: value is None, description='Stable candidate number within the source segment.')
+    combinedPreview: bool = Field(default=False, exclude_if=lambda value: not value, description='Video generated directly from the selected image candidate.')
+    candidateHidden: bool = Field(default=False, exclude_if=lambda value: not value, description='Removed from the candidate list while still needed by another execution or result placement.')
+    analysisFrames: tuple[AssetRef, ...] = Field(default=(), description='Timestamped sampled source frames retained for analysis evidence.')
+    analysis: str = Field(default='', description='analysis')
+    prompt: str = Field(default='', description='prompt')
+    promptLanguage: Literal['en', 'zh'] = Field(default='en', exclude_if=lambda value: value == 'en', description='Frozen language for generated descriptions and prompt instructions.')
+    error: str | None = Field(default=None, description='error')
+
+
+def matches_video_candidate(run: WorkshopRun, segment: WorkshopSegment, source: AssetRef | None) -> bool:
+    return (run.segmentId == segment.id and run.kind == 'video' and run.status == 'succeeded'
+            and run.result is not None and run.result.kind == 'video' and run.source == source
+            and run.segment.start == segment.start and run.segment.end == segment.end)
+
+
+def keyframe_bindings(segment, time):
+    bindings = []
+    for binding in segment.bindings:
+        anchors = tuple(anchor for anchor in binding.anchors if abs(anchor.decodedTime - time) < 1e-7)
+        if anchors:
+            bindings.append(binding.model_copy(update={'anchors': anchors}))
+    return tuple(bindings)
+
+
+def preview_bindings_match(preview, segment):
+    if preview.previewTime is None:
+        return False
+    bindings = keyframe_bindings(segment, preview.previewTime) if preview.previewAnchorId else segment.bindings
+    return binding_identity(preview.segment.bindings) == binding_identity(bindings)
+
+
+class CharacterWorkshopData(Contract):
+    operations: dict[str, str] = Field(default_factory=dict, description='Idempotent workshop operation identities and request hashes.')
+    source: AssetRef | None = Field(default=None, description='source')
+    duration: NonNegative = Field(default=0, description='duration')
+    fps: Positive = Field(default=25, description='fps')
+    width: int = Field(default=1280, ge=1, description='width')
+    height: int = Field(default=720, ge=1, description='height')
+    characters: tuple[WorkshopCharacter, ...] = Field(default=(), description='characters')
+    segments: tuple[WorkshopSegment, ...] = Field(default=(), description='segments')
+    runs: tuple[WorkshopRun, ...] = Field(default=(), description='runs')
+    publishedPreviews: tuple[AssetRef, ...] = Field(default=(), exclude_if=lambda value: not value, description='Keyframe preview images published as canvas inputs.')
+    analysisModelId: UUID | None = Field(default=None, description='analysisModelId')
+    videoModelId: UUID | None = Field(default=None, description='videoModelId')
+    imageModelId: UUID | None = Field(default=None, description='imageModelId')
+    resolution: str = Field(default='auto', description='resolution')
+    rules: str = Field(default='', max_length=4000, description='Legacy workshop-wide instructions retained for historical documents.')
+    replacementScope: ReplacementScope = Field(default='whole', exclude_if=lambda value: value == 'whole', description='Appearance region to replace in subsequent preview, prompt and video runs.')
+    promptLanguage: Literal['en', 'zh'] = Field(default='en', exclude_if=lambda value: value == 'en', description='Language used when generating the next prompt.')
+    promptLanguageOverride: Literal['en', 'zh'] | None = Field(default=None, exclude_if=lambda value: value is None, description='Explicit language selection; otherwise the requesting canvas language is used.')
+    export: AssetRef | None = Field(default=None, description='export')
+
+    @model_validator(mode='after')
+    def relations(self):
+        unique([c.id for c in self.characters], 'target character IDs')
+        unique([s.id for s in self.segments], 'segment IDs')
+        unique([r.id for r in self.runs], 'execution IDs')
+        unique([a.assetId for a in self.publishedPreviews], 'published keyframe image IDs')
+        if any(a.kind != 'image' for a in self.publishedPreviews):
+            raise ValueError('Published keyframe previews must be images')
+        characters = {c.id for c in self.characters}
+        runs = {r.id: r for r in self.runs}
+        for run in self.runs:
+            references = run.frameReferenceRunIds or ((run.frameReferenceRunId,) if run.frameReferenceRunId else ())
+            unique(references, 'video keyframe references')
+            for reference in references:
+                preview = runs.get(reference)
+                if (run.kind not in {'video', 'prompt'} or not preview or preview.kind != 'frame' or preview.status != 'succeeded'
+                        or not preview.result or preview.result.kind != 'image' or preview.source != run.source
+                        or preview.segmentId != run.segmentId or preview.segment.start != run.segment.start
+                        or preview.segment.end != run.segment.end
+                        or not preview_bindings_match(preview, run.segment)
+                        or preview.replacementScope != run.replacementScope):
+                    raise ValueError('Frame reference requires a successful preview of the same source segment, bindings and replacement scope')
+        if self.source and self.source.kind != 'video':
+            raise ValueError('Workshop source must be a video')
+        previous = 0
+        for segment in self.segments:
+            if abs(segment.start - previous) > 1e-7 or segment.end > self.duration + 1e-7:
+                raise ValueError('Segments must cover the complete source without gaps')
+            previous = segment.end
+            if any(b.characterId not in characters for b in segment.bindings):
+                raise ValueError('Unknown target character')
+            if segment.adoptedRunId:
+                run = runs.get(segment.adoptedRunId)
+                if not run or run.segmentId != segment.id or run.kind != 'video' or run.status != 'succeeded' or not run.result:
+                    raise ValueError('Adoption requires a completed video candidate')
+            if segment.selectedRunId:
+                run = runs.get(segment.selectedRunId)
+                if (segment.intent != 'replace' or segment.adoptedRunId or segment.resultClips is not None
+                        or not run or not matches_video_candidate(run, segment, self.source)):
+                    raise ValueError('Result selection requires a completed video candidate of this segment')
+            if segment.resultClips is not None:
+                if segment.adoptedRunId or segment.intent == 'keep':
+                    raise ValueError('Retained clips cannot overlap another result mode')
+                previous_clip = segment.start
+                for clip in segment.resultClips:
+                    if clip.start < previous_clip-1e-7 or clip.end <= clip.start or clip.end > segment.end+1e-7:
+                        raise ValueError('Invalid retained result interval')
+                    previous_clip = clip.end
+                    if clip.runId:
+                        run = runs.get(clip.runId)
+                        if not run or run.kind != 'video' or run.status != 'succeeded' or not run.result or run.source != self.source or clip.start < run.segment.start-1e-7 or clip.end > run.segment.end+1e-7:
+                            raise ValueError('Retained clip requires a matching accepted result')
+        if self.segments and abs(previous - self.duration) > 1e-7:
+            raise ValueError('Segments must include the end of the source')
+        return self
+
+
+class CharacterBox(Contract):
+    x: float = Field(ge=0, lt=1, description='Normalized horizontal coordinate inside the video image.')
+    y: float = Field(ge=0, lt=1, description='Normalized vertical coordinate inside the video image.')
+    width: float = Field(gt=0, le=1, description='Normalized rectangle width.')
+    height: float = Field(gt=0, le=1, description='Normalized rectangle height.')
+
+    @model_validator(mode='after')
+    def bounds(self):
+        if self.x + self.width > 1.000001 or self.y + self.height > 1.000001:
+            raise ValueError('Selection exceeds the video image')
+        return self
+
+
+class WorkshopSettingsPatch(Contract):
+    analysisModelId: UUID | None = Field(default=None, description='Multimodal analysis model.')
+    videoModelId: UUID | None = Field(default=None, description='Joint reference video model.')
+    imageModelId: UUID | None = Field(default=None, description='Keyframe image model.')
+    resolution: str = Field(default='auto', description='Output resolution.')
+
+
+class WorkshopRequest(Contract):
+    operationId: UUID = Field(description='Stable operation ID; replay with identical input only.')
+    revision: int = Field(ge=1, description='Last observed workshop document revision.')
+    action: Literal['save', 'settings', 'detect', 'anchor', 'anchorBox', 'nameAnchor', 'deleteAnchor', 'split', 'merge', 'keep', 'deleteResult', 'deleteRun', 'exportTimeline', 'exportClips', 'exportSourceClip', 'prompt', 'generate', 'generateBatch', 'frame', 'publishPreview', 'resume', 'cancel', 'selectCandidate', 'adopt', 'export', 'download', 'exportSegments'] = Field(description='Shared editing and execution operation. split/merge change both tracks; keep requires confirmation when replacing a result. export publishes to the canvas; download prepares the complete video without a canvas item. exportSourceClip publishes the original video and audio for segmentId.')
+    runIds: tuple[UUID, ...] = Field(default=(), description='Accepted execution IDs to cancel, or failed video run IDs whose unconfirmed submissions were acknowledged before generating again.')
+    data: CharacterWorkshopData | None = Field(default=None, description='Editable workshop intent for save; execution evidence must remain unchanged.')
+    settings: WorkshopSettingsPatch | None = Field(default=None, description='Changed workshop model settings only; explicit null clears a model.')
+    segmentId: UUID | None = Field(default=None, description='Selected source segment ID.')
+    characterId: UUID | None = Field(default=None, description='Selected reusable character ID.')
+    bindingId: UUID | None = Field(default=None, description='Existing source person to receive a new or renamed anchor.')
+    anchorId: UUID | None = Field(default=None, description='Existing anchor to resize, name or delete.')
+    sourceName: str | None = Field(default=None, max_length=64, description='Source person name for a new or renamed anchor.')
+    sourceLabel: str | None = Field(default=None, pattern='^[A-Z]$', description='Preferred default label for a new source person.')
+    runId: UUID | None = Field(default=None, description='Candidate to resume, place, adopt, or use as the explicit preview when generating a video.')
+    time: NonNegative | None = Field(default=None, description='Original source time in seconds.')
+    box: CharacterBox | None = Field(default=None, description='Normalized selection excluding player letterboxing.')
+    threshold: float = Field(default=3, ge=1, le=10, description='Adaptive scene detection threshold.')
+    segmentIds: tuple[UUID, ...] = Field(default=(), description='Selected segment IDs for merge, keep, deleteResult or generateBatch.')
+    replaceConfirmed: bool = Field(default=False, description='Explicit confirmation to replace existing result content.')
+    discardRunIds: tuple[UUID, ...] = Field(default=(), exclude_if=lambda value: not value, description='Exact candidate IDs approved for deletion during generation or adoption.')
+    language: Literal['en', 'zh'] | None = Field(default=None, description='Current canvas language for new analysis and prompt generation.')
+    useKeyframePreviews: bool | None = Field(default=None, description='Generate missing bound keyframe images and use them as video references.')
+    skipFailedKeyframes: bool = Field(default=False, description='Resume a video after a keyframe failure using its available images.')
+
+    @model_validator(mode='after')
+    def required_fields(self):
+        if self.action == 'cancel' and not self.runId and not self.runIds:
+            raise ValueError('Cancellation requires accepted run IDs')
+        if self.runIds and self.action not in {'cancel', 'generate', 'generateBatch'}:
+            raise ValueError('Execution IDs are only used when cancelling or acknowledging an unconfirmed video submission')
+        if self.action == 'generateBatch' and (not self.segmentIds or len(set(self.segmentIds)) != len(self.segmentIds)):
+            raise ValueError('Batch generation requires distinct segment IDs')
+        if self.action == 'settings' and (not self.settings or not self.settings.model_fields_set):
+            raise ValueError('Workshop settings require at least one changed field')
+        fields = {'save': ('data',), 'anchor': ('segmentId', 'characterId', 'time', 'box'),
+                  'anchorBox': ('segmentId', 'anchorId', 'box'), 'nameAnchor': ('segmentId', 'anchorId', 'sourceName'),
+                  'deleteAnchor': ('segmentId', 'anchorId'),
+                  'split': ('segmentId', 'time'), 'exportSourceClip': ('segmentId',),
+                  'prompt': ('segmentId',), 'generate': ('segmentId',), 'frame': ('segmentId',),
+                  'publishPreview': ('runId',),
+                  'resume': ('runId',), 'deleteRun': ('runId',), 'selectCandidate': ('segmentId', 'runId'),
+                  'adopt': ('segmentId', 'runId')}.get(self.action, ())
+        if any(getattr(self, name) is None for name in fields):
+            raise ValueError('Missing required workshop operation fields: ' + ', '.join(fields))
+        return self

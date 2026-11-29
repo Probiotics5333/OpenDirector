@@ -314,25 +314,33 @@
   position: absolute;
   top: 8px;
   left: 8px;
-  width: 18px;
-  height: 18px;
+  box-sizing: border-box;
+  width: 20px;
+  height: 20px;
+  padding: 0;
   border-radius: 4px;
   border: 1.5px solid #6d747b;
   background: rgba(0, 0, 0, 0.45);
   cursor: pointer;
 }
 
-.cw-lib-check-on {
-  border-color: var(--cw-lib-active-fg);
-  background: #fff;
+.cw-lib-check:hover {
+  border-color: #fff;
+}
+
+/* Selected keeps the dark well and gains a solid white square. */
+.cw-lib-check-on,
+.cw-lib-check-on:hover {
+  border-color: #6d747b;
+  background: rgba(0, 0, 0, 0.45);
 }
 
 .cw-lib-check-on::after {
   content: "";
   position: absolute;
-  inset: 3px;
-  border-radius: 2px;
-  background: var(--cw-lib-bg);
+  inset: 5px;
+  border-radius: 1px;
+  background: #fff;
 }
 
 .cw-lib-star {
@@ -462,9 +470,4 @@
 :root[data-theme="light"] .cw-lib-check {
   border-color: #ffffffcc;
   background: rgba(23, 28, 38, 0.35);
-}
-
-:root[data-theme="light"] .cw-lib-check-on {
-  border-color: #3d6bd6;
-  background: #3d6bd6;
 }

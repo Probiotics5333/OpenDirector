@@ -60,6 +60,42 @@ test("original media refuses orphaned HEIF previews and preserves ordinary draft
     assert.equal(requested[1], "blob:draft");
   } finally {
     globalThis.fetch = original;
+    client.close();
+  }
+});
+
+test("concurrent canvas refreshes share a read and a newer cursor gets another read", async () => {
+  const original = globalThis.fetch;
+  const snapshot = empty();
+  const client = new CreationClient(snapshot.project.id);
+  client.install(snapshot);
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  let reads = 0;
+  let started!: () => void;
+  const firstRead = new Promise<void>((resolve) => { started = resolve; });
+  globalThis.fetch = async () => {
+    const cursor = ++reads;
+    if (cursor === 1) {
+      started();
+      await gate;
+    }
+    return Response.json({ snapshot: { ...snapshot, eventCursor: cursor }, edges: [] });
+  };
+  try {
+    const first = client.refresh();
+    const duplicate = client.refresh();
+    const newer = client.refresh(2);
+    await firstRead;
+    assert.equal(reads, 1);
+    release();
+    assert.equal((await first).eventCursor, 1);
+    assert.equal((await duplicate).eventCursor, 1);
+    assert.equal((await newer).eventCursor, 2);
+    assert.equal(reads, 2);
+  } finally {
+    release();
+    globalThis.fetch = original;
   }
 });
 

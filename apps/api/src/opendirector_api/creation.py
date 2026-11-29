@@ -25,6 +25,7 @@ from opendirector.application.creation_timeline_packages import CreationTimeline
 from opendirector.application.creation_video_compatibility import CreationVideoCompatibility, VideoConversionTask
 from opendirector.domain.creation.timeline_packages import TimelinePackageImportRequest, TimelinePackageImportReceipt
 from opendirector.domain.creation.assets import Asset, UploadInfo
+from opendirector.domain.creation.character_workshop import WorkshopRequest
 from opendirector.domain.creation.base import MediaKind
 from opendirector.domain.creation.commands import Command, CommandReceipt, Query as CreationQuery
 from opendirector.domain.creation.project import ProjectSnapshot, ViewState
@@ -82,7 +83,7 @@ async def preview_until_disconnect(request: Request, operation):
         await asyncio.gather(work, disconnect, return_exceptions=True)
 
 
-def creation_routes(projects: CreationProjects, generation=None, prompt_optimization=None):
+def creation_routes(projects: CreationProjects, generation=None, prompt_optimization=None, workshop=None):
     router = APIRouter(prefix='/api/creation', tags=['Unified creation projects'])
     reference_checks = asyncio.Semaphore(2)
     assets = CreationAssets(projects)
@@ -124,6 +125,17 @@ def creation_routes(projects: CreationProjects, generation=None, prompt_optimiza
             return await preview_until_disconnect(request, prompt_optimization.rewrite(
                 project_id, item_id, value.prompt, value.inlineReferences,
                 value.preferredModelId, value.assistantModel))
+
+    @router.get('/projects/{project_id}/workshops/{editor_id}')
+    async def get_workshop(project_id: UUID, editor_id: UUID):
+        return await run_in_threadpool(workshop.get, project_id, editor_id)
+
+    @router.post('/projects/{project_id}/workshops/{editor_id}')
+    async def workshop_action(project_id: UUID, editor_id: UUID, value: WorkshopRequest, x_opendirector_session: UUID = Header()):
+        try:
+            return await workshop.action(project_id, editor_id, value.model_dump(mode='json', exclude_unset=True), str(x_opendirector_session) if x_opendirector_session else None)
+        except (ValueError, KeyError, StopIteration, TypeError):
+            raise ProjectError('工坊参数无效，请刷新后重试。', 422, code='invalid_input') from None
 
     @router.get('/projects')
     def list_projects(navigation: bool = False):

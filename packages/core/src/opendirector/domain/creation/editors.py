@@ -10,6 +10,7 @@ from opendirector.domain.rule_facts import (
 )
 
 from .assets import AssetRef
+from .character_workshop import CharacterWorkshopData
 from .base import Contract, Identifier, NonNegative, Number, Point, Positive, PositiveInt, ProjectEntity, unique
 
 Color = Annotated[str, Field(pattern=r'^#[0-9a-fA-F]{6}$')]
@@ -544,6 +545,11 @@ class EditorDocumentBase(ProjectEntity):
                 source = self.data.main if value.slotId == 'main' else next(
                     (asset for asset in self.data.auxiliaries if str(asset.assetId) == value.slotId), None)
                 allowed = {'image', 'video'}
+            elif self.kind == 'character_workshop':
+                images = (*self.data.publishedPreviews, *(a for c in self.data.characters for a in c.images))
+                source = self.data.source if value.slotId == 'source' else next(
+                    (a for a in images if str(a.assetId) == value.slotId), None)
+                allowed = {'video'} if value.slotId == 'source' else {'image'}
             elif self.kind == 'timeline':
                 clip = next((clip for track in self.data.tracks for clip in track.clips if clip.id == value.slotId), None)
                 source = clip.resource.asset if clip else None
@@ -635,5 +641,10 @@ class MediaEditDocument(EditorDocumentBase):
     data: MediaEditData = Field(description='Typed editable document contents.')
 
 
-EditorDocument = Annotated[TimelineDocument | SubjectDocument | LayerDocument | ImageCropDocument | StackDocument |
+class CharacterWorkshopDocument(EditorDocumentBase):
+    kind: Literal['character_workshop'] = Field(description='Character replacement workshop.')
+    data: CharacterWorkshopData = Field(default_factory=CharacterWorkshopData, description='Editable character replacement state.')
+
+
+EditorDocument = Annotated[CharacterWorkshopDocument | TimelineDocument | SubjectDocument | LayerDocument | ImageCropDocument | StackDocument |
     ToolDocument | DirectorDocument | MediaEditDocument, Field(discriminator='kind')]

@@ -1046,6 +1046,12 @@
   padding: 0;
   font-size: 16px;
 }
+/* The at-sign sits low relative to the icons alongside it. */
+.cw-reference-trigger-at {
+  display: block;
+  line-height: 1;
+  transform: translateY(-1.5px);
+}
 .cw-chat-preset {
   cursor: pointer;
 }
@@ -1520,6 +1526,27 @@
 .cw-card-open:hover {
   background: #393c3f;
 }
+.cw-domain-card-character_workshop .cw-domain-card-preview {
+  min-height: 0;
+}
+.cw-domain-card-character_workshop .cw-domain-card-empty {
+  gap: 6px;
+  padding: 8px 12px;
+  box-sizing: border-box;
+  text-align: center;
+}
+.cw-domain-card-character_workshop .cw-domain-card-empty > svg {
+  flex-shrink: 0;
+}
+.cw-card-workshop-summary {
+  flex: 0 0 auto;
+  padding: 8px 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #8f939a;
+  font-size: 11px;
+}
 .cw-card-timeline {
   padding: 10px 12px;
   display: grid;
@@ -1840,7 +1867,9 @@
 .cw-subject-empty-material button:hover {
   color: #eee;
 }
-.cw-node-empty.cw-node-selected:not(.cw-node-timeline):not(.cw-node-group):not(.cw-node-stack) {
+.cw-node-empty.cw-node-selected:not(.cw-node-timeline):not(.cw-node-group):not(
+    .cw-node-stack
+  ) {
   border-color: #f0f0f2;
   box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.12);
 }

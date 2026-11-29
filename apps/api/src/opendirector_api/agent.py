@@ -151,23 +151,26 @@ class Conversations:
         self._started: dict[str, float] = {}
         self._started_lock = threading.Lock()
 
+    def _resolve(self, db, project_id: UUID, session: str | None = None) -> Path:
+        self.projects._recover()
+        directory, manifest = self.projects._find(db, project_id)
+        # Conversation storage only needs the current project. Replaying its
+        # ancestry here holds the shared catalog lock past other requests' timeout.
+        self.projects._current(db, project_id, directory, manifest)
+        if session:
+            self.projects._lease(db, project_id, directory, session, browser_only=True)
+        return directory
+
     def path(self, project_id: UUID, session: str | None = None) -> Path:
         with self.projects.local.transaction() as db:
-            self.projects._recover()
-            directory, _ = self.projects._find(db, project_id)
-            if session:
-                self.projects._lease(db, project_id, directory, session, browser_only=True)
-            return directory
+            return self._resolve(db, project_id, session)
 
     def update(self, project_id: UUID, session: str | None = None, *, draft: Draft | None = None,
                begin: dict | None = None, finish: dict | None = None, conversation_id: UUID | None = None,
                before_begin=None, agent_session: str | None = None) -> dict:
         finish_mono, finish_at = (_monotonic(), _utc_now()) if finish is not None else (None, None)
         with self.projects.local.transaction() as db:
-            self.projects._recover()
-            directory, _ = self.projects._find(db, project_id)
-            if session:
-                self.projects._lease(db, project_id, directory, session, browser_only=True)
+            directory = self._resolve(db, project_id, session)
             folder = child(directory, 'agent-runs')
             folder.mkdir(exist_ok=True)
             file = child(folder, 'conversation.json')
@@ -312,9 +315,9 @@ class Conversations:
         return cancelled
 
     def list(self, project_id: UUID) -> dict:
-        directory = self.path(project_id)
-        file = child(child(directory, 'agent-runs'), 'conversation.json')
-        with self.projects.local.transaction():
+        with self.projects.local.transaction() as db:
+            directory = self._resolve(db, project_id)
+            file = child(child(directory, 'agent-runs'), 'conversation.json')
             current = read_json(file) if file.exists() else {'messages': [], **Draft().model_dump()}
             current['conversationId'] = current.get('conversationId') or str(uuid5(project_id, 'assistant'))
             return {'activeId': current['conversationId'], 'items': [
@@ -385,9 +388,7 @@ class Conversations:
 
     def activate(self, project_id: UUID, conversation_id: UUID, session: str, *, create=False) -> dict:
         with self.projects.local.transaction() as db:
-            self.projects._recover()
-            directory, _ = self.projects._find(db, project_id)
-            self.projects._lease(db, project_id, directory, session, browser_only=True)
+            directory = self._resolve(db, project_id, session)
             folder = child(directory, 'agent-runs')
             folder.mkdir(exist_ok=True)
             file = child(folder, 'conversation.json')

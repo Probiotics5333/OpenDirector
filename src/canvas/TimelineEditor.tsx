@@ -1323,7 +1323,8 @@ export function TimelineEditor({
     <EditorModal
       title={t("timeline.header.title", { title: node.data.title })}
       subtitle={t("timeline.header.subtitle")}
-      className="cw-timeline-dialog"
+      className="cw-timeline-dialog cw-editing-theme"
+      maximizable
       onClose={onClose}
       onApply={() => void applyTimeline()}
       disabled={readOnly || busy || node.locked || !textInputValid || gesturePending}

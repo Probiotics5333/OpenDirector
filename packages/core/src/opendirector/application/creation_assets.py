@@ -213,10 +213,12 @@ class CreationAssets:
             if snapshot.project.id != UUID(str(project_id)):
                 raise ProjectError('素材读取快照不属于当前工程。', 409)
             return self.snapshot_media_reader(snapshot)(asset_id)
-        path, manifest = self.projects._published_manifest(project_id)
-        record, validated = self.projects._current_record(None, project_id, path, manifest)
-        if not validated:
-            record = self.projects._read_history(project_id, path, manifest)[0]
+        while True:
+            path, manifest = self.projects._published_manifest(project_id)
+            record, validated = self.projects._current_record(None, project_id, path, manifest)
+            if validated:
+                break
+            self.projects.verify_media_history(project_id, path, manifest)
         try:
             asset = self._asset(record.snapshot, asset_id)
         except ContractError:

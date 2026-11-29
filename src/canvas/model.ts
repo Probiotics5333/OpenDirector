@@ -38,7 +38,8 @@ export type CanvasNodeKind =
   | "subject"
   | "stack"
   | "tool"
-  | "external";
+  | "external"
+  | "character_workshop";
 export interface Point {
   x: number;
   y: number;
@@ -204,6 +205,9 @@ export interface AgentNodeSettings {
 }
 
 export interface CanvasNodeData extends Record<string, unknown> {
+  workshop?: import("../contracts/generated.ts").CharacterWorkshopData;
+  workshopSource?: CanvasResource;
+  workshopImages?: CanvasResource[];
   backendAssetId?: string;
   /** Temporary clipboard origin, consumed by the unified save adapter. */
   copiedSourceId?: string;
@@ -411,6 +415,7 @@ export function createNode(
     stack: [320, 270],
     tool: [300, 180],
     external: [340, 180],
+    character_workshop: [480, 280],
   };
   const titles: Record<CanvasNodeKind, MessageKey> = {
     image: "canvasNodes.kind.image",
@@ -424,6 +429,7 @@ export function createNode(
     stack: "canvasNodes.kind.stack",
     tool: "canvasNodes.kind.tool",
     external: "canvasNodes.kind.external",
+    character_workshop: "workshop.title",
   };
   const { width, height } = MEDIA_KINDS.includes(kind)
     ? mediaNodeSize(

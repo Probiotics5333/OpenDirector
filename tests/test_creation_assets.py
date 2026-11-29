@@ -198,6 +198,20 @@ def test_pending_or_corrupt_files_cannot_be_exposed_as_a_committed_asset(storage
     assert restored.execute(operation).status == 'applied'
 
 
+def test_upload_staging_does_not_replay_project_history(storage, monkeypatch):
+    projects, project_id, session = storage
+    projects._await_current_warm(project_id)
+
+    def unexpected_replay(*args):
+        pytest.fail('Upload staging should not replay history under the catalog lock')
+
+    monkeypatch.setattr(projects, '_history', unexpected_replay)
+    info = upload(storage)
+    uploads = CreationUploads(projects)
+    assert info.status == uploads.info(project_id, info.id, session).status == 'ready'
+    assert uploads.cancel(project_id, info.id, session).status == 'cancelled'
+
+
 def test_cancellation_and_abandoned_uploads_leave_no_project_fact(storage):
     projects, project_id, session = storage
     uploads, handle = CreationUploads(projects), uuid4()
@@ -637,6 +651,27 @@ def test_media_read_basis_cannot_cross_projects(storage):
         CreationAssets(projects).open_media(uuid4(), asset.id, snapshot=snapshot)
 
 
+def test_media_requests_use_committed_head_without_loading_history(storage, monkeypatch):
+    projects, pid, _ = storage
+    asset, _, _ = import_asset(storage)
+    reopened = CreationProjects(LocalProjects(projects.local.repository))
+
+    # Media verifies a cold chain once, then reuses the validated head.
+    with CreationAssets(reopened).open_media(pid, asset.id)[0]:
+        pass
+
+    def history(*args):
+        pytest.fail('A media request tried to replay history under the catalog lock')
+
+    monkeypatch.setattr(reopened, '_history_facts', history)
+    assets = CreationAssets(reopened)
+    stream, resolved = assets.open_media(pid, asset.id)
+    with stream:
+        assert stream.read() == png()
+    assert resolved == asset
+    assert assets.thumbnail(pid, asset.id)[1] == asset
+
+
 def test_imported_assets_record_the_archive_source_they_came_from():
     """An archive is evidence: it may say the bytes were generated, but the
     claim has to be explicit and cannot leak onto ordinary assets."""
@@ -661,8 +696,15 @@ def test_media_reads_replay_a_chain_once_and_keep_rejecting_a_damaged_ancestor(s
     replays = []
     fresh = CreationProjects(LocalProjects(projects.local.repository))
     fresh._schedule_warm = lambda *args: None
-    original_fresh = fresh._history
-    fresh._history = lambda *args: (replays.append(1), original_fresh(*args))[1]
+    original_fresh = fresh._history_facts
+
+    def replay(*args):
+        # A large cold project must not block a simultaneous settings save.
+        assert not fresh.local.lock.is_locked
+        replays.append(1)
+        return original_fresh(*args)
+
+    fresh._history_facts = replay
     reader = CreationAssets(fresh)
     for _ in range(3):
         stream, _asset = reader.open_media(project_id, asset.id)

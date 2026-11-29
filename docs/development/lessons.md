@@ -21,6 +21,20 @@ When work exposes a consequential risk or a recurring problem, add a lesson or u
 
 - **Reference merge follow-up:** Combining [#308](https://github.com/ThinkFlowLab/OpenDirector/pull/308) with #266 could merge cleanly while selecting capabilities from followed references and counting limits from followed plus pinned references. Use the same prepared reference list for both checks; verify pinned-only, mixed and duplicate-asset inputs after reopening. / **参考素材整合补充：** 能力选择和数量限制共用一次计算的请求素材，检查重开后的固定素材、混合素材及相同资产的去重；Git 自动合并成功不能证明两处使用相同输入。
 
+## Media reads can contend with project storage
+
+- **Trigger:** An editor opens with many historical results and fetches their media simultaneously.
+- **Lesson:** Each media request replayed the project history under the catalog lock. During a workshop reopen, media requests hit the storage timeout and the editor displayed an error for a historical result it was not showing.
+- **Check:** Resolve committed media against the current head, pin and verify file bytes, and load media for the visible selection. Inject a one-off storage timeout into a media GET and verify that the visible player recovers without showing a save error.
+
+- **Model-selection follow-up:** On reopening a history-heavy workshop, model changes could time out while a cold media request replayed ancestry under the catalog lock. A background run update could also hold that lock around a nested save. Verify cold-media history outside the lock, confirm the current head before pinning the file, and use document revisions to merge concurrent run updates. In the browser, delay a settings response and return `storage_busy` once; check that the controls remain usable, the retry has the same operation ID, and the newest selection is saved.
+
+## History scans can thrash a full commit cache
+
+- **Trigger:** A project's history grows beyond the parsed-record cache budget.
+- **Lesson:** A sequential replay could evict the next record it needed on every step. Replaying for command admission under the catalog lock then made unrelated reads and session renewals time out.
+- **Check:** Verify that repeated scans of an oversized history still reuse compact validated metadata, without decoding old snapshots unless the operation needs them. Check that changing or removing an ancestor still invalidates the cached proof. Gate the replay of a write command in a test and confirm that another request can take the catalog lock. Recheck the head under the lock before publishing. Upload staging should only read the current head; the import commit validates the ancestry.
+
 ## Operations across boundaries can lose identity or context
 
 - **Trigger:** Importing a project, referencing assets across conversation turns, or switching projects during a run.
@@ -155,3 +169,56 @@ When work exposes a consequential risk or a recurring problem, add a lesson or u
 - **Trigger:** Adding a nested input model to an Agent query.
 - **Lesson:** [PR #565](https://github.com/ThinkFlowLab/OpenDirector/pull/565) added Pipeline scopes to the query schema. Removing host-provided IDs from every definition raised `KeyError: 'queryId'` on a scope definition and prevented Agent turns from starting.
 - **Check:** Project host-owned fields out of the root query branches. Verify that the exposed tool schema preserves nested discriminators and required fields, and that an Agent turn can initialize its tool gateway.
+
+## Retained contract defaults can change command fingerprints
+
+- **Trigger:** Adding optional fields to an editing document or execution snapshot that also appears inside persisted command payloads.
+- **Lesson:** During [character workshop validation](character-workshop-validation.md), empty cache metadata changed historical `editor.save` serialization and caused cold reads to reject intact commit records. Omitting empty extension defaults preserved the original representation without rewriting history.
+- **Check:** Compare the serialized representation of records without the new metadata, then reopen a project through a fresh repository instance and validate its full commit history. A warm in-memory snapshot does not establish cold-read compatibility.
+
+## A reported frame timestamp does not establish which pixels were extracted
+
+- **Trigger:** Sampling near an exclusive segment end, especially fractional frame times such as 149 / 30 seconds.
+- **Lesson:** During [workshop boundary validation](character-workshop-validation.md), `gte(t, 4.966667)` selected the next shot at 5.0 seconds while the returned metadata still named the preceding frame. Multimodal analysis then described a rear view absent from the actual reference segment, and the generated result added a turn.
+- **Check:** Select the decoded presentation-frame index directly, constrain eligible frames to `[start, end)`, and analyze an isolated segment. Preserve frame counters across color-metadata changes: stream-copy concatenation can make FFmpeg reset `select`/`trim` filters without changing video dimensions, as reproduced in the [selection interaction validation](character-workshop-validation.md). Test adjacent shots with different pixels and inspect the actual analyzer image payload and generation reference, rather than checking timestamps and file duration alone. Version analysis caches when sampling or prompt semantics change.
+
+## Short generated video overruns can shift actions
+
+- **Evidence:** In the workshop validation project's first segment, candidate 21 had 124 frames at 24 fps for a 5-second request. The video stream lasted 5.167 seconds and the audio extended the container to 5.175 seconds. The successful generation stopped at local restoration.
+- **Check:** Compare the decoded video duration to the requested reference duration. Trim a small video overrun before restoring source speed so it does not shift visible actions against the original audio. Test the action timing and tail pixels, reject larger discrepancies, and resume the same saved generation job.
+
+## Still-image analysis has no action timeline
+
+- **Trigger:** Generating a keyframe replacement preview from a valid anchor away from the start of the source clip.
+- **Lesson:** In the dance validation project, Qwen matched the 1.833-second anchor and target character, then copied the example `time: 0` observation. Video timestamp validation rejected the analysis before MiniMax-H3-Image received an image request.
+- **Check:** Ask for an empty observation array and discard extra temporal observations for a still. Test that the image request proceeds with the exact anchor while invalid bindings still fail and video timestamps still follow the sample bounds.
+
+## Reasoning can exhaust the structured output budget
+
+- **Trigger:** Asking MiniMax-M3.1-Flash to analyze a source segment and return the people and their bindings as JSON.
+- **Evidence:** The first segment of the workshop validation project returned partial JSON with `finish_reason=length`. An analysis-only replay used all 4096 tokens, 3942 for reasoning. With a bounded reasoning depth and more room for the answer, the same source returned complete JSON and the original binding IDs. No video generation was submitted in the comparison.
+- **Check:** Use the provider's supported reasoning and completion settings. Retry an incomplete reply once with a larger budget before reporting a model response failure. Keep genuine binding uncertainty on the annotation path. Check both explicit length stops and endpoints that omit a finish reason and return partial JSON.
+- **Prompt writing follow-up:** A workshop video failed after a separate prompt-writing request returned HTTP 200 with invalid JSON. Retry JSON decoding failures once with the same verified inputs and retry explicit length stops with a larger budget. Preserve a validated analysis when resuming a failed writer, and still reject invalid character IDs and reserved prompt sections.
+
+## A clip end timestamp can be mistaken for a frame time
+
+- **Evidence:** In the workshop validation project's second segment, MiniMax-M3.1-Flash correctly matched both people to their marked frames and target characters. Two observations at exactly 5.000 seconds made the validator reject the entire analysis and ask for more annotations.
+- **Check:** Preserve descriptions labeled with the exclusive video end as near-end observations without a frame timestamp. Keep valid times on the supplied video clock. Verify that both descriptions reach the video prompt while clearly out-of-range observations and unresolved bindings still fail validation.
+
+## Queued saves can change the value an input handler observes
+
+- **Trigger:** A controlled input dispatches a command after awaiting another pending save.
+- **Lesson:** During [workshop track validation](character-workshop-validation.md), a model selector read `event.target.value` inside the delayed callback. React had restored the controlled element to its prior value by then, so the command saved an empty model selection. Separately, an earlier auto-save response could clear a draft typed while that response was pending.
+- **Check:** Capture input values synchronously before asynchronous work. Keep drafts distinct from committed snapshots, apply document revisions monotonically, and clear only draft values actually acknowledged by a save. Withhold a response after the server commits, type a second value, release the response and verify both the displayed value and a cold/reopened read.
+
+## Stopping an orchestrator does not stop a shielded submission
+
+- **Trigger:** Cancelling a workshop run while the shared generation service is still preparing or accepting its job.
+- **Lesson:** During [workshop cancellation validation](character-workshop-validation.md), interrupting only the workshop worker left the shared submission continuation running. Sending control before that continuation settled could miss the accepted job. Separately, clearing the browser's running mode as soon as a cancelled snapshot arrived exposed other commands before the cancellation response completed.
+- **Check:** Stop further orchestration, settle any already-started submission, and cancel through the shared versioned job command. Preserve unknown-submission protection and cancellation receipts. Gate preparation in a test, cancel before releasing it, then check the job, provider calls and replay. Keep command locking until cancellation finishes; immediately start a batch afterward and verify that its cancel control retains the batch label.
+
+## A worker can change the revision during batch admission
+
+- **Trigger:** A batch submits several versioned commands to the same object, and an earlier command starts a worker that writes to that object.
+- **Lesson:** Fetching the latest revision before each request still leaves a window for the worker to write during preflight. A conflict can stop the batch after only the first command was accepted.
+- **Check:** Validate and commit all admissions against one revision before launching any worker. In a regression test, have the first worker change the revision immediately and verify that all attempts already exist, replay launches none, and an invalid selection admits none.

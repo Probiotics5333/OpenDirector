@@ -97,6 +97,31 @@ def test_citation_metadata_streams_and_persists_without_changing_raw_text_or_off
     assert again[-1]['conversation']['messages'][-1]['sources'] == [source]
 
 
+def test_assistant_can_load_and_save_without_replaying_canvas_history(assistant, monkeypatch):
+    from opendirector.infrastructure.creation_projects import CreationProjects
+
+    client, path, _ = assistant
+    original = client.get(path).json()['conversationId']
+    assert frames(send(client, path, original, '已保存的对话'))[-1]['error'] is None
+
+    def slow_history(*args):
+        pytest.fail('Assistant operations should not replay canvas history under the catalog lock')
+
+    monkeypatch.setattr(CreationProjects, '_history', slow_history)
+    saved = client.get(path)
+    assert saved.status_code == 200
+    assert saved.json()['messages'][0]['text'] == '已保存的对话'
+    assert client.get(path + '/runtimes?probe=false').status_code == 200
+    listing = client.get(path + '/conversations')
+    assert listing.status_code == 200
+    assert listing.json()['activeId'] == original
+    draft = client.put(path + '/draft', json={'conversationId': original, 'draft': '继续创作', 'runtime': 'codex'})
+    assert draft.status_code == 200
+    assert client.get(path).json()['draft'] == '继续创作'
+    assert client.post(path + '/conversations', json={'id': str(uuid4())}).status_code == 200
+    assert client.post(path + f'/conversations/{original}/activate').json()['runtime'] == 'codex'
+
+
 def test_threads_keep_drafts_history_and_independent_context(assistant):
     client, path, contexts = assistant
     first = client.get(path).json()

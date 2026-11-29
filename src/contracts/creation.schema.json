@@ -1966,6 +1966,7 @@
             "discriminator": {
               "mapping": {
                 "audio": "#/$defs/AudioCanvasItem",
+                "character_workshop": "#/$defs/CharacterWorkshopCanvasItem",
                 "external": "#/$defs/DirectorCanvasItem",
                 "file": "#/$defs/FileCanvasItem",
                 "group": "#/$defs/GroupCanvasItem",
@@ -1994,6 +1995,9 @@
               },
               {
                 "$ref": "#/$defs/FileCanvasItem"
+              },
+              {
+                "$ref": "#/$defs/CharacterWorkshopCanvasItem"
               },
               {
                 "$ref": "#/$defs/SubjectCanvasItem"
@@ -2424,7 +2428,8 @@
               "subject",
               "stack",
               "tool",
-              "external"
+              "external",
+              "character_workshop"
             ],
             "title": "Kind",
             "type": "string"
@@ -3112,6 +3117,7 @@
             "description": "Editable document owned by this operation.",
             "discriminator": {
               "mapping": {
+                "character_workshop": "#/$defs/CharacterWorkshopDocument",
                 "director": "#/$defs/DirectorDocument",
                 "image_crop": "#/$defs/ImageCropDocument",
                 "layers": "#/$defs/LayerDocument",
@@ -3124,6 +3130,9 @@
               "propertyName": "kind"
             },
             "oneOf": [
+              {
+                "$ref": "#/$defs/CharacterWorkshopDocument"
+              },
               {
                 "$ref": "#/$defs/TimelineDocument"
               },
@@ -3256,6 +3265,7 @@
             "discriminator": {
               "mapping": {
                 "audio": "#/$defs/AudioCanvasItem",
+                "character_workshop": "#/$defs/CharacterWorkshopCanvasItem",
                 "external": "#/$defs/DirectorCanvasItem",
                 "file": "#/$defs/FileCanvasItem",
                 "group": "#/$defs/GroupCanvasItem",
@@ -3284,6 +3294,9 @@
               },
               {
                 "$ref": "#/$defs/FileCanvasItem"
+              },
+              {
+                "$ref": "#/$defs/CharacterWorkshopCanvasItem"
               },
               {
                 "$ref": "#/$defs/SubjectCanvasItem"
@@ -3789,6 +3802,541 @@
           "change"
         ],
         "title": "ChangedObject",
+        "type": "object"
+      },
+      "CharacterAnchor": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "description": "id",
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "time": {
+            "description": "time",
+            "minimum": 0,
+            "title": "Time",
+            "type": "number"
+          },
+          "decodedTime": {
+            "description": "decodedTime",
+            "minimum": 0,
+            "title": "Decodedtime",
+            "type": "number"
+          },
+          "frame": {
+            "$ref": "#/$defs/AssetRef",
+            "description": "frame"
+          },
+          "x": {
+            "description": "x",
+            "exclusiveMaximum": 1,
+            "minimum": 0,
+            "title": "X",
+            "type": "number"
+          },
+          "y": {
+            "description": "y",
+            "exclusiveMaximum": 1,
+            "minimum": 0,
+            "title": "Y",
+            "type": "number"
+          },
+          "width": {
+            "description": "width",
+            "exclusiveMinimum": 0,
+            "maximum": 1,
+            "title": "Width",
+            "type": "number"
+          },
+          "height": {
+            "description": "height",
+            "exclusiveMinimum": 0,
+            "maximum": 1,
+            "title": "Height",
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "time",
+          "decodedTime",
+          "frame",
+          "x",
+          "y",
+          "width",
+          "height"
+        ],
+        "title": "CharacterAnchor",
+        "type": "object"
+      },
+      "CharacterBinding": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "description": "id",
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "description": "label",
+            "maxLength": 8,
+            "minLength": 1,
+            "title": "Label",
+            "type": "string"
+          },
+          "name": {
+            "default": "",
+            "description": "Optional display name of the source person.",
+            "maxLength": 64,
+            "title": "Name",
+            "type": "string"
+          },
+          "characterId": {
+            "description": "characterId",
+            "format": "uuid",
+            "title": "Characterid",
+            "type": "string"
+          },
+          "anchors": {
+            "description": "anchors",
+            "items": {
+              "$ref": "#/$defs/CharacterAnchor"
+            },
+            "maxItems": 20,
+            "minItems": 1,
+            "title": "Anchors",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "characterId",
+          "anchors"
+        ],
+        "title": "CharacterBinding",
+        "type": "object"
+      },
+      "CharacterBox": {
+        "additionalProperties": false,
+        "properties": {
+          "x": {
+            "description": "Normalized horizontal coordinate inside the video image.",
+            "exclusiveMaximum": 1,
+            "minimum": 0,
+            "title": "X",
+            "type": "number"
+          },
+          "y": {
+            "description": "Normalized vertical coordinate inside the video image.",
+            "exclusiveMaximum": 1,
+            "minimum": 0,
+            "title": "Y",
+            "type": "number"
+          },
+          "width": {
+            "description": "Normalized rectangle width.",
+            "exclusiveMinimum": 0,
+            "maximum": 1,
+            "title": "Width",
+            "type": "number"
+          },
+          "height": {
+            "description": "Normalized rectangle height.",
+            "exclusiveMinimum": 0,
+            "maximum": 1,
+            "title": "Height",
+            "type": "number"
+          }
+        },
+        "required": [
+          "x",
+          "y",
+          "width",
+          "height"
+        ],
+        "title": "CharacterBox",
+        "type": "object"
+      },
+      "CharacterWorkshopCanvasItem": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "description": "Stable identity of this project-owned object.",
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "projectId": {
+            "description": "Owning project ID.",
+            "format": "uuid",
+            "title": "Projectid",
+            "type": "string"
+          },
+          "revision": {
+            "default": 1,
+            "description": "Current object revision for optimistic concurrency.",
+            "minimum": 1,
+            "title": "Revision",
+            "type": "integer"
+          },
+          "kind": {
+            "const": "character_workshop",
+            "description": "Character replacement workshop.",
+            "title": "Kind",
+            "type": "string"
+          },
+          "title": {
+            "default": "",
+            "description": "User-visible title.",
+            "maxLength": 255,
+            "title": "Title",
+            "type": "string"
+          },
+          "position": {
+            "$ref": "#/$defs/Point",
+            "description": "Position in the owning canvas or stage."
+          },
+          "width": {
+            "default": 352,
+            "description": "Width in pixels.",
+            "exclusiveMinimum": 0,
+            "title": "Width",
+            "type": "number"
+          },
+          "height": {
+            "default": 198,
+            "description": "Height in pixels.",
+            "exclusiveMinimum": 0,
+            "title": "Height",
+            "type": "number"
+          },
+          "zIndex": {
+            "default": 0,
+            "description": "Canvas stacking order.",
+            "title": "Zindex",
+            "type": "integer"
+          },
+          "locked": {
+            "default": false,
+            "description": "Whether edits to this object are blocked.",
+            "title": "Locked",
+            "type": "boolean"
+          },
+          "color": {
+            "anyOf": [
+              {
+                "pattern": "^(#[0-9a-fA-F]{6})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Group background color in #RRGGBB format.",
+            "title": "Color"
+          },
+          "visible": {
+            "default": true,
+            "description": "Whether this object is displayed.",
+            "title": "Visible",
+            "type": "boolean"
+          },
+          "parentId": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Parent canvas group ID, or null for the root.",
+            "title": "Parentid"
+          },
+          "tags": {
+            "default": [],
+            "description": "User-defined search tags.",
+            "items": {
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "\\S",
+              "type": "string"
+            },
+            "title": "Tags",
+            "type": "array"
+          },
+          "binding": {
+            "$ref": "#/$defs/EditorBinding",
+            "description": "Business object displayed by this canvas item."
+          }
+        },
+        "required": [
+          "id",
+          "projectId",
+          "kind",
+          "binding"
+        ],
+        "title": "CharacterWorkshopCanvasItem",
+        "type": "object"
+      },
+      "CharacterWorkshopData": {
+        "additionalProperties": false,
+        "properties": {
+          "operations": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Idempotent workshop operation identities and request hashes.",
+            "title": "Operations",
+            "type": "object"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/AssetRef"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "source"
+          },
+          "duration": {
+            "default": 0,
+            "description": "duration",
+            "minimum": 0,
+            "title": "Duration",
+            "type": "number"
+          },
+          "fps": {
+            "default": 25,
+            "description": "fps",
+            "exclusiveMinimum": 0,
+            "title": "Fps",
+            "type": "number"
+          },
+          "width": {
+            "default": 1280,
+            "description": "width",
+            "minimum": 1,
+            "title": "Width",
+            "type": "integer"
+          },
+          "height": {
+            "default": 720,
+            "description": "height",
+            "minimum": 1,
+            "title": "Height",
+            "type": "integer"
+          },
+          "characters": {
+            "default": [],
+            "description": "characters",
+            "items": {
+              "$ref": "#/$defs/WorkshopCharacter"
+            },
+            "title": "Characters",
+            "type": "array"
+          },
+          "segments": {
+            "default": [],
+            "description": "segments",
+            "items": {
+              "$ref": "#/$defs/WorkshopSegment"
+            },
+            "title": "Segments",
+            "type": "array"
+          },
+          "runs": {
+            "default": [],
+            "description": "runs",
+            "items": {
+              "$ref": "#/$defs/WorkshopRun"
+            },
+            "title": "Runs",
+            "type": "array"
+          },
+          "publishedPreviews": {
+            "default": [],
+            "description": "Keyframe preview images published as canvas inputs.",
+            "items": {
+              "$ref": "#/$defs/AssetRef"
+            },
+            "title": "Publishedpreviews",
+            "type": "array"
+          },
+          "analysisModelId": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "analysisModelId",
+            "title": "Analysismodelid"
+          },
+          "videoModelId": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "videoModelId",
+            "title": "Videomodelid"
+          },
+          "imageModelId": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "imageModelId",
+            "title": "Imagemodelid"
+          },
+          "resolution": {
+            "default": "auto",
+            "description": "resolution",
+            "title": "Resolution",
+            "type": "string"
+          },
+          "rules": {
+            "default": "",
+            "description": "Legacy workshop-wide instructions retained for historical documents.",
+            "maxLength": 4000,
+            "title": "Rules",
+            "type": "string"
+          },
+          "replacementScope": {
+            "default": "whole",
+            "description": "Appearance region to replace in subsequent preview, prompt and video runs.",
+            "enum": [
+              "whole",
+              "head",
+              "face"
+            ],
+            "title": "Replacementscope",
+            "type": "string"
+          },
+          "promptLanguage": {
+            "default": "en",
+            "description": "Language used when generating the next prompt.",
+            "enum": [
+              "en",
+              "zh"
+            ],
+            "title": "Promptlanguage",
+            "type": "string"
+          },
+          "promptLanguageOverride": {
+            "anyOf": [
+              {
+                "enum": [
+                  "en",
+                  "zh"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Explicit language selection; otherwise the requesting canvas language is used.",
+            "title": "Promptlanguageoverride"
+          },
+          "export": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/AssetRef"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "export"
+          }
+        },
+        "title": "CharacterWorkshopData",
+        "type": "object"
+      },
+      "CharacterWorkshopDocument": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "description": "Stable identity of this project-owned object.",
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "projectId": {
+            "description": "Owning project ID.",
+            "format": "uuid",
+            "title": "Projectid",
+            "type": "string"
+          },
+          "revision": {
+            "default": 1,
+            "description": "Current object revision for optimistic concurrency.",
+            "minimum": 1,
+            "title": "Revision",
+            "type": "integer"
+          },
+          "schemaVersion": {
+            "const": 1,
+            "default": 1,
+            "description": "Record schema version.",
+            "title": "Schemaversion",
+            "type": "integer"
+          },
+          "inputConnections": {
+            "default": [],
+            "description": "Persisted connections to source assets.",
+            "items": {
+              "$ref": "#/$defs/EditorInputConnection"
+            },
+            "title": "Inputconnections",
+            "type": "array"
+          },
+          "kind": {
+            "const": "character_workshop",
+            "description": "Character replacement workshop.",
+            "title": "Kind",
+            "type": "string"
+          },
+          "data": {
+            "$ref": "#/$defs/CharacterWorkshopData",
+            "description": "Editable character replacement state."
+          }
+        },
+        "required": [
+          "id",
+          "projectId",
+          "kind"
+        ],
+        "title": "CharacterWorkshopDocument",
         "type": "object"
       },
       "CommandBase": {
@@ -4317,6 +4865,7 @@
             "discriminator": {
               "mapping": {
                 "audio": "#/$defs/AudioCanvasItem",
+                "character_workshop": "#/$defs/CharacterWorkshopCanvasItem",
                 "external": "#/$defs/DirectorCanvasItem",
                 "file": "#/$defs/FileCanvasItem",
                 "group": "#/$defs/GroupCanvasItem",
@@ -4345,6 +4894,9 @@
               },
               {
                 "$ref": "#/$defs/FileCanvasItem"
+              },
+              {
+                "$ref": "#/$defs/CharacterWorkshopCanvasItem"
               },
               {
                 "$ref": "#/$defs/SubjectCanvasItem"
@@ -4417,6 +4969,7 @@
             "description": "Editable document schema.",
             "discriminator": {
               "mapping": {
+                "character_workshop": "#/$defs/CharacterWorkshopDocument",
                 "director": "#/$defs/DirectorDocument",
                 "image_crop": "#/$defs/ImageCropDocument",
                 "layers": "#/$defs/LayerDocument",
@@ -4429,6 +4982,9 @@
               "propertyName": "kind"
             },
             "oneOf": [
+              {
+                "$ref": "#/$defs/CharacterWorkshopDocument"
+              },
               {
                 "$ref": "#/$defs/TimelineDocument"
               },
@@ -5178,7 +5734,8 @@
               "subject",
               "stack",
               "tool",
-              "external"
+              "external",
+              "character_workshop"
             ],
             "title": "Kind",
             "type": "string"
@@ -5471,7 +6028,8 @@
               "director",
               "layers",
               "image_crop",
-              "media_edit"
+              "media_edit",
+              "character_workshop"
             ],
             "title": "Kind",
             "type": "string"
@@ -5572,6 +6130,7 @@
             "description": "Editable document owned by this operation.",
             "discriminator": {
               "mapping": {
+                "character_workshop": "#/$defs/CharacterWorkshopDocument",
                 "director": "#/$defs/DirectorDocument",
                 "image_crop": "#/$defs/ImageCropDocument",
                 "layers": "#/$defs/LayerDocument",
@@ -5584,6 +6143,9 @@
               "propertyName": "kind"
             },
             "oneOf": [
+              {
+                "$ref": "#/$defs/CharacterWorkshopDocument"
+              },
               {
                 "$ref": "#/$defs/TimelineDocument"
               },
@@ -9095,7 +9657,8 @@
               "subject",
               "stack",
               "tool",
-              "external"
+              "external",
+              "character_workshop"
             ],
             "title": "Kind",
             "type": "string"
@@ -12133,6 +12696,7 @@
               "discriminator": {
                 "mapping": {
                   "audio": "#/$defs/AudioCanvasItem",
+                  "character_workshop": "#/$defs/CharacterWorkshopCanvasItem",
                   "external": "#/$defs/DirectorCanvasItem",
                   "file": "#/$defs/FileCanvasItem",
                   "group": "#/$defs/GroupCanvasItem",
@@ -12163,6 +12727,9 @@
                   "$ref": "#/$defs/FileCanvasItem"
                 },
                 {
+                  "$ref": "#/$defs/CharacterWorkshopCanvasItem"
+                },
+                {
                   "$ref": "#/$defs/SubjectCanvasItem"
                 },
                 {
@@ -12191,6 +12758,7 @@
             "items": {
               "discriminator": {
                 "mapping": {
+                  "character_workshop": "#/$defs/CharacterWorkshopDocument",
                   "director": "#/$defs/DirectorDocument",
                   "image_crop": "#/$defs/ImageCropDocument",
                   "layers": "#/$defs/LayerDocument",
@@ -12203,6 +12771,9 @@
                 "propertyName": "kind"
               },
               "oneOf": [
+                {
+                  "$ref": "#/$defs/CharacterWorkshopDocument"
+                },
                 {
                   "$ref": "#/$defs/TimelineDocument"
                 },
@@ -17530,6 +18101,940 @@
         ],
         "title": "WorkflowClip",
         "type": "object"
+      },
+      "WorkshopCharacter": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "description": "id",
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "description": "name",
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "images": {
+            "description": "images",
+            "items": {
+              "$ref": "#/$defs/AssetRef"
+            },
+            "maxItems": 9,
+            "minItems": 1,
+            "title": "Images",
+            "type": "array"
+          },
+          "mainImageId": {
+            "description": "mainImageId",
+            "format": "uuid",
+            "title": "Mainimageid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "images",
+          "mainImageId"
+        ],
+        "title": "WorkshopCharacter",
+        "type": "object"
+      },
+      "WorkshopRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "operationId": {
+            "description": "Stable operation ID; replay with identical input only.",
+            "format": "uuid",
+            "title": "Operationid",
+            "type": "string"
+          },
+          "revision": {
+            "description": "Last observed workshop document revision.",
+            "minimum": 1,
+            "title": "Revision",
+            "type": "integer"
+          },
+          "action": {
+            "description": "Shared editing and execution operation. split/merge change both tracks; keep requires confirmation when replacing a result. export publishes to the canvas; download prepares the complete video without a canvas item. exportSourceClip publishes the original video and audio for segmentId.",
+            "enum": [
+              "save",
+              "settings",
+              "detect",
+              "anchor",
+              "anchorBox",
+              "nameAnchor",
+              "deleteAnchor",
+              "split",
+              "merge",
+              "keep",
+              "deleteResult",
+              "deleteRun",
+              "exportTimeline",
+              "exportClips",
+              "exportSourceClip",
+              "prompt",
+              "generate",
+              "generateBatch",
+              "frame",
+              "publishPreview",
+              "resume",
+              "cancel",
+              "selectCandidate",
+              "adopt",
+              "export",
+              "download",
+              "exportSegments"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "runIds": {
+            "default": [],
+            "description": "Accepted execution IDs to cancel, or failed video run IDs whose unconfirmed submissions were acknowledged before generating again.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Runids",
+            "type": "array"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/CharacterWorkshopData"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Editable workshop intent for save; execution evidence must remain unchanged."
+          },
+          "settings": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/WorkshopSettingsPatch"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Changed workshop model settings only; explicit null clears a model."
+          },
+          "segmentId": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Selected source segment ID.",
+            "title": "Segmentid"
+          },
+          "characterId": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Selected reusable character ID.",
+            "title": "Characterid"
+          },
+          "bindingId": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Existing source person to receive a new or renamed anchor.",
+            "title": "Bindingid"
+          },
+          "anchorId": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Existing anchor to resize, name or delete.",
+            "title": "Anchorid"
+          },
+          "sourceName": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Source person name for a new or renamed anchor.",
+            "title": "Sourcename"
+          },
+          "sourceLabel": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Z]$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Preferred default label for a new source person.",
+            "title": "Sourcelabel"
+          },
+          "runId": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Candidate to resume, place, adopt, or use as the explicit preview when generating a video.",
+            "title": "Runid"
+          },
+          "time": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Original source time in seconds.",
+            "title": "Time"
+          },
+          "box": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/CharacterBox"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Normalized selection excluding player letterboxing."
+          },
+          "threshold": {
+            "default": 3,
+            "description": "Adaptive scene detection threshold.",
+            "maximum": 10,
+            "minimum": 1,
+            "title": "Threshold",
+            "type": "number"
+          },
+          "segmentIds": {
+            "default": [],
+            "description": "Selected segment IDs for merge, keep, deleteResult or generateBatch.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Segmentids",
+            "type": "array"
+          },
+          "replaceConfirmed": {
+            "default": false,
+            "description": "Explicit confirmation to replace existing result content.",
+            "title": "Replaceconfirmed",
+            "type": "boolean"
+          },
+          "discardRunIds": {
+            "default": [],
+            "description": "Exact candidate IDs approved for deletion during generation or adoption.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Discardrunids",
+            "type": "array"
+          },
+          "language": {
+            "anyOf": [
+              {
+                "enum": [
+                  "en",
+                  "zh"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Current canvas language for new analysis and prompt generation.",
+            "title": "Language"
+          },
+          "useKeyframePreviews": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Generate missing bound keyframe images and use them as video references.",
+            "title": "Usekeyframepreviews"
+          },
+          "skipFailedKeyframes": {
+            "default": false,
+            "description": "Resume a video after a keyframe failure using its available images.",
+            "title": "Skipfailedkeyframes",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "operationId",
+          "revision",
+          "action"
+        ],
+        "title": "WorkshopRequest",
+        "type": "object"
+      },
+      "WorkshopResultClip": {
+        "additionalProperties": false,
+        "properties": {
+          "start": {
+            "description": "Original source start time.",
+            "minimum": 0,
+            "title": "Start",
+            "type": "number"
+          },
+          "end": {
+            "description": "Original source exclusive end time.",
+            "exclusiveMinimum": 0,
+            "title": "End",
+            "type": "number"
+          },
+          "runId": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Accepted video run, or null for source footage.",
+            "title": "Runid"
+          }
+        },
+        "required": [
+          "start",
+          "end"
+        ],
+        "title": "WorkshopResultClip",
+        "type": "object"
+      },
+      "WorkshopRun": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "description": "id",
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "segmentId": {
+            "description": "segmentId",
+            "format": "uuid",
+            "title": "Segmentid",
+            "type": "string"
+          },
+          "kind": {
+            "description": "kind",
+            "enum": [
+              "video",
+              "frame",
+              "prompt"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "status": {
+            "default": "queued",
+            "description": "status",
+            "enum": [
+              "queued",
+              "analyzing",
+              "needs_anchor",
+              "binding_warning",
+              "generating",
+              "restoring",
+              "succeeded",
+              "failed",
+              "interrupted",
+              "cancelled"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "continueBindingConflict": {
+            "default": false,
+            "description": "The user chose to continue this run with its original bindings after an analysis warning.",
+            "title": "Continuebindingconflict",
+            "type": "boolean"
+          },
+          "source": {
+            "$ref": "#/$defs/AssetRef",
+            "description": "source"
+          },
+          "segment": {
+            "$ref": "#/$defs/WorkshopSegment",
+            "description": "segment"
+          },
+          "characters": {
+            "description": "characters",
+            "items": {
+              "$ref": "#/$defs/WorkshopCharacter"
+            },
+            "title": "Characters",
+            "type": "array"
+          },
+          "modelConfigId": {
+            "description": "modelConfigId",
+            "format": "uuid",
+            "title": "Modelconfigid",
+            "type": "string"
+          },
+          "analysisModelId": {
+            "description": "analysisModelId",
+            "format": "uuid",
+            "title": "Analysismodelid",
+            "type": "string"
+          },
+          "resolution": {
+            "default": "auto",
+            "description": "resolution",
+            "title": "Resolution",
+            "type": "string"
+          },
+          "generationSeconds": {
+            "description": "generationSeconds",
+            "exclusiveMinimum": 0,
+            "title": "Generationseconds",
+            "type": "number"
+          },
+          "previewTime": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "previewTime",
+            "title": "Previewtime"
+          },
+          "previewAnchorId": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Anchor used to select the decoded keyframe for this image.",
+            "title": "Previewanchorid"
+          },
+          "jobId": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "jobId",
+            "title": "Jobid"
+          },
+          "specId": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "specId",
+            "title": "Specid"
+          },
+          "prepared": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/AssetRef"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "prepared"
+          },
+          "raw": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/AssetRef"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "raw"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/AssetRef"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "result"
+          },
+          "rules": {
+            "default": "",
+            "description": "Frozen replacement rules.",
+            "maxLength": 4000,
+            "title": "Rules",
+            "type": "string"
+          },
+          "replacementScope": {
+            "default": "whole",
+            "description": "Frozen appearance region to replace.",
+            "enum": [
+              "whole",
+              "head",
+              "face"
+            ],
+            "title": "Replacementscope",
+            "type": "string"
+          },
+          "modelFingerprint": {
+            "default": "",
+            "description": "Accepted public generation configuration digest.",
+            "title": "Modelfingerprint",
+            "type": "string"
+          },
+          "analysisFingerprint": {
+            "default": "",
+            "description": "Accepted public analysis configuration digest.",
+            "title": "Analysisfingerprint",
+            "type": "string"
+          },
+          "requestFingerprint": {
+            "default": "",
+            "description": "Accepted operation input digest.",
+            "title": "Requestfingerprint",
+            "type": "string"
+          },
+          "analysisVersion": {
+            "default": "",
+            "description": "Analysis and prompt compiler version used for cache validation.",
+            "title": "Analysisversion",
+            "type": "string"
+          },
+          "analysisCacheRunId": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Previous execution supplying identical, validated multimodal analysis.",
+            "title": "Analysiscacherunid"
+          },
+          "frameReferenceRunId": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Frozen successful replacement-frame attempt supplied as an appearance reference, never a first-frame constraint.",
+            "title": "Framereferencerunid"
+          },
+          "frameReferenceRunIds": {
+            "default": [],
+            "description": "Ordered keyframe images used as video references.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Framereferencerunids",
+            "type": "array"
+          },
+          "useKeyframePreviews": {
+            "default": false,
+            "description": "Prepare and use replacement images for bound keyframes.",
+            "title": "Usekeyframepreviews",
+            "type": "boolean"
+          },
+          "keyframeImageModelId": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Image model accepted for automatic keyframe preparation.",
+            "title": "Keyframeimagemodelid"
+          },
+          "keyframeImageFingerprint": {
+            "default": "",
+            "description": "Frozen image model configuration fingerprint.",
+            "title": "Keyframeimagefingerprint",
+            "type": "string"
+          },
+          "keyframeParentId": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Video run preparing this keyframe image.",
+            "title": "Keyframeparentid"
+          },
+          "keyframeOnly": {
+            "default": false,
+            "description": "Keyframe image available in the thumbnail strip rather than the candidate menu.",
+            "title": "Keyframeonly",
+            "type": "boolean"
+          },
+          "skipFailedKeyframes": {
+            "default": false,
+            "description": "Continue using the available keyframe images after an image failure.",
+            "title": "Skipfailedkeyframes",
+            "type": "boolean"
+          },
+          "candidateNumber": {
+            "anyOf": [
+              {
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Stable candidate number within the source segment.",
+            "title": "Candidatenumber"
+          },
+          "combinedPreview": {
+            "default": false,
+            "description": "Video generated directly from the selected image candidate.",
+            "title": "Combinedpreview",
+            "type": "boolean"
+          },
+          "candidateHidden": {
+            "default": false,
+            "description": "Removed from the candidate list while still needed by another execution or result placement.",
+            "title": "Candidatehidden",
+            "type": "boolean"
+          },
+          "analysisFrames": {
+            "default": [],
+            "description": "Timestamped sampled source frames retained for analysis evidence.",
+            "items": {
+              "$ref": "#/$defs/AssetRef"
+            },
+            "title": "Analysisframes",
+            "type": "array"
+          },
+          "analysis": {
+            "default": "",
+            "description": "analysis",
+            "title": "Analysis",
+            "type": "string"
+          },
+          "prompt": {
+            "default": "",
+            "description": "prompt",
+            "title": "Prompt",
+            "type": "string"
+          },
+          "promptLanguage": {
+            "default": "en",
+            "description": "Frozen language for generated descriptions and prompt instructions.",
+            "enum": [
+              "en",
+              "zh"
+            ],
+            "title": "Promptlanguage",
+            "type": "string"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "error",
+            "title": "Error"
+          }
+        },
+        "required": [
+          "id",
+          "segmentId",
+          "kind",
+          "source",
+          "segment",
+          "characters",
+          "modelConfigId",
+          "analysisModelId",
+          "generationSeconds"
+        ],
+        "title": "WorkshopRun",
+        "type": "object"
+      },
+      "WorkshopSegment": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "description": "id",
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "start": {
+            "description": "start",
+            "minimum": 0,
+            "title": "Start",
+            "type": "number"
+          },
+          "end": {
+            "description": "end",
+            "exclusiveMinimum": 0,
+            "title": "End",
+            "type": "number"
+          },
+          "internalCuts": {
+            "default": [],
+            "description": "internalCuts",
+            "items": {
+              "type": "number"
+            },
+            "title": "Internalcuts",
+            "type": "array"
+          },
+          "intent": {
+            "default": "replace",
+            "description": "intent",
+            "enum": [
+              "replace",
+              "keep"
+            ],
+            "title": "Intent",
+            "type": "string"
+          },
+          "bindings": {
+            "default": [],
+            "description": "bindings",
+            "items": {
+              "$ref": "#/$defs/CharacterBinding"
+            },
+            "title": "Bindings",
+            "type": "array"
+          },
+          "rules": {
+            "default": "",
+            "description": "Additional replacement instructions for this segment.",
+            "maxLength": 4000,
+            "title": "Rules",
+            "type": "string"
+          },
+          "adoptedRunId": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "adoptedRunId",
+            "title": "Adoptedrunid"
+          },
+          "selectedRunId": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Video candidate currently placed in the result track without adoption.",
+            "title": "Selectedrunid"
+          },
+          "promptOverride": {
+            "default": "",
+            "description": "Editable draft used to extract instructions for a freshly analyzed video prompt.",
+            "maxLength": 20000,
+            "title": "Promptoverride",
+            "type": "string"
+          },
+          "resultClips": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/$defs/WorkshopResultClip"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Retained result slices after editing; an empty list explicitly clears the result.",
+            "title": "Resultclips"
+          }
+        },
+        "required": [
+          "id",
+          "start",
+          "end"
+        ],
+        "title": "WorkshopSegment",
+        "type": "object"
+      },
+      "WorkshopSettingsPatch": {
+        "additionalProperties": false,
+        "properties": {
+          "analysisModelId": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Multimodal analysis model.",
+            "title": "Analysismodelid"
+          },
+          "videoModelId": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Joint reference video model.",
+            "title": "Videomodelid"
+          },
+          "imageModelId": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Keyframe image model.",
+            "title": "Imagemodelid"
+          },
+          "resolution": {
+            "default": "auto",
+            "description": "Output resolution.",
+            "title": "Resolution",
+            "type": "string"
+          }
+        },
+        "title": "WorkshopSettingsPatch",
+        "type": "object"
       }
     },
     "additionalProperties": false,
@@ -17543,6 +19048,7 @@
         "discriminator": {
           "mapping": {
             "audio": "#/$defs/AudioCanvasItem",
+            "character_workshop": "#/$defs/CharacterWorkshopCanvasItem",
             "external": "#/$defs/DirectorCanvasItem",
             "file": "#/$defs/FileCanvasItem",
             "group": "#/$defs/GroupCanvasItem",
@@ -17571,6 +19077,9 @@
           },
           {
             "$ref": "#/$defs/FileCanvasItem"
+          },
+          {
+            "$ref": "#/$defs/CharacterWorkshopCanvasItem"
           },
           {
             "$ref": "#/$defs/SubjectCanvasItem"
@@ -17643,6 +19152,7 @@
         "description": "Editable document schema.",
         "discriminator": {
           "mapping": {
+            "character_workshop": "#/$defs/CharacterWorkshopDocument",
             "director": "#/$defs/DirectorDocument",
             "image_crop": "#/$defs/ImageCropDocument",
             "layers": "#/$defs/LayerDocument",
@@ -17655,6 +19165,9 @@
           "propertyName": "kind"
         },
         "oneOf": [
+          {
+            "$ref": "#/$defs/CharacterWorkshopDocument"
+          },
           {
             "$ref": "#/$defs/TimelineDocument"
           },
@@ -20107,6 +21620,7 @@
             "discriminator": {
               "mapping": {
                 "audio": "#/$defs/AudioCanvasItem",
+                "character_workshop": "#/$defs/CharacterWorkshopCanvasItem",
                 "external": "#/$defs/DirectorCanvasItem",
                 "file": "#/$defs/FileCanvasItem",
                 "group": "#/$defs/GroupCanvasItem",
@@ -20135,6 +21649,9 @@
               },
               {
                 "$ref": "#/$defs/FileCanvasItem"
+              },
+              {
+                "$ref": "#/$defs/CharacterWorkshopCanvasItem"
               },
               {
                 "$ref": "#/$defs/SubjectCanvasItem"
@@ -20574,7 +22091,8 @@
               "subject",
               "stack",
               "tool",
-              "external"
+              "external",
+              "character_workshop"
             ],
             "title": "Kind",
             "type": "string"
@@ -21287,6 +22805,7 @@
             "description": "Editable document owned by this operation.",
             "discriminator": {
               "mapping": {
+                "character_workshop": "#/$defs/CharacterWorkshopDocument",
                 "director": "#/$defs/DirectorDocument",
                 "image_crop": "#/$defs/ImageCropDocument",
                 "layers": "#/$defs/LayerDocument",
@@ -21299,6 +22818,9 @@
               "propertyName": "kind"
             },
             "oneOf": [
+              {
+                "$ref": "#/$defs/CharacterWorkshopDocument"
+              },
               {
                 "$ref": "#/$defs/TimelineDocument"
               },
@@ -21435,6 +22957,7 @@
             "discriminator": {
               "mapping": {
                 "audio": "#/$defs/AudioCanvasItem",
+                "character_workshop": "#/$defs/CharacterWorkshopCanvasItem",
                 "external": "#/$defs/DirectorCanvasItem",
                 "file": "#/$defs/FileCanvasItem",
                 "group": "#/$defs/GroupCanvasItem",
@@ -21463,6 +22986,9 @@
               },
               {
                 "$ref": "#/$defs/FileCanvasItem"
+              },
+              {
+                "$ref": "#/$defs/CharacterWorkshopCanvasItem"
               },
               {
                 "$ref": "#/$defs/SubjectCanvasItem"
@@ -21980,6 +23506,572 @@
           "change"
         ],
         "title": "ChangedObject",
+        "type": "object"
+      },
+      "CharacterAnchor": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "description": "id",
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "time": {
+            "description": "time",
+            "minimum": 0,
+            "title": "Time",
+            "type": "number"
+          },
+          "decodedTime": {
+            "description": "decodedTime",
+            "minimum": 0,
+            "title": "Decodedtime",
+            "type": "number"
+          },
+          "frame": {
+            "$ref": "#/$defs/AssetRef",
+            "description": "frame"
+          },
+          "x": {
+            "description": "x",
+            "exclusiveMaximum": 1,
+            "minimum": 0,
+            "title": "X",
+            "type": "number"
+          },
+          "y": {
+            "description": "y",
+            "exclusiveMaximum": 1,
+            "minimum": 0,
+            "title": "Y",
+            "type": "number"
+          },
+          "width": {
+            "description": "width",
+            "exclusiveMinimum": 0,
+            "maximum": 1,
+            "title": "Width",
+            "type": "number"
+          },
+          "height": {
+            "description": "height",
+            "exclusiveMinimum": 0,
+            "maximum": 1,
+            "title": "Height",
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "time",
+          "decodedTime",
+          "frame",
+          "x",
+          "y",
+          "width",
+          "height"
+        ],
+        "title": "CharacterAnchor",
+        "type": "object"
+      },
+      "CharacterBinding": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "description": "id",
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "description": "label",
+            "maxLength": 8,
+            "minLength": 1,
+            "title": "Label",
+            "type": "string"
+          },
+          "name": {
+            "default": "",
+            "description": "Optional display name of the source person.",
+            "maxLength": 64,
+            "title": "Name",
+            "type": "string"
+          },
+          "characterId": {
+            "description": "characterId",
+            "format": "uuid",
+            "title": "Characterid",
+            "type": "string"
+          },
+          "anchors": {
+            "description": "anchors",
+            "items": {
+              "$ref": "#/$defs/CharacterAnchor"
+            },
+            "maxItems": 20,
+            "minItems": 1,
+            "title": "Anchors",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "characterId",
+          "anchors"
+        ],
+        "title": "CharacterBinding",
+        "type": "object"
+      },
+      "CharacterBox": {
+        "additionalProperties": false,
+        "properties": {
+          "x": {
+            "description": "Normalized horizontal coordinate inside the video image.",
+            "exclusiveMaximum": 1,
+            "minimum": 0,
+            "title": "X",
+            "type": "number"
+          },
+          "y": {
+            "description": "Normalized vertical coordinate inside the video image.",
+            "exclusiveMaximum": 1,
+            "minimum": 0,
+            "title": "Y",
+            "type": "number"
+          },
+          "width": {
+            "description": "Normalized rectangle width.",
+            "exclusiveMinimum": 0,
+            "maximum": 1,
+            "title": "Width",
+            "type": "number"
+          },
+          "height": {
+            "description": "Normalized rectangle height.",
+            "exclusiveMinimum": 0,
+            "maximum": 1,
+            "title": "Height",
+            "type": "number"
+          }
+        },
+        "required": [
+          "x",
+          "y",
+          "width",
+          "height"
+        ],
+        "title": "CharacterBox",
+        "type": "object"
+      },
+      "CharacterWorkshopCanvasItem": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "description": "Stable identity of this project-owned object.",
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "projectId": {
+            "description": "Owning project ID.",
+            "format": "uuid",
+            "title": "Projectid",
+            "type": "string"
+          },
+          "revision": {
+            "default": 1,
+            "description": "Current object revision for optimistic concurrency.",
+            "minimum": 1,
+            "title": "Revision",
+            "type": "integer"
+          },
+          "kind": {
+            "const": "character_workshop",
+            "description": "Character replacement workshop.",
+            "title": "Kind",
+            "type": "string"
+          },
+          "title": {
+            "default": "",
+            "description": "User-visible title.",
+            "maxLength": 255,
+            "title": "Title",
+            "type": "string"
+          },
+          "position": {
+            "$ref": "#/$defs/Point",
+            "description": "Position in the owning canvas or stage."
+          },
+          "width": {
+            "default": 352,
+            "description": "Width in pixels.",
+            "exclusiveMinimum": 0,
+            "title": "Width",
+            "type": "number"
+          },
+          "height": {
+            "default": 198,
+            "description": "Height in pixels.",
+            "exclusiveMinimum": 0,
+            "title": "Height",
+            "type": "number"
+          },
+          "zIndex": {
+            "default": 0,
+            "description": "Canvas stacking order.",
+            "title": "Zindex",
+            "type": "integer"
+          },
+          "locked": {
+            "default": false,
+            "description": "Whether edits to this object are blocked.",
+            "title": "Locked",
+            "type": "boolean"
+          },
+          "color": {
+            "anyOf": [
+              {
+                "pattern": "^(#[0-9a-fA-F]{6})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Group background color in #RRGGBB format.",
+            "title": "Color"
+          },
+          "visible": {
+            "default": true,
+            "description": "Whether this object is displayed.",
+            "title": "Visible",
+            "type": "boolean"
+          },
+          "parentId": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Parent canvas group ID, or null for the root.",
+            "title": "Parentid"
+          },
+          "tags": {
+            "default": [],
+            "description": "User-defined search tags.",
+            "items": {
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "\\S",
+              "type": "string"
+            },
+            "title": "Tags",
+            "type": "array"
+          },
+          "binding": {
+            "$ref": "#/$defs/EditorBinding",
+            "description": "Business object displayed by this canvas item."
+          }
+        },
+        "required": [
+          "id",
+          "projectId",
+          "revision",
+          "kind",
+          "title",
+          "position",
+          "width",
+          "height",
+          "zIndex",
+          "locked",
+          "visible",
+          "parentId",
+          "tags",
+          "binding"
+        ],
+        "title": "CharacterWorkshopCanvasItem",
+        "type": "object"
+      },
+      "CharacterWorkshopData": {
+        "additionalProperties": false,
+        "properties": {
+          "operations": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Idempotent workshop operation identities and request hashes.",
+            "title": "Operations",
+            "type": "object"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/AssetRef"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "source"
+          },
+          "duration": {
+            "default": 0,
+            "description": "duration",
+            "minimum": 0,
+            "title": "Duration",
+            "type": "number"
+          },
+          "fps": {
+            "default": 25,
+            "description": "fps",
+            "exclusiveMinimum": 0,
+            "title": "Fps",
+            "type": "number"
+          },
+          "width": {
+            "default": 1280,
+            "description": "width",
+            "minimum": 1,
+            "title": "Width",
+            "type": "integer"
+          },
+          "height": {
+            "default": 720,
+            "description": "height",
+            "minimum": 1,
+            "title": "Height",
+            "type": "integer"
+          },
+          "characters": {
+            "default": [],
+            "description": "characters",
+            "items": {
+              "$ref": "#/$defs/WorkshopCharacter"
+            },
+            "title": "Characters",
+            "type": "array"
+          },
+          "segments": {
+            "default": [],
+            "description": "segments",
+            "items": {
+              "$ref": "#/$defs/WorkshopSegment"
+            },
+            "title": "Segments",
+            "type": "array"
+          },
+          "runs": {
+            "default": [],
+            "description": "runs",
+            "items": {
+              "$ref": "#/$defs/WorkshopRun"
+            },
+            "title": "Runs",
+            "type": "array"
+          },
+          "publishedPreviews": {
+            "default": [],
+            "description": "Keyframe preview images published as canvas inputs.",
+            "items": {
+              "$ref": "#/$defs/AssetRef"
+            },
+            "title": "Publishedpreviews",
+            "type": "array"
+          },
+          "analysisModelId": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "analysisModelId",
+            "title": "Analysismodelid"
+          },
+          "videoModelId": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "videoModelId",
+            "title": "Videomodelid"
+          },
+          "imageModelId": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "imageModelId",
+            "title": "Imagemodelid"
+          },
+          "resolution": {
+            "default": "auto",
+            "description": "resolution",
+            "title": "Resolution",
+            "type": "string"
+          },
+          "rules": {
+            "default": "",
+            "description": "Legacy workshop-wide instructions retained for historical documents.",
+            "maxLength": 4000,
+            "title": "Rules",
+            "type": "string"
+          },
+          "replacementScope": {
+            "default": "whole",
+            "description": "Appearance region to replace in subsequent preview, prompt and video runs.",
+            "enum": [
+              "whole",
+              "head",
+              "face"
+            ],
+            "title": "Replacementscope",
+            "type": "string"
+          },
+          "promptLanguage": {
+            "default": "en",
+            "description": "Language used when generating the next prompt.",
+            "enum": [
+              "en",
+              "zh"
+            ],
+            "title": "Promptlanguage",
+            "type": "string"
+          },
+          "promptLanguageOverride": {
+            "anyOf": [
+              {
+                "enum": [
+                  "en",
+                  "zh"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Explicit language selection; otherwise the requesting canvas language is used.",
+            "title": "Promptlanguageoverride"
+          },
+          "export": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/AssetRef"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "export"
+          }
+        },
+        "required": [
+          "operations",
+          "source",
+          "duration",
+          "fps",
+          "width",
+          "height",
+          "characters",
+          "segments",
+          "runs",
+          "analysisModelId",
+          "videoModelId",
+          "imageModelId",
+          "resolution",
+          "rules",
+          "export"
+        ],
+        "title": "CharacterWorkshopData",
+        "type": "object"
+      },
+      "CharacterWorkshopDocument": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "description": "Stable identity of this project-owned object.",
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "projectId": {
+            "description": "Owning project ID.",
+            "format": "uuid",
+            "title": "Projectid",
+            "type": "string"
+          },
+          "revision": {
+            "default": 1,
+            "description": "Current object revision for optimistic concurrency.",
+            "minimum": 1,
+            "title": "Revision",
+            "type": "integer"
+          },
+          "schemaVersion": {
+            "const": 1,
+            "default": 1,
+            "description": "Record schema version.",
+            "title": "Schemaversion",
+            "type": "integer"
+          },
+          "inputConnections": {
+            "default": [],
+            "description": "Persisted connections to source assets.",
+            "items": {
+              "$ref": "#/$defs/EditorInputConnection"
+            },
+            "title": "Inputconnections",
+            "type": "array"
+          },
+          "kind": {
+            "const": "character_workshop",
+            "description": "Character replacement workshop.",
+            "title": "Kind",
+            "type": "string"
+          },
+          "data": {
+            "$ref": "#/$defs/CharacterWorkshopData",
+            "description": "Editable character replacement state."
+          }
+        },
+        "required": [
+          "id",
+          "projectId",
+          "revision",
+          "schemaVersion",
+          "inputConnections",
+          "kind",
+          "data"
+        ],
+        "title": "CharacterWorkshopDocument",
         "type": "object"
       },
       "CommandBase": {
@@ -22523,6 +24615,7 @@
             "discriminator": {
               "mapping": {
                 "audio": "#/$defs/AudioCanvasItem",
+                "character_workshop": "#/$defs/CharacterWorkshopCanvasItem",
                 "external": "#/$defs/DirectorCanvasItem",
                 "file": "#/$defs/FileCanvasItem",
                 "group": "#/$defs/GroupCanvasItem",
@@ -22551,6 +24644,9 @@
               },
               {
                 "$ref": "#/$defs/FileCanvasItem"
+              },
+              {
+                "$ref": "#/$defs/CharacterWorkshopCanvasItem"
               },
               {
                 "$ref": "#/$defs/SubjectCanvasItem"
@@ -22623,6 +24719,7 @@
             "description": "Editable document schema.",
             "discriminator": {
               "mapping": {
+                "character_workshop": "#/$defs/CharacterWorkshopDocument",
                 "director": "#/$defs/DirectorDocument",
                 "image_crop": "#/$defs/ImageCropDocument",
                 "layers": "#/$defs/LayerDocument",
@@ -22635,6 +24732,9 @@
               "propertyName": "kind"
             },
             "oneOf": [
+              {
+                "$ref": "#/$defs/CharacterWorkshopDocument"
+              },
               {
                 "$ref": "#/$defs/TimelineDocument"
               },
@@ -23402,7 +25502,8 @@
               "subject",
               "stack",
               "tool",
-              "external"
+              "external",
+              "character_workshop"
             ],
             "title": "Kind",
             "type": "string"
@@ -23710,7 +25811,8 @@
               "director",
               "layers",
               "image_crop",
-              "media_edit"
+              "media_edit",
+              "character_workshop"
             ],
             "title": "Kind",
             "type": "string"
@@ -23814,6 +25916,7 @@
             "description": "Editable document owned by this operation.",
             "discriminator": {
               "mapping": {
+                "character_workshop": "#/$defs/CharacterWorkshopDocument",
                 "director": "#/$defs/DirectorDocument",
                 "image_crop": "#/$defs/ImageCropDocument",
                 "layers": "#/$defs/LayerDocument",
@@ -23826,6 +25929,9 @@
               "propertyName": "kind"
             },
             "oneOf": [
+              {
+                "$ref": "#/$defs/CharacterWorkshopDocument"
+              },
               {
                 "$ref": "#/$defs/TimelineDocument"
               },
@@ -27487,7 +29593,8 @@
               "subject",
               "stack",
               "tool",
-              "external"
+              "external",
+              "character_workshop"
             ],
             "title": "Kind",
             "type": "string"
@@ -30605,6 +32712,7 @@
               "discriminator": {
                 "mapping": {
                   "audio": "#/$defs/AudioCanvasItem",
+                  "character_workshop": "#/$defs/CharacterWorkshopCanvasItem",
                   "external": "#/$defs/DirectorCanvasItem",
                   "file": "#/$defs/FileCanvasItem",
                   "group": "#/$defs/GroupCanvasItem",
@@ -30635,6 +32743,9 @@
                   "$ref": "#/$defs/FileCanvasItem"
                 },
                 {
+                  "$ref": "#/$defs/CharacterWorkshopCanvasItem"
+                },
+                {
                   "$ref": "#/$defs/SubjectCanvasItem"
                 },
                 {
@@ -30663,6 +32774,7 @@
             "items": {
               "discriminator": {
                 "mapping": {
+                  "character_workshop": "#/$defs/CharacterWorkshopDocument",
                   "director": "#/$defs/DirectorDocument",
                   "image_crop": "#/$defs/ImageCropDocument",
                   "layers": "#/$defs/LayerDocument",
@@ -30675,6 +32787,9 @@
                 "propertyName": "kind"
               },
               "oneOf": [
+                {
+                  "$ref": "#/$defs/CharacterWorkshopDocument"
+                },
                 {
                   "$ref": "#/$defs/TimelineDocument"
                 },
@@ -36225,6 +38340,985 @@
         ],
         "title": "WorkflowClip",
         "type": "object"
+      },
+      "WorkshopCharacter": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "description": "id",
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "description": "name",
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "images": {
+            "description": "images",
+            "items": {
+              "$ref": "#/$defs/AssetRef"
+            },
+            "maxItems": 9,
+            "minItems": 1,
+            "title": "Images",
+            "type": "array"
+          },
+          "mainImageId": {
+            "description": "mainImageId",
+            "format": "uuid",
+            "title": "Mainimageid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "images",
+          "mainImageId"
+        ],
+        "title": "WorkshopCharacter",
+        "type": "object"
+      },
+      "WorkshopRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "operationId": {
+            "description": "Stable operation ID; replay with identical input only.",
+            "format": "uuid",
+            "title": "Operationid",
+            "type": "string"
+          },
+          "revision": {
+            "description": "Last observed workshop document revision.",
+            "minimum": 1,
+            "title": "Revision",
+            "type": "integer"
+          },
+          "action": {
+            "description": "Shared editing and execution operation. split/merge change both tracks; keep requires confirmation when replacing a result. export publishes to the canvas; download prepares the complete video without a canvas item. exportSourceClip publishes the original video and audio for segmentId.",
+            "enum": [
+              "save",
+              "settings",
+              "detect",
+              "anchor",
+              "anchorBox",
+              "nameAnchor",
+              "deleteAnchor",
+              "split",
+              "merge",
+              "keep",
+              "deleteResult",
+              "deleteRun",
+              "exportTimeline",
+              "exportClips",
+              "exportSourceClip",
+              "prompt",
+              "generate",
+              "generateBatch",
+              "frame",
+              "publishPreview",
+              "resume",
+              "cancel",
+              "selectCandidate",
+              "adopt",
+              "export",
+              "download",
+              "exportSegments"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "runIds": {
+            "default": [],
+            "description": "Accepted execution IDs to cancel, or failed video run IDs whose unconfirmed submissions were acknowledged before generating again.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Runids",
+            "type": "array"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/CharacterWorkshopData"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Editable workshop intent for save; execution evidence must remain unchanged."
+          },
+          "settings": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/WorkshopSettingsPatch"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Changed workshop model settings only; explicit null clears a model."
+          },
+          "segmentId": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Selected source segment ID.",
+            "title": "Segmentid"
+          },
+          "characterId": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Selected reusable character ID.",
+            "title": "Characterid"
+          },
+          "bindingId": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Existing source person to receive a new or renamed anchor.",
+            "title": "Bindingid"
+          },
+          "anchorId": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Existing anchor to resize, name or delete.",
+            "title": "Anchorid"
+          },
+          "sourceName": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Source person name for a new or renamed anchor.",
+            "title": "Sourcename"
+          },
+          "sourceLabel": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Z]$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Preferred default label for a new source person.",
+            "title": "Sourcelabel"
+          },
+          "runId": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Candidate to resume, place, adopt, or use as the explicit preview when generating a video.",
+            "title": "Runid"
+          },
+          "time": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Original source time in seconds.",
+            "title": "Time"
+          },
+          "box": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/CharacterBox"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Normalized selection excluding player letterboxing."
+          },
+          "threshold": {
+            "default": 3,
+            "description": "Adaptive scene detection threshold.",
+            "maximum": 10,
+            "minimum": 1,
+            "title": "Threshold",
+            "type": "number"
+          },
+          "segmentIds": {
+            "default": [],
+            "description": "Selected segment IDs for merge, keep, deleteResult or generateBatch.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Segmentids",
+            "type": "array"
+          },
+          "replaceConfirmed": {
+            "default": false,
+            "description": "Explicit confirmation to replace existing result content.",
+            "title": "Replaceconfirmed",
+            "type": "boolean"
+          },
+          "discardRunIds": {
+            "default": [],
+            "description": "Exact candidate IDs approved for deletion during generation or adoption.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Discardrunids",
+            "type": "array"
+          },
+          "language": {
+            "anyOf": [
+              {
+                "enum": [
+                  "en",
+                  "zh"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Current canvas language for new analysis and prompt generation.",
+            "title": "Language"
+          },
+          "useKeyframePreviews": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Generate missing bound keyframe images and use them as video references.",
+            "title": "Usekeyframepreviews"
+          },
+          "skipFailedKeyframes": {
+            "default": false,
+            "description": "Resume a video after a keyframe failure using its available images.",
+            "title": "Skipfailedkeyframes",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "operationId",
+          "revision",
+          "action",
+          "runIds",
+          "data",
+          "settings",
+          "segmentId",
+          "characterId",
+          "bindingId",
+          "anchorId",
+          "sourceName",
+          "sourceLabel",
+          "runId",
+          "time",
+          "box",
+          "threshold",
+          "segmentIds",
+          "replaceConfirmed",
+          "language",
+          "useKeyframePreviews",
+          "skipFailedKeyframes"
+        ],
+        "title": "WorkshopRequest",
+        "type": "object"
+      },
+      "WorkshopResultClip": {
+        "additionalProperties": false,
+        "properties": {
+          "start": {
+            "description": "Original source start time.",
+            "minimum": 0,
+            "title": "Start",
+            "type": "number"
+          },
+          "end": {
+            "description": "Original source exclusive end time.",
+            "exclusiveMinimum": 0,
+            "title": "End",
+            "type": "number"
+          },
+          "runId": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Accepted video run, or null for source footage.",
+            "title": "Runid"
+          }
+        },
+        "required": [
+          "start",
+          "end",
+          "runId"
+        ],
+        "title": "WorkshopResultClip",
+        "type": "object"
+      },
+      "WorkshopRun": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "description": "id",
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "segmentId": {
+            "description": "segmentId",
+            "format": "uuid",
+            "title": "Segmentid",
+            "type": "string"
+          },
+          "kind": {
+            "description": "kind",
+            "enum": [
+              "video",
+              "frame",
+              "prompt"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "status": {
+            "default": "queued",
+            "description": "status",
+            "enum": [
+              "queued",
+              "analyzing",
+              "needs_anchor",
+              "binding_warning",
+              "generating",
+              "restoring",
+              "succeeded",
+              "failed",
+              "interrupted",
+              "cancelled"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "continueBindingConflict": {
+            "default": false,
+            "description": "The user chose to continue this run with its original bindings after an analysis warning.",
+            "title": "Continuebindingconflict",
+            "type": "boolean"
+          },
+          "source": {
+            "$ref": "#/$defs/AssetRef",
+            "description": "source"
+          },
+          "segment": {
+            "$ref": "#/$defs/WorkshopSegment",
+            "description": "segment"
+          },
+          "characters": {
+            "description": "characters",
+            "items": {
+              "$ref": "#/$defs/WorkshopCharacter"
+            },
+            "title": "Characters",
+            "type": "array"
+          },
+          "modelConfigId": {
+            "description": "modelConfigId",
+            "format": "uuid",
+            "title": "Modelconfigid",
+            "type": "string"
+          },
+          "analysisModelId": {
+            "description": "analysisModelId",
+            "format": "uuid",
+            "title": "Analysismodelid",
+            "type": "string"
+          },
+          "resolution": {
+            "default": "auto",
+            "description": "resolution",
+            "title": "Resolution",
+            "type": "string"
+          },
+          "generationSeconds": {
+            "description": "generationSeconds",
+            "exclusiveMinimum": 0,
+            "title": "Generationseconds",
+            "type": "number"
+          },
+          "previewTime": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "previewTime",
+            "title": "Previewtime"
+          },
+          "previewAnchorId": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Anchor used to select the decoded keyframe for this image.",
+            "title": "Previewanchorid"
+          },
+          "jobId": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "jobId",
+            "title": "Jobid"
+          },
+          "specId": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "specId",
+            "title": "Specid"
+          },
+          "prepared": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/AssetRef"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "prepared"
+          },
+          "raw": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/AssetRef"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "raw"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/AssetRef"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "result"
+          },
+          "rules": {
+            "default": "",
+            "description": "Frozen replacement rules.",
+            "maxLength": 4000,
+            "title": "Rules",
+            "type": "string"
+          },
+          "replacementScope": {
+            "default": "whole",
+            "description": "Frozen appearance region to replace.",
+            "enum": [
+              "whole",
+              "head",
+              "face"
+            ],
+            "title": "Replacementscope",
+            "type": "string"
+          },
+          "modelFingerprint": {
+            "default": "",
+            "description": "Accepted public generation configuration digest.",
+            "title": "Modelfingerprint",
+            "type": "string"
+          },
+          "analysisFingerprint": {
+            "default": "",
+            "description": "Accepted public analysis configuration digest.",
+            "title": "Analysisfingerprint",
+            "type": "string"
+          },
+          "requestFingerprint": {
+            "default": "",
+            "description": "Accepted operation input digest.",
+            "title": "Requestfingerprint",
+            "type": "string"
+          },
+          "analysisVersion": {
+            "default": "",
+            "description": "Analysis and prompt compiler version used for cache validation.",
+            "title": "Analysisversion",
+            "type": "string"
+          },
+          "analysisCacheRunId": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Previous execution supplying identical, validated multimodal analysis.",
+            "title": "Analysiscacherunid"
+          },
+          "frameReferenceRunId": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Frozen successful replacement-frame attempt supplied as an appearance reference, never a first-frame constraint.",
+            "title": "Framereferencerunid"
+          },
+          "frameReferenceRunIds": {
+            "default": [],
+            "description": "Ordered keyframe images used as video references.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Framereferencerunids",
+            "type": "array"
+          },
+          "useKeyframePreviews": {
+            "default": false,
+            "description": "Prepare and use replacement images for bound keyframes.",
+            "title": "Usekeyframepreviews",
+            "type": "boolean"
+          },
+          "keyframeImageModelId": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Image model accepted for automatic keyframe preparation.",
+            "title": "Keyframeimagemodelid"
+          },
+          "keyframeImageFingerprint": {
+            "default": "",
+            "description": "Frozen image model configuration fingerprint.",
+            "title": "Keyframeimagefingerprint",
+            "type": "string"
+          },
+          "keyframeParentId": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Video run preparing this keyframe image.",
+            "title": "Keyframeparentid"
+          },
+          "keyframeOnly": {
+            "default": false,
+            "description": "Keyframe image available in the thumbnail strip rather than the candidate menu.",
+            "title": "Keyframeonly",
+            "type": "boolean"
+          },
+          "skipFailedKeyframes": {
+            "default": false,
+            "description": "Continue using the available keyframe images after an image failure.",
+            "title": "Skipfailedkeyframes",
+            "type": "boolean"
+          },
+          "candidateNumber": {
+            "anyOf": [
+              {
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Stable candidate number within the source segment.",
+            "title": "Candidatenumber"
+          },
+          "combinedPreview": {
+            "default": false,
+            "description": "Video generated directly from the selected image candidate.",
+            "title": "Combinedpreview",
+            "type": "boolean"
+          },
+          "candidateHidden": {
+            "default": false,
+            "description": "Removed from the candidate list while still needed by another execution or result placement.",
+            "title": "Candidatehidden",
+            "type": "boolean"
+          },
+          "analysisFrames": {
+            "default": [],
+            "description": "Timestamped sampled source frames retained for analysis evidence.",
+            "items": {
+              "$ref": "#/$defs/AssetRef"
+            },
+            "title": "Analysisframes",
+            "type": "array"
+          },
+          "analysis": {
+            "default": "",
+            "description": "analysis",
+            "title": "Analysis",
+            "type": "string"
+          },
+          "prompt": {
+            "default": "",
+            "description": "prompt",
+            "title": "Prompt",
+            "type": "string"
+          },
+          "promptLanguage": {
+            "default": "en",
+            "description": "Frozen language for generated descriptions and prompt instructions.",
+            "enum": [
+              "en",
+              "zh"
+            ],
+            "title": "Promptlanguage",
+            "type": "string"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "error",
+            "title": "Error"
+          }
+        },
+        "required": [
+          "id",
+          "segmentId",
+          "kind",
+          "status",
+          "source",
+          "segment",
+          "characters",
+          "modelConfigId",
+          "analysisModelId",
+          "resolution",
+          "generationSeconds",
+          "previewTime",
+          "jobId",
+          "specId",
+          "prepared",
+          "raw",
+          "result",
+          "rules",
+          "modelFingerprint",
+          "analysisFingerprint",
+          "requestFingerprint",
+          "analysisFrames",
+          "analysis",
+          "prompt",
+          "error"
+        ],
+        "title": "WorkshopRun",
+        "type": "object"
+      },
+      "WorkshopSegment": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "description": "id",
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "start": {
+            "description": "start",
+            "minimum": 0,
+            "title": "Start",
+            "type": "number"
+          },
+          "end": {
+            "description": "end",
+            "exclusiveMinimum": 0,
+            "title": "End",
+            "type": "number"
+          },
+          "internalCuts": {
+            "default": [],
+            "description": "internalCuts",
+            "items": {
+              "type": "number"
+            },
+            "title": "Internalcuts",
+            "type": "array"
+          },
+          "intent": {
+            "default": "replace",
+            "description": "intent",
+            "enum": [
+              "replace",
+              "keep"
+            ],
+            "title": "Intent",
+            "type": "string"
+          },
+          "bindings": {
+            "default": [],
+            "description": "bindings",
+            "items": {
+              "$ref": "#/$defs/CharacterBinding"
+            },
+            "title": "Bindings",
+            "type": "array"
+          },
+          "rules": {
+            "default": "",
+            "description": "Additional replacement instructions for this segment.",
+            "maxLength": 4000,
+            "title": "Rules",
+            "type": "string"
+          },
+          "adoptedRunId": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "adoptedRunId",
+            "title": "Adoptedrunid"
+          },
+          "selectedRunId": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Video candidate currently placed in the result track without adoption.",
+            "title": "Selectedrunid"
+          },
+          "promptOverride": {
+            "default": "",
+            "description": "Editable draft used to extract instructions for a freshly analyzed video prompt.",
+            "maxLength": 20000,
+            "title": "Promptoverride",
+            "type": "string"
+          },
+          "resultClips": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/$defs/WorkshopResultClip"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Retained result slices after editing; an empty list explicitly clears the result.",
+            "title": "Resultclips"
+          }
+        },
+        "required": [
+          "id",
+          "start",
+          "end",
+          "internalCuts",
+          "intent",
+          "bindings",
+          "adoptedRunId"
+        ],
+        "title": "WorkshopSegment",
+        "type": "object"
+      },
+      "WorkshopSettingsPatch": {
+        "additionalProperties": false,
+        "properties": {
+          "analysisModelId": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Multimodal analysis model.",
+            "title": "Analysismodelid"
+          },
+          "videoModelId": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Joint reference video model.",
+            "title": "Videomodelid"
+          },
+          "imageModelId": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Keyframe image model.",
+            "title": "Imagemodelid"
+          },
+          "resolution": {
+            "default": "auto",
+            "description": "Output resolution.",
+            "title": "Resolution",
+            "type": "string"
+          }
+        },
+        "required": [
+          "analysisModelId",
+          "videoModelId",
+          "imageModelId",
+          "resolution"
+        ],
+        "title": "WorkshopSettingsPatch",
+        "type": "object"
       }
     },
     "additionalProperties": false,
@@ -36238,6 +39332,7 @@
         "discriminator": {
           "mapping": {
             "audio": "#/$defs/AudioCanvasItem",
+            "character_workshop": "#/$defs/CharacterWorkshopCanvasItem",
             "external": "#/$defs/DirectorCanvasItem",
             "file": "#/$defs/FileCanvasItem",
             "group": "#/$defs/GroupCanvasItem",
@@ -36266,6 +39361,9 @@
           },
           {
             "$ref": "#/$defs/FileCanvasItem"
+          },
+          {
+            "$ref": "#/$defs/CharacterWorkshopCanvasItem"
           },
           {
             "$ref": "#/$defs/SubjectCanvasItem"
@@ -36338,6 +39436,7 @@
         "description": "Editable document schema.",
         "discriminator": {
           "mapping": {
+            "character_workshop": "#/$defs/CharacterWorkshopDocument",
             "director": "#/$defs/DirectorDocument",
             "image_crop": "#/$defs/ImageCropDocument",
             "layers": "#/$defs/LayerDocument",
@@ -36350,6 +39449,9 @@
           "propertyName": "kind"
         },
         "oneOf": [
+          {
+            "$ref": "#/$defs/CharacterWorkshopDocument"
+          },
           {
             "$ref": "#/$defs/TimelineDocument"
           },

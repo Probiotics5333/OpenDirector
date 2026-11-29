@@ -131,6 +131,8 @@ class CreationUploads:
         path, manifest = self.projects._find(None, project_id)
         if not trusted:
             self.projects._lease(db, project_id, path, session)
+        # Upload staging only needs the registered assets at the current head.
+        # The eventual import command validates the full ancestry.
         return self.projects._current(db, project_id, path, manifest).snapshot
 
     def _owner(self, folder, project_id, handle, session):

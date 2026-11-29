@@ -103,7 +103,7 @@ export function useWorkspaceEditor(rt: WorkspaceRuntime, readOnly: boolean) {
     const projectId = historyRef.current.present.id;
     editorSession.current = null;
     if (
-      ["image", "timeline", "stack", "tool", "external"].includes(node.type)
+      ["image", "timeline", "stack", "tool", "external", "character_workshop"].includes(node.type)
     ) {
       if (
         !(await persistCurrentDocument(

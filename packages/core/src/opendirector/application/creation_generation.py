@@ -231,6 +231,9 @@ class CreationGeneration(GenerationRuntime):
                 if config.get('videoAdapter') == 'fasth3_dual' and node.get('videoMode') == 'first_frame':
                     params['num_inference_steps'] = 20
                 params['seed'] = new_seed()
+                # FastH3's wire contract sends duration; its derived frame
+                # estimate is not an explicitly submitted execution parameter.
+                params.pop('num_frames', None)
             elif rules['profile'] == 'standard-video':
                 params = {}
             if seconds is None and config.get('videoCapabilities') and not control:
@@ -726,6 +729,12 @@ class CreationGeneration(GenerationRuntime):
             config = {**config, 'proxyMode': job.inputSnapshot.model.proxyMode}
         self._launch(task, pinned, config, mode)
         return job
+
+    async def settle_submission(self, project_id, command_id):
+        """Wait for an already accepted submission continuation before control."""
+        pending = self.accepting.get((str(project_id),str(command_id)))
+        if pending:
+            await asyncio.shield(pending)
 
     async def cancel(self, project_id, job_id, session):
         self.cancelled.add(job_id)

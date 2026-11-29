@@ -297,6 +297,18 @@ export class CreationProjection {
 
   async editorData(doc: EditorDocument): Promise<Partial<CanvasNode["data"]>> {
     switch (doc.kind) {
+      case "character_workshop":
+        return {
+          workshop: doc.data,
+          workshopSource: doc.data.source
+            ? await this.resource(doc.data.source)
+            : undefined,
+          workshopImages: await Promise.all(
+            doc.data.characters
+              .flatMap((c) => c.images)
+              .map((r) => this.resource(r)),
+          ),
+        };
       case "subject":
         return {
           subject: {
@@ -972,7 +984,7 @@ export class CreationProjection {
       const sourceId =
         asset?.provenance.sourceItemId ??
         (timelineSources.length === 1 ? timelineSources[0].id : undefined);
-      if (sourceId && snapshot.canvasItems.some((i) => i.id === sourceId))
+      if (sourceId && snapshot.canvasItems.some((i) => i.id === sourceId && i.kind !== "character_workshop"))
         document.edges.push({
           id: `publication:${item.id}:${asset!.id}`,
           source: sourceId,
@@ -1138,6 +1150,14 @@ export class CreationProjection {
     const inputConnections: EditorInputConnectionInput[] = [];
     for (const edge of edges) {
       if (edge.target !== node.id || edge.intent !== "assembly_input") continue;
+      // Keep the pinned link for a published keyframe that is not a character card.
+      const published = node.type === "character_workshop"
+        ? node.data.workshop?.publishedPreviews?.find((asset) => asset.assetId === edge.assemblySlotId)
+        : undefined;
+      if (published) {
+        inputConnections.push({ id: edge.id, sourceId: edge.source, asset: published, slotId: published.assetId });
+        continue;
+      }
       const resource = assemblyResource(node, edge.assemblySlotId);
       if (!resource) throw new Error(tNow("errors.backend.assemblyMissing"));
       const asset = await this.importResource(resource);
@@ -1168,6 +1188,73 @@ export class CreationProjection {
     };
     const ref = (resource: CanvasResource) => this.importResource(resource);
     switch (kind) {
+      case "character_workshop": {
+        const data = node.data.workshop ?? {
+          operations: {},
+          source: null,
+          duration: 0,
+          fps: 25,
+          width: 1280,
+          height: 720,
+          characters: [],
+          segments: [],
+          runs: [],
+          analysisModelId: null,
+          videoModelId: null,
+          imageModelId: null,
+          resolution: "auto",
+          rules: "",
+          export: null,
+        };
+        const source = node.data.workshopSource
+          ? await ref(node.data.workshopSource)
+          : null;
+        const images = await Promise.all(
+          (node.data.workshopImages ?? []).map(async (r) => ({
+            ref: await ref(r),
+            title: r.title,
+          })),
+        );
+        const characters = data.characters
+          .filter((c) =>
+            c.images.some((a) =>
+              images.some((r) => r.ref.assetId === a.assetId),
+            ),
+          )
+          .map((c) => ({
+            ...c,
+            images: c.images.filter((a) =>
+              images.some((r) => r.ref.assetId === a.assetId),
+            ),
+          }));
+        for (const image of images)
+          if (
+            !characters.some((c) =>
+              c.images.some((a) => a.assetId === image.ref.assetId),
+            )
+          )
+            characters.push({
+              id: crypto.randomUUID(),
+              name: image.title,
+              images: [image.ref],
+              mainImageId: image.ref.assetId,
+            });
+        return {
+          ...common,
+          kind,
+          data: {
+            ...data,
+            source,
+            characters,
+            ...(source?.assetId !==
+            (current?.kind === "character_workshop"
+              ? current.data.source?.assetId
+              : data.source?.assetId)
+              ? { segments: [], duration: 0, export: null }
+              : {}),
+          },
+        };
+      }
       case "media_edit": {
         const task = node.data.taskDraft!;
         const sources = task.sourceNodeIds.map((id) => {

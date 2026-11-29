@@ -610,6 +610,19 @@ export function parseNodeData(
   )
     return { ok: false, error: tNow("errors.data.node") };
   const result: CanvasNodeData = {
+    ...(kind === "character_workshop"
+      ? {
+          workshop: structuredClone(
+            value.workshop,
+          ) as CanvasNodeData["workshop"],
+          workshopSource: structuredClone(
+            value.workshopSource,
+          ) as CanvasResource,
+          workshopImages: structuredClone(
+            value.workshopImages,
+          ) as CanvasResource[],
+        }
+      : {}),
     kind,
     title: value.title,
     prompt: value.prompt,
@@ -1109,6 +1122,9 @@ export function sameNodeData(a: CanvasNodeData, b: CanvasNodeData): boolean {
           a.externalType === b.externalType &&
           a.current?.versionId === b.current?.versionId,
       ) &&
+      JSON.stringify(a.workshop) === JSON.stringify(b.workshop) &&
+      sameOptional(a.workshopSource, b.workshopSource, sameResource) &&
+      sameArray(a.workshopImages ?? [], b.workshopImages ?? [], sameResource) &&
       sameLayerDocument(a.layers, b.layers) &&
       JSON.stringify(a.imageCrop) === JSON.stringify(b.imageCrop) &&
       sameLocalStage(a.localStage, b.localStage) &&

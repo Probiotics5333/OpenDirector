@@ -2,7 +2,9 @@ import type { CanvasEdge, CanvasNode, CanvasResource } from "./model.ts";
 import { addTimelineClip } from "./timeline.ts";
 
 export const isAssemblyTarget = (node: CanvasNode) =>
-  node.type === "subject" || node.type === "timeline";
+  node.type === "subject" ||
+  node.type === "timeline" ||
+  node.type === "character_workshop";
 
 /** Assembly retains a source snapshot; it does not configure a generation. */
 function sourceResource(node: CanvasNode): CanvasResource {
@@ -33,6 +35,12 @@ export function staleAssembly(
 }
 
 export function assemblyIssue(source: CanvasNode, target: CanvasNode) {
+  if (target.type === "character_workshop") {
+    if (source.type === "video" && target.data.workshopSource)
+      return "duplicate_relation" as const;
+    if (!["image", "video"].includes(source.type))
+      return "subject_mode_conflict" as const;
+  }
   if (target.type === "subject") {
     const subject = target.data.subject;
     if (subject?.main) {
@@ -73,6 +81,24 @@ export function assemblyIssue(source: CanvasNode, target: CanvasNode) {
 
 export function assembleNode(source: CanvasNode, target: CanvasNode) {
   const resource = sourceResource(source);
+  if (target.type === "character_workshop")
+    return {
+      slotId: source.type === "video" ? "source" : resource.id,
+      node: {
+        ...target,
+        data: {
+          ...target.data,
+          ...(source.type === "video"
+            ? { workshopSource: resource }
+            : {
+                workshopImages: [
+                  ...(target.data.workshopImages ?? []),
+                  resource,
+                ],
+              }),
+        },
+      },
+    };
   if (target.type === "subject") {
     const subject = target.data.subject ?? {
       description: "",
@@ -114,6 +140,12 @@ export function assemblyResource(
   slotId: string | undefined,
 ) {
   if (!target || !slotId) return undefined;
+  if (target.type === "character_workshop")
+    return slotId === "source"
+      ? target.data.workshopSource
+      : target.data.workshopImages?.find(
+          (r) => r.id === slotId || r.assetId === slotId,
+        );
   if (target.type === "subject")
     return slotId === "main"
       ? target.data.subject?.main
@@ -126,6 +158,31 @@ export function assemblyResource(
 export function removeAssembly(node: CanvasNode, edges: CanvasEdge[]) {
   if (!edges.length) return node;
   const slots = new Set(edges.map((e) => e.assemblySlotId));
+  if (node.type === "character_workshop")
+    return {
+      ...node,
+      data: {
+        ...node.data,
+        workshopSource: slots.has("source")
+          ? undefined
+          : node.data.workshopSource,
+        workshopImages: node.data.workshopImages?.filter(
+          (r) => !slots.has(r.id) && !slots.has(r.assetId),
+        ),
+        ...(node.data.workshop
+          ? {
+              workshop: {
+                ...node.data.workshop,
+                source: slots.has("source") ? null : node.data.workshop.source,
+                segments: slots.has("source")
+                  ? []
+                  : node.data.workshop.segments,
+                export: null,
+              },
+            }
+          : {}),
+      },
+    };
   if (node.type === "subject" && node.data.subject) {
     const subject = node.data.subject;
     return {

@@ -4,26 +4,37 @@ import {
   useEffect,
   useId,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type ButtonHTMLAttributes,
-  type Dispatch,
   type ReactNode,
-  type SetStateAction,
 } from "react";
 import { createPortal } from "react-dom";
 import "./tooltips.css";
 
 type TooltipSide = "top" | "bottom" | "left" | "right" | "bottom-right";
 const TooltipContext = createContext<{
-  openId: string | null;
-  setOpenId: Dispatch<SetStateAction<string | null>>;
+  claim: (dismiss: () => void) => void;
+  release: (dismiss: () => void) => void;
+  delay: number;
 } | null>(null);
 
-export function TooltipProvider({ children }: { children: ReactNode }) {
-  const [openId, setOpenId] = useState<string | null>(null);
+export function TooltipProvider({ children, delay = 200 }: { children: ReactNode; delay?: number }) {
+  const current = useRef<(() => void) | undefined>(undefined);
+  const value = useMemo(() => ({
+    delay,
+    claim(dismiss: () => void) {
+      if (current.current === dismiss) return;
+      current.current?.();
+      current.current = dismiss;
+    },
+    release(dismiss: () => void) {
+      if (current.current === dismiss) current.current = undefined;
+    },
+  }), [delay]);
   return (
-    <TooltipContext.Provider value={{ openId, setOpenId }}>
+    <TooltipContext.Provider value={value}>
       {children}
     </TooltipContext.Provider>
   );
@@ -36,7 +47,7 @@ export function TooltipButton({
   tooltipSide = "top",
   tooltipAnchorSelector,
   tooltipCompact = false,
-  tooltipDelay = 200,
+  tooltipDelay,
   showTooltip = true,
   children,
   onPointerEnter,
@@ -59,27 +70,31 @@ export function TooltipButton({
   const id = useId();
   const context = useContext(TooltipContext);
   if (!context) throw new Error("TooltipButton requires TooltipProvider");
-  const { openId, setOpenId } = context;
+  const { claim, release, delay } = context;
   const button = useRef<HTMLButtonElement>(null);
   const tooltip = useRef<HTMLDivElement>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [pending, setPending] = useState(false);
-  const open = openId === id;
-  const setOpen = (value: boolean) =>
-    setOpenId((current) => (value ? id : current === id ? null : current));
-  const [position, setPosition] = useState({ x: 0, y: 0 });
+  const [open, setOpen] = useState(false);
   const clearTimer = () => {
     clearTimeout(timer.current);
     timer.current = undefined;
     setPending(false);
   };
-  const close = () => {
-    clearTimer();
+  const dismiss = useMemo(() => () => {
+    clearTimeout(timer.current);
+    timer.current = undefined;
+    setPending(false);
     setOpen(false);
+  }, []);
+  const close = () => {
+    dismiss();
+    release(dismiss);
   };
   const show = (delay: number) => {
     clearTimer();
     if (!showTooltip) return;
+    claim(dismiss);
     if (delay) {
       setPending(true);
       timer.current = setTimeout(() => {
@@ -92,9 +107,9 @@ export function TooltipButton({
   useEffect(
     () => () => {
       clearTimeout(timer.current);
-      setOpenId((current) => (current === id ? null : current));
+      release(dismiss);
     },
-    [id, setOpenId],
+    [dismiss, release],
   );
   useLayoutEffect(() => {
     if (!open || !button.current || !tooltip.current) return;
@@ -134,10 +149,8 @@ export function TooltipButton({
         : side === "bottom"
           ? anchor.bottom + gap
           : anchor.top + (anchor.height - tip.height) / 2;
-    setPosition({
-      x: Math.max(padding, Math.min(innerWidth - tip.width - padding, x)),
-      y: Math.max(padding, Math.min(innerHeight - tip.height - padding, y)),
-    });
+    tooltip.current.style.left = `${Math.max(padding, Math.min(innerWidth - tip.width - padding, x))}px`;
+    tooltip.current.style.top = `${Math.max(padding, Math.min(innerHeight - tip.height - padding, y))}px`;
   }, [
     open,
     label,
@@ -148,11 +161,9 @@ export function TooltipButton({
   ]);
   useEffect(() => {
     if (!open && !pending) return;
-    const dismiss = () => {
-      clearTimeout(timer.current);
-      timer.current = undefined;
-      setPending(false);
-      setOpen(false);
+    const hide = () => {
+      dismiss();
+      release(dismiss);
     };
     const escape = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
@@ -160,21 +171,21 @@ export function TooltipButton({
         event.preventDefault();
         event.stopPropagation();
       }
-      dismiss();
+      hide();
     };
     window.addEventListener("keydown", escape, true);
-    window.addEventListener("pointerdown", dismiss, true);
-    window.addEventListener("blur", dismiss);
-    window.addEventListener("resize", dismiss);
-    window.addEventListener("scroll", dismiss, true);
+    window.addEventListener("pointerdown", hide, true);
+    window.addEventListener("blur", hide);
+    window.addEventListener("resize", hide);
+    window.addEventListener("scroll", hide, true);
     return () => {
       window.removeEventListener("keydown", escape, true);
-      window.removeEventListener("pointerdown", dismiss, true);
-      window.removeEventListener("blur", dismiss);
-      window.removeEventListener("resize", dismiss);
-      window.removeEventListener("scroll", dismiss, true);
+      window.removeEventListener("pointerdown", hide, true);
+      window.removeEventListener("blur", hide);
+      window.removeEventListener("resize", hide);
+      window.removeEventListener("scroll", hide, true);
     };
-  }, [open, pending]);
+  }, [open, pending, dismiss, release]);
 
   return (
     <>
@@ -191,7 +202,7 @@ export function TooltipButton({
         onPointerEnter={(event) => {
           onPointerEnter?.(event);
           if (event.pointerType !== "touch" && !event.buttons)
-            show(tooltipDelay);
+            show(tooltipDelay ?? delay);
         }}
         onPointerLeave={(event) => {
           onPointerLeave?.(event);
@@ -220,10 +231,117 @@ export function TooltipButton({
             id={id}
             role="tooltip"
             className={`cw-tooltip${tooltipCompact ? " is-compact" : ""}`}
-            style={{ left: position.x, top: position.y }}
           >
             <span>{label}</span>
             {shortcut && <kbd>{shortcut}</kbd>}
+          </div>,
+          document.body,
+        )}
+    </>
+  );
+}
+
+/** The same tooltip look for a non-button control (a select, a label group). */
+export function TooltipRegion({
+  label,
+  side = "top",
+  className,
+  children,
+}: {
+  label: string;
+  side?: "top" | "bottom";
+  className?: string;
+  children: ReactNode;
+}) {
+  const id = useId();
+  const context = useContext(TooltipContext);
+  const region = useRef<HTMLSpanElement>(null);
+  const tooltip = useRef<HTMLDivElement>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const [open, setOpen] = useState(false);
+  const dismiss = useMemo(() => () => {
+    clearTimeout(timer.current);
+    timer.current = undefined;
+    setOpen(false);
+  }, []);
+  useEffect(
+    () => () => {
+      clearTimeout(timer.current);
+      context?.release(dismiss);
+    },
+    [context, dismiss],
+  );
+  useLayoutEffect(() => {
+    if (!open || !region.current || !tooltip.current) return;
+    const anchor = region.current.getBoundingClientRect();
+    const tip = tooltip.current.getBoundingClientRect();
+    const gap = 10;
+    const padding = 12;
+    let place = side;
+    if (place === "top" && anchor.top < tip.height + gap + padding)
+      place = "bottom";
+    if (place === "bottom" && anchor.bottom + gap + tip.height > innerHeight - padding)
+      place = "top";
+    const x = anchor.left + (anchor.width - tip.width) / 2;
+    const y =
+      place === "top" ? anchor.top - gap - tip.height : anchor.bottom + gap;
+    tooltip.current.style.left = `${Math.max(padding, Math.min(innerWidth - tip.width - padding, x))}px`;
+    tooltip.current.style.top = `${Math.max(padding, Math.min(innerHeight - tip.height - padding, y))}px`;
+  }, [open, side, label]);
+  useEffect(() => {
+    if (!open) return;
+    const hide = () => {
+      dismiss();
+      context?.release(dismiss);
+    };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") hide();
+    };
+    window.addEventListener("keydown", escape, true);
+    window.addEventListener("pointerdown", hide, true);
+    window.addEventListener("resize", hide);
+    window.addEventListener("scroll", hide, true);
+    return () => {
+      window.removeEventListener("keydown", escape, true);
+      window.removeEventListener("pointerdown", hide, true);
+      window.removeEventListener("resize", hide);
+      window.removeEventListener("scroll", hide, true);
+    };
+  }, [open, dismiss, context]);
+  const show = () => {
+    if (!label || timer.current) return;
+    const delay = context?.delay ?? 200;
+    context?.claim(dismiss);
+    timer.current = setTimeout(() => {
+      timer.current = undefined;
+      setOpen(true);
+    }, delay);
+  };
+  return (
+    <>
+      <span
+        ref={region}
+        className={className}
+        aria-describedby={open ? id : undefined}
+        onPointerEnter={(event) => {
+          if (event.pointerType !== "touch") show();
+        }}
+        onPointerLeave={() => {
+          dismiss();
+          context?.release(dismiss);
+        }}
+        onFocus={() => show()}
+        onBlur={() => {
+          dismiss();
+          context?.release(dismiss);
+        }}
+      >
+        {children}
+      </span>
+      {open &&
+        createPortal(
+          <div ref={tooltip} id={id} role="tooltip" className="cw-tooltip">
+            <span>{label}</span>
           </div>,
           document.body,
         )}

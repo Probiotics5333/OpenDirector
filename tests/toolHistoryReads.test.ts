@@ -38,6 +38,17 @@ const task = {
 };
 const list = () => Response.json({ tasks: [task] });
 
+test("asset reads recover from a temporary storage lock", async (t) => {
+  t.after(() => { globalThis.fetch = originalFetch; });
+  const client = creationClient(crypto.randomUUID());
+  let calls = 0;
+  globalThis.fetch = async () => ++calls === 1
+    ? Response.json({ code: "storage_busy", detail: "busy" }, { status: 409 })
+    : image();
+  assert.equal(await (await client.blob("asset", { retryDelayMs: 1 })).text(), "png");
+  assert.equal(calls, 2);
+});
+
 // Media decoding uses DOM fixtures; requests, caches and history projection remain real.
 function browser(t: TestContext) {
   const host = globalThis as unknown as Record<string, unknown>;

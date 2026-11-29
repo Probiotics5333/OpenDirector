@@ -31,6 +31,7 @@ parser.add_argument('--root', type=Path)
 parser.add_argument('--assistant-fixture', action='store_true', help='Use a gated assistant response without a real model')
 parser.add_argument('--http-generation-fixture', action='store_true',
                     help='Use real generation adapters against loopback HTTP test servers only')
+parser.add_argument('--workshop-fixture', action='store_true', help='Mock workshop analysis and generation while processing real media')
 args = parser.parse_args()
 root = (args.root or Path(tempfile.mkdtemp(prefix='opendirector-creation-'))).resolve()
 if root.parent != Path(tempfile.gettempdir()).resolve() or not root.name.startswith('opendirector-creation-'):
@@ -53,6 +54,24 @@ if not any(model['kind'] == 'vision' for model in configs.list()):
 if not any(model['modelId'] == 'Qwen/Qwen-Image-2.1' for model in configs.list()):
     configs.save('image', 'http://127.0.0.1:12345/v1', 'Qwen/Qwen-Image-2.1', '',
                  connection_type='self_hosted', protocol='openai', auth_mode='none', capability_auto_check=False)
+if args.workshop_fixture:
+    configs.save('agent', 'http://127.0.0.1:12345/v1', 'workshop-multimodal', '', connection_type='self_hosted', protocol='openai', auth_mode='none', input_modalities=['text', 'image'], capability_auto_check=False)
+    configs.save('video', 'http://127.0.0.1:12345/v1', 'FastH3-workshop-fixture', '', connection_type='self_hosted', protocol='vllm_omni', auth_mode='none', video_adapter='fasth3_dual', capability_auto_check=False)
+    from opendirector.integrations.model_adapters import OpenAIChat
+    async def workshop_chat(self, config, request):
+        import json
+        instruction = request.messages[0]['content'][0]['text']
+        if '\nWorkshop prompt writer: ' in instruction:
+            payload = json.loads(instruction.split('\nVerified input:\n', 1)[1])
+            direction = '原位替换可见外观，保留原动作和镜头。' if 'Simplified Chinese' in instruction else 'Replace visible appearance in place and preserve the source action and camera.'
+            return json.dumps(dict(directions=[dict(id=entry['id'], direction=direction) for entry in payload['entries']]))
+        mappings = json.loads(instruction.split('User mapping: ')[1].split('. Internal scene cuts:')[0])
+        chinese = 'values in Chinese' in instruction
+        groups = [[m['sourceObjectId'] for m in mappings]] if len({m['targetCharacterId'] for m in mappings}) > 1 else []
+        draft = next((part['text'] for part in request.messages[0]['content'] if part.get('text', '').startswith('User video prompt draft:')), '')
+        edits = 'Keep the source action and camera.' if 'Keep the source action and camera.' in draft else ''
+        return json.dumps(dict(objects=[dict(sourceObjectId=m['sourceObjectId'], targetCharacterId=m['targetCharacterId'], anchorIds=[a['id'] for a in m['anchors']], sourceDescription='选框中的原人物' if chinese else 'Selected person in the anchor rectangle', targetDescription='参考图中的目标人物' if chinese else 'Target character in the reference image', temporalObservations=[]) for m in mappings], samePersonGroups=groups, preservationRules=[], unresolvedIssues=[], draftEdits=edits))
+    OpenAIChat.chat = workshop_chat
 selection_gate = asyncio.Event()
 selection_gate.set()
 selection_calls, image_edit_calls = [], []
@@ -98,6 +117,8 @@ class FixtureProvider:
     def __init__(self):
         self.gate = asyncio.Event()
         self.gate.set()
+        self.gate_video_only = False
+        self.fail_next_video_submit = False
         self.calls = []
 
     def validate(self, kind, config):
@@ -106,14 +127,21 @@ class FixtureProvider:
 
     async def generate(self, config, task, submitted, *, result_ready=None):
         self.calls.append(dict(id=task['id'], kind=task['kind'], referenceIds=task['referenceIds'], parameters=task['parameters']))
-        await self.gate.wait()
+        if task['kind'] == 'video' and self.fail_next_video_submit:
+            from opendirector.integrations.generation_errors import transport_failure
+            self.fail_next_video_submit = False
+            raise transport_failure('submit', timeout=True)
+        if args.workshop_fixture:
+            await submitted('workshop-fixture-'+task['id'])
+        if not self.gate_video_only or task['kind'] == 'video':
+            await self.gate.wait()
         await asyncio.sleep(.2)
         if task['kind'] == 'text':
             return 'md', ('Fixture generated: ' + task['prompt']).encode('utf-8')
         if task['kind'] == 'video':
             data = await asyncio.to_thread(lambda: subprocess.run(
                 ['ffmpeg', '-v', 'error', '-f', 'lavfi', '-i', 'color=c=blue:s=96x64:r=10',
-                 '-t', '1', '-c:v', 'libx264', '-threads', '1', '-pix_fmt', 'yuv420p',
+                 '-t', str(task['parameters'].get('duration', 4)) if args.workshop_fixture else '1', '-c:v', 'libx264', '-threads', '1', '-pix_fmt', 'yuv420p',
                  '-movflags', 'frag_keyframe+empty_moov', '-f', 'mp4', 'pipe:1'], capture_output=True, check=True).stdout)
             return 'mp4', data
         if task['kind'] == 'audio':
@@ -122,9 +150,12 @@ class FixtureProvider:
                  '-t', '0.3', '-threads', '1', '-c:a', 'pcm_s16le', '-f', 'wav', 'pipe:1'], capture_output=True, check=True).stdout)
             return 'wav', data
         image = BytesIO()
-        size = tuple(map(int, task['parameters']['size'].split('x'))) if config['modelId'] == 'parameters-image' else (320, 240)
+        size = tuple(map(int, task['parameters']['size'].split('x'))) if config['modelId'] == 'parameters-image' or args.workshop_fixture else (320, 240)
         Image.new('RGB', size, 'purple').save(image, 'PNG')
         return 'png', image.getvalue()
+
+    async def cancel(self, config, external_task_id):
+        return None  # Explicit isolated provider acknowledgement; no remote service.
 
 
 provider = FixtureProvider()
@@ -234,6 +265,9 @@ async def legacy_fixture(request: Request):
 @app.post('/api/creation-test-gate')
 async def gate(request: Request):
     value = await request.json()
+    provider.gate_video_only = value.get('videoOnly') is True
+    if args.workshop_fixture and value.get('failVideoSubmit'):
+        provider.fail_next_video_submit = True
     if value.get('open') is True:
         provider.gate.set()
     else:

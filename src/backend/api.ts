@@ -53,10 +53,12 @@ const sessionReady = (async () => {
 export class ApiError extends Error {
   status: number | null;
   code: string;
-  constructor(message: string, status: number | null, code: string) {
+  readonly details?: unknown;
+  constructor(message: string, status: number | null, code: string, details?: unknown) {
     super(message);
     this.status = status;
     this.code = code;
+    this.details = details;
   }
 }
 
@@ -79,6 +81,7 @@ export async function responseError(response: Response) {
       : tNow("api.requestFailed", { status: response.status }),
     response.status,
     error?.code ?? "operation_rejected",
+    error?.details,
   );
 }
 

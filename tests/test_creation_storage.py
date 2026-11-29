@@ -15,7 +15,7 @@ from capabilities import requires_posix
 from opendirector.domain.creation.commands import parse_command
 from opendirector.domain.creation.project import ProjectSnapshot
 from opendirector.domain.projects import ProjectError
-from opendirector.infrastructure import creation_projects
+from opendirector.infrastructure import creation_commit_log, creation_projects
 from opendirector.infrastructure.creation_projects import CreationProjects
 from opendirector.infrastructure.local_projects import LocalProjects, read_json
 
@@ -503,6 +503,55 @@ def test_long_history_is_validated_from_disk_only_once(projects, monkeypatch):
     assert reads == []
 
 
+def test_history_larger_than_cache_keeps_warm_records(projects, monkeypatch):
+    created = create(projects)
+    for revision in range(1, 7):
+        projects.execute(rename(created, f'Renamed {revision}', revision))
+    cold = restarted(projects)
+    monkeypatch.setattr(creation_commit_log, 'RECORD_CACHE_ENTRIES', 3)
+    records = cold.records(created.projectId)
+    assert len(records) == 7
+    warmed = set(cold._records_cache)
+    assert len(warmed) == 3
+    assert cold.records(created.projectId) == records
+    assert set(cold._records_cache) == warmed
+    assert all(cold._records_cache[file][1] is next(
+        record for record in records if file.stem == str(record.command.commandId)
+    ) for file in warmed)
+
+    index = cold.history_index(created.projectId)
+    def unexpected_decode(*args, **kwargs):
+        pytest.fail('Warm history index should not reparse snapshots evicted from the full cache')
+    monkeypatch.setattr(creation_projects.CommitRecord, 'model_validate', unexpected_decode)
+    monkeypatch.setattr(creation_projects.CommitRecord, 'model_validate_json', unexpected_decode)
+    assert cold.history_index(created.projectId) == index
+
+
+def test_commit_can_validate_history_while_other_requests_take_catalog_lock(projects, monkeypatch):
+    import threading
+
+    created = create(projects)
+    cold = restarted(projects)
+    reader_entered, release = threading.Event(), threading.Event()
+    history = cold._history_facts
+
+    def gated_history(path, manifest):
+        reader_entered.set()
+        assert release.wait(5)
+        return history(path, manifest)
+
+    monkeypatch.setattr(cold, '_history_facts', gated_history)
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        pending = executor.submit(cold.execute, rename(created))
+        try:
+            assert reader_entered.wait(5)
+            with projects.local.lock.acquire(timeout=1):
+                assert not pending.done()
+        finally:
+            release.set()
+        assert pending.result(timeout=5).status == 'applied'
+
+
 def test_returned_snapshots_and_history_cannot_mutate_record_cache(projects):
     created = create(projects)
     session = str(uuid4())
@@ -520,6 +569,7 @@ def test_returned_snapshots_and_history_cannot_mutate_record_cache(projects):
 @pytest.mark.parametrize('victim', ['head', 'ancestor'])
 def test_byte_verified_cache_detects_rewrites_with_unchanged_file_signature(projects, monkeypatch, victim):
     projects._verify_record_bytes = True  # Windows strategy, exercised on every OS.
+    projects._native_change_time = False
     created = create(projects)
     renamed = rename(created)
     projects.execute(renamed)
@@ -549,6 +599,25 @@ def test_byte_verified_cache_detects_rewrites_with_unchanged_file_signature(proj
             projects.snapshot(created.projectId)
         else:
             projects.history_index(created.projectId)
+
+
+@pytest.mark.skipif(os.name != 'nt', reason='Windows native file change timestamp')
+def test_windows_change_time_detects_rewrites_with_restored_mtime(projects):
+    if not projects._native_change_time:
+        pytest.skip('File change timestamps require a local NTFS or ReFS volume')
+    created = create(projects)
+    projects.execute(rename(created))
+    projects.history_index(created.projectId)
+    ancestor = projects.root / 'Renamed' / 'commits' / f'{created.commandId}.json'
+    stat = ancestor.stat()
+    raw = ancestor.read_bytes()
+    changed = raw.replace(b'Example', b'Corrupt', 1)
+    assert changed != raw and len(changed) == len(raw)
+    ancestor.write_bytes(changed)
+    os.utime(ancestor, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+    assert ancestor.stat().st_mtime_ns == stat.st_mtime_ns
+    with pytest.raises(ProjectError, match='缺失或损坏'):
+        projects.history_index(created.projectId)
 
 
 def test_public_history_copies_do_not_hold_catalog_lock(projects, monkeypatch):
@@ -634,6 +703,28 @@ def test_paginated_outbox_has_no_duplicate_or_skipped_events(projects):
     assert not projects.changes(created.projectId, after=4)['events']
     with pytest.raises(ProjectError):
         projects.changes(created.projectId, after=5)
+
+
+def test_recent_outbox_reads_only_the_new_suffix(projects, monkeypatch):
+    created = create(projects)
+    for revision in range(1, 5):
+        projects.execute(rename(created, f'Name {revision}', revision=revision))
+    original = projects._record
+    inspected = []
+
+    def read(path, head, **kwargs):
+        record = original(path, head, **kwargs)
+        inspected.append(record.snapshot.eventCursor)
+        return record
+
+    monkeypatch.setattr(projects, '_record', read)
+    first = projects.changes(created.projectId, after=3, limit=1)
+    assert [event.cursor for event in first['events']] == [4]
+    assert first['hasMore']
+    assert inspected and min(inspected) == 3
+    second = projects.changes(created.projectId, after=first['nextCursor'], limit=1)
+    assert [event.cursor for event in second['events']] == [5]
+    assert not second['hasMore']
 
 
 @pytest.mark.parametrize('file_kind', ['journal', 'bundle', 'manifest'])
@@ -895,8 +986,20 @@ def test_publication_pause_allows_another_process_to_open_and_save(projects, mon
             assert other.snapshot(reading.projectId).canvasItems[0].title == 'Saved'
             assert not change.done()
 
+            find = other._find
+            transient_misses = []
+
+            def find_while_publishing(db, project_id):
+                if db is None and project_id == str(writing.projectId) and not transient_misses:
+                    transient_misses.append(project_id)
+                    raise ProjectError('Manifest temporarily unavailable', 404)
+                return find(db, project_id)
+
+            monkeypatch.setattr(other, '_find', find_while_publishing)
             stable = other.snapshot(writing.projectId)
             assert stable.eventCursor == 1 and not stable.canvasItems
+            assert transient_misses == [str(writing.projectId)]
+            assert other.editor_document(writing.projectId, uuid4()) is None
             with pytest.raises(Timeout):
                 other.open_canvas(writing.projectId, session_b, allow_preview=True)
         finally:
@@ -1060,7 +1163,7 @@ def test_write_replays_outside_catalog_lock_and_rechecks_changed_head(projects, 
     created = create(projects)
     planned = rename(created, 'Final', revision=2)
     intervening = rename(created, 'Intervening', revision=1)
-    history = projects._history
+    history = projects._history_facts
     scanned = []
 
     def advance(path, manifest):
@@ -1071,7 +1174,7 @@ def test_write_replays_outside_catalog_lock_and_rechecks_changed_head(projects, 
             assert projects.execute(intervening).status == 'applied'
         return records
 
-    monkeypatch.setattr(projects, '_history', advance)
+    monkeypatch.setattr(projects, '_history_facts', advance)
     assert projects.execute(planned).status == 'applied'
     assert scanned == [created.commandId, created.commandId, intervening.commandId]
     assert projects.snapshot(created.projectId).project.name == 'Final'
@@ -1097,7 +1200,7 @@ def test_commit_reads_retry_when_rename_moves_the_history(projects, monkeypatch,
         changes = projects.changes(created.projectId)
         assert changes['currentCursor'] == 2
         assert [event.commandId for event in changes['events']] == [created.commandId, moved.commandId]
-    assert scanned == ['Example', 'Example', 'Renamed']
+    assert scanned == ['Example', 'Renamed']
 
 
 def test_plain_snapshot_reads_do_not_warm_history_in_the_background(projects, monkeypatch):
@@ -1128,7 +1231,7 @@ def test_caught_up_changes_joins_the_open_warm(projects, monkeypatch):
     cold = restarted(projects)
     started, release, waited = threading.Event(), threading.Event(), threading.Event()
     calls = []
-    original = cold._history
+    original = cold._history_facts
     real_await = cold._await_warm
 
     def blocking_history(path, manifest):
@@ -1143,7 +1246,7 @@ def test_caught_up_changes_joins_the_open_warm(projects, monkeypatch):
         waited.set()
         return real_await(project_id, head, timeout)
 
-    monkeypatch.setattr(cold, '_history', blocking_history)
+    monkeypatch.setattr(cold, '_history_facts', blocking_history)
     monkeypatch.setattr(cold, '_await_warm', await_warm)
     session = str(uuid4())
     opened = cold.open(created.projectId, session)
@@ -1174,7 +1277,7 @@ def test_failed_warm_is_retried_and_a_start_failure_does_not_stick(projects, mon
     cold = restarted(projects)
     head = str(cold.head(created.projectId))
     key = (str(created.projectId), head)
-    original = cold._history
+    original = cold._history_facts
     calls = []
 
     def flaky(path, manifest):
@@ -1183,7 +1286,7 @@ def test_failed_warm_is_retried_and_a_start_failure_does_not_stick(projects, mon
             raise ProjectError('transient', 409, code='storage_unavailable')
         return original(path, manifest)
 
-    monkeypatch.setattr(cold, '_history', flaky)
+    monkeypatch.setattr(cold, '_history_facts', flaky)
     session = str(uuid4())
     cold.open(created.projectId, session)
 
@@ -1258,7 +1361,7 @@ def test_autosave_racing_the_warm_joins_it_instead_of_replaying_in_parallel(proj
     cold = restarted(projects)
     started, release = threading.Event(), threading.Event()
     replay_after_release = []
-    original_history = cold._history
+    original_history = cold._history_facts
 
     def blocking_history(path, manifest):
         replay_after_release.append(release.is_set())
@@ -1266,7 +1369,7 @@ def test_autosave_racing_the_warm_joins_it_instead_of_replaying_in_parallel(proj
         assert release.wait(5)
         return original_history(path, manifest)
 
-    monkeypatch.setattr(cold, '_history', blocking_history)
+    monkeypatch.setattr(cold, '_history_facts', blocking_history)
     session = str(uuid4())
     cold.open(created.projectId, session)
     assert started.wait(5)  # The background validation is in flight and blocked.
@@ -1278,7 +1381,7 @@ def test_autosave_racing_the_warm_joins_it_instead_of_replaying_in_parallel(proj
         release.set()
         assert save.result(timeout=10).status == 'applied'
     # First replay is the warm; the save only replays after it was released and
-    # therefore hits the warmed record cache.
+    # therefore uses the verified history facts.
     assert replay_after_release == [False, True]
 
 
@@ -1308,7 +1411,7 @@ def test_corrupt_ancestor_blocks_writes_but_the_broken_canvas_can_still_be_delet
 def test_concurrent_cold_record_parses_keep_cache_byte_accounting(projects, monkeypatch):
     import threading
     from concurrent.futures import ThreadPoolExecutor
-    from opendirector.infrastructure import creation_projects as module
+    from opendirector.infrastructure import creation_commit_log, creation_projects as module
 
     created = create(projects)
     projects.execute(rename(created))

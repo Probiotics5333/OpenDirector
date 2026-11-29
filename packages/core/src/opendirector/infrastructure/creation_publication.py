@@ -40,6 +40,9 @@ class CommitPublication:
 
     def replay(self, command):
         """Resolve an already committed command before reading upload handles."""
+        path, _ = self._read_manifest(command.projectId)
+        if not child(directory(child(path, 'commits')), f'{command.commandId}.json').exists():
+            return None  # New submissions validate history before publishing.
         self._await_current_warm(command.projectId)
         return self._replay(self.records(command.projectId), command)
 
@@ -54,11 +57,10 @@ class CommitPublication:
             return self._commit(command, apply, session, source, files, deletes, with_history)
 
     def _commit(self, command, apply, session, source, files, deletes, with_history):
-        with self._write_basis(command.projectId) as (db, path, manifest, records):
-            replay = self._replay(records, command)
-            if replay:
-                return replay
-            before = records[0].snapshot
+        with self._write_basis(command.projectId, command.commandId, with_history=with_history) as (db, path, manifest, head, records, duplicate):
+            if duplicate is not None:
+                return self._replay((duplicate,), command)
+            before = head.snapshot
             if command.type == 'project.rename':
                 self._closed(db, command.projectId, before)
             elif command.type == 'project.trash':

@@ -44,6 +44,7 @@ app = typer.Typer(no_args_is_help=True, help="Start OpenDirector and create or e
     epilog="Run opendirector COMMAND --help for subcommands and usage. "
            "Place --project, --url and other global options before the command.")
 GROUP_HELP = {
+    "workshop": "Read and operate character replacement workshops shared with the UI.",
     "project": "List, inspect, create, rename, trash or restore projects.",
     "model": "Inspect available model configurations and input capabilities.",
     "voice": "List, create or delete voices on a configured speech service.",
@@ -990,6 +991,21 @@ def register_command(kind, model):
 for command_type, command_model in COMMAND_MODELS.items():
     if command_type in COMMANDS or command_type in {"project.create", "project.trash", "project.restore"}:
         register_command(command_type, command_model)
+
+
+@group('workshop').command('run', help='Read a workshop, or submit an action JSON file. Actions: save, detect, anchor, split, merge, keep, deleteResult, prompt, generate, generateBatch, frame, resume, cancel, adopt, export, exportSegments, exportSourceClip. generateBatch admits the selected segmentIds together. split/merge edit both tracks; keep requires replaceConfirmed for occupied results. prompt compiles without video submission. Include revision and a stable operationId. Use editor create and canvas show to create a character_workshop document/node.')
+def workshop_run(ctx: typer.Context, editor_id: UUID, file: Annotated[Path | None, typer.Option(help='JSON action request, or omit for read.')] = None):
+    client = ctx.obj
+    value = json.loads(file.read_text(encoding='utf-8')) if file else None
+    if client.live:
+        args = {'editorId': str(editor_id)}
+        if value is not None:
+            args['request'] = value
+        emit(client.call('workshop', args))
+    else:
+        if value is not None:
+            client.open()
+        emit(client.request('POST' if value is not None else 'GET', client.path(f'/workshops/{editor_id}'), **({'json':value} if value is not None else {})))
 
 
 def main():

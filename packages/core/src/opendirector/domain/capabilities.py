@@ -177,6 +177,11 @@ class ScoreRequest:
 class ChatRequest:
     messages: tuple[dict, ...]
     max_tokens: int = 2048
+    json_object: bool = False
+    # Per-call reasoning control for self-hosted reasoning models: True keeps
+    # thinking on (analysis), False spends the whole budget on the answer
+    # (slot-filling). None leaves the choice to the adapter's model default.
+    thinking: bool | None = None
 
 
 @dataclass(frozen=True)

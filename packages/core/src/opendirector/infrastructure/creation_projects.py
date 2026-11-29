@@ -32,6 +32,7 @@ from opendirector.infrastructure.creation_publication import CommitPublication
 from opendirector.infrastructure.creation_records import CommitIntent, CommitRecord, durable_json, object_changes
 from opendirector.infrastructure.directories import directory, sync_directory
 from opendirector.infrastructure.local_projects import LocalProjects, child, read_json
+from opendirector.infrastructure.windows_file_change import use_native_change_time
 from opendirector.ports.dispatch import command_dispatcher
 
 
@@ -66,16 +67,19 @@ class CreationProjects(ProjectCatalog, CommitLog, CommitPublication):
         self._publication_locks = {}
         self._publication_locks_guard = threading.Lock()
         self._records_cache = OrderedDict()
+        self._history_facts_cache = OrderedDict()
         self._records_cache_bytes = 0
         # Windows ctime is creation time. Verify bytes there before reusing a
         # parsed record, including when an external writer restores its mtime.
         self._verify_record_bytes = os.name == 'nt'
+        self._native_change_time = self._verify_record_bytes and use_native_change_time(local.database)
         # (path, head, file signature) -> (record, chain validated). A head
         # served by the fast path is validated when history is next replayed.
         self._current_cache: "OrderedDict[tuple, tuple[CommitRecord, bool]]" = OrderedDict()
         # Reads arrive on several threads; both caches are only touched here.
         self._cache_lock = threading.Lock()
         self._warm_lock = threading.Lock()
+        self._media_history_locks = tuple(threading.Lock() for _ in range(8))
         # (project id, head) -> Event. A save waits only for the head it will read.
         self._warming = {}
         # (path, head) -> Event. Concurrent cold history reads coalesce instead of
@@ -89,6 +93,12 @@ class CreationProjects(ProjectCatalog, CommitLog, CommitPublication):
 
     def _checkpoint(self, stage):
         """Fault-injection boundary. Never participates in production decisions."""
+
+    def editor_document(self, project_id, editor_id):
+        # A workshop only needs its own document from the current head.
+        documents = self._published_snapshot(project_id).editorDocuments
+        document = next((item for item in documents if item.id == UUID(str(editor_id))), None)
+        return document.model_copy(deep=True) if document is not None else None
 
     def _lease(self, db, project_id, path, session, *, browser_only=False):
         if session is None:

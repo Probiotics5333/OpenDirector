@@ -320,6 +320,11 @@ def tools() -> list[dict]:
          ['modelConfigId', 'connectionId', 'voiceId']),
     ]:
         result.append(tool_schema(name, description, {'type': 'object', 'properties': properties, 'required': required, 'additionalProperties': False}))
+    from opendirector.domain.creation.character_workshop import WorkshopRequest
+    workshop_request = WorkshopRequest.model_json_schema()
+    workshop_definitions = workshop_request.pop('$defs', {})
+    result.append(tool_schema('workshop', 'Read or execute character replacement workshop operations using the same persisted service as the UI. Use sourceName with anchor or nameAnchor to place rectangles of the same person under a shared binding in one segment. split/merge edit both tracks while retaining results. keep places source footage and requires replaceConfirmed when occupied. selectCandidate places a completed video candidate on the result track. adopt accepts a candidate. deleteResult clears current result content while retaining historical runs. cancel stops selected runIds during analysis or execution and requests cancellation of submitted jobs. Use save for editable intent and prompt for analysis/compilation without generation. export and exportSegments use current result clips, including unadopted candidates, and fill gaps with source footage. language sets analysis/prompt language. Never invent user-confirmed anchors. Query project editorDocuments for revisions and data.',
+        {'type':'object','properties':{'editorId':{'type':'string','format':'uuid'},'request':workshop_request},'$defs':workshop_definitions,'required':['editorId'],'additionalProperties':False}))
     return result
 
 
@@ -381,6 +386,15 @@ class AgentTools:
             return await asyncio.to_thread(self.voices.create, model_id, data, filename=target.name,
                 name=arguments['name'], consent=arguments.get('consent'), connection_id=arguments['connectionId'],
                 ref_text=arguments.get('refText'), speaker_description=arguments.get('speakerDescription'))
+        if name == 'workshop':
+            workshop = getattr(self.generation, 'character_workshop', None)
+            if workshop is None:
+                from opendirector.application.character_workshop import CharacterWorkshop
+                workshop = self.generation.character_workshop = CharacterWorkshop(self.projects, self.generation)
+            editor_id = UUID(arguments['editorId'])
+            if not arguments.get('request'):
+                return (await asyncio.to_thread(workshop.get, project_id, editor_id)).model_dump(mode='json')
+            return (await workshop.action(project_id, editor_id, arguments['request'], session, source='agent')).model_dump(mode='json')
         if name == 'read_project':
             snapshot = await asyncio.to_thread(self.projects.snapshot, project_id)
             return {'project': snapshot.model_dump(mode='json'), 'models': self.availability.catalog(), 'commands': list(COMMANDS),

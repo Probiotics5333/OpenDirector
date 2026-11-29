@@ -37,6 +37,7 @@ const kindNameKeys: Record<CanvasNodeKind, MessageKey> = {
   stack: "canvasNodes.kind.stack",
   tool: "canvasNodes.kind.tool",
   external: "canvasNodes.kind.external",
+  character_workshop: "workshop.title",
 };
 
 const toolRoleKeys: Record<string, MessageKey> = {
@@ -82,7 +83,9 @@ function CanvasNodeContents({ id, data, selected }: NodeProps<CanvasFlowNode>) {
       empty={
         kind === "subject"
           ? !data.subject?.main?.src
-          : !hasAsset && !mediaPending && !data.text
+          : kind === "character_workshop"
+            ? !data.workshopSource?.src
+            : !hasAsset && !mediaPending && !data.text
       }
       busy={Boolean(activity)}
     >
@@ -95,7 +98,13 @@ function CanvasNodeContents({ id, data, selected }: NodeProps<CanvasFlowNode>) {
         <div className="cw-group-interior" />
       ) : kind === "subject" ? (
         <SubjectNodeCard id={id} data={data} actions={actions} />
-      ) : ["timeline", "stack", "tool", "external"].includes(kind) ? (
+      ) : [
+          "timeline",
+          "stack",
+          "tool",
+          "external",
+          "character_workshop",
+        ].includes(kind) ? (
         <DomainCard id={id} data={data} actions={actions} />
       ) : kind === "text" ? (
         data.assetState === "loading" ? (
@@ -350,12 +359,32 @@ function DomainCard({
       ? stackResource
       : kind === "timeline"
         ? firstClip?.resource
-        : data.src
-          ? { id, kind: "image", title: data.title, src: data.src }
-          : undefined;
+        : kind === "character_workshop"
+          ? data.workshopSource
+          : data.src
+            ? { id, kind: "image", title: data.title, src: data.src }
+            : undefined;
   return (
-    <div className={`cw-domain-card cw-domain-card-${kind}`}>
-      {(kind === "stack" || kind === "timeline" || kind === "external") && (
+    <div
+      className={`cw-domain-card cw-domain-card-${kind}`}
+      onDoubleClick={
+        kind === "character_workshop"
+          ? (event) => {
+              if (
+                (event.target as Element).closest(
+                  "button,input,textarea,select,a",
+                )
+              )
+                return;
+              event.stopPropagation();
+              actions?.edit(id);
+            }
+          : undefined
+      }
+    >
+      {["stack", "timeline", "external", "character_workshop"].includes(
+        kind,
+      ) && (
         <div className="cw-domain-card-preview">
           {resource ? (
             <ResourcePreview resource={resource} controls={false} />
@@ -373,10 +402,26 @@ function DomainCard({
                   ? t("canvasNodes.stack.hint.text")
                   : kind === "stack"
                     ? t("canvasNodes.stack.hint.resource")
-                    : t("canvasNodes.stack.hint.stage")}
+                    : kind === "character_workshop"
+                      ? t("workshop.importHint")
+                      : t("canvasNodes.stack.hint.stage")}
               </span>
             </div>
           )}
+        </div>
+      )}
+      {kind === "character_workshop" && (
+        <div className="cw-card-workshop-summary">
+          {t("workshop.overview", {
+            segments: data.workshop?.segments.length ?? 0,
+            bound:
+              data.workshop?.segments.filter((s) => s.bindings.length).length ??
+              0,
+            done:
+              data.workshop?.runs.filter(
+                (r) => r.status === "succeeded" && r.kind !== "prompt" && !r.candidateHidden,
+              ).length ?? 0,
+          })}
         </div>
       )}
       {kind === "timeline" && (
@@ -436,9 +481,7 @@ function DomainCard({
           <span>
             {stack?.nodeIds.length ? stack.activeIndex + 1 : 0} /{" "}
             {stack?.nodeIds.length ?? 0}
-            <small>
-              {member?.data.title ?? t("canvasNodes.stack.none")}
-            </small>
+            <small>{member?.data.title ?? t("canvasNodes.stack.none")}</small>
           </span>
           <TooltipButton
             label={t("canvasNodes.stack.next")}
@@ -500,7 +543,9 @@ function DomainCard({
               ? t("canvasNodes.action.manageStack")
               : kind === "tool"
                 ? t("canvasNodes.action.editParams")
-                : t("canvasNodes.action.openDirector")}
+                : kind === "character_workshop"
+                  ? t("workshop.open")
+                  : t("canvasNodes.action.openDirector")}
           <CanvasIcon name="chevronRight" size={13} />
         </button>
       )}

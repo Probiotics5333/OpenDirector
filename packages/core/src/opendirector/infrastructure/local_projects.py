@@ -71,7 +71,7 @@ def write_json(path: Path, value) -> None:
     fd, temporary = tempfile.mkstemp(prefix=".opendirector-", suffix=".tmp", dir=_json_path(path.parent))
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as stream:
-            json.dump(value, stream, ensure_ascii=False, indent=2)
+            stream.write(json.dumps(value, ensure_ascii=False, separators=(',', ':')))
             stream.flush()
             os.fsync(stream.fileno())
         _replace_json(temporary, path)
