@@ -288,6 +288,11 @@ class CreationAssets:
 
         return read
 
+    def media_file_present(self, path, asset):
+        """Cheap advisory availability for the video comparison listing."""
+        with self._pin_asset_file(path, asset) as stream:
+            return os.fstat(stream.fileno()).st_size == asset.metadata.size
+
     def _verify_media(self, stream, asset):
         try:
             def signature():
@@ -386,31 +391,53 @@ class CreationAssets:
             return png(open_image(stream.read())), asset
 
     def thumbnail(self, project_id, asset_id):
-        """A bounded, disposable image preview; always verify its source first."""
+        """A bounded, disposable image or video preview of verified bytes."""
         from PIL import Image, ImageOps
         stream, asset = self.open_media(project_id, asset_id)
         with stream:
-            if asset.kind != 'image':
-                raise ProjectError('只有图片素材支持缩略图。', 400)
-            key = asset.fingerprint
+            if asset.kind not in {'image', 'video'}:
+                raise ProjectError('只有图片和视频素材支持缩略图。', 400, code='invalid_input')
+            key = (asset.kind, asset.fingerprint)
             with self._verification_lock:
                 cached = self._thumbnails.get(key)
                 if cached is not None:
                     self._thumbnails.move_to_end(key)
                     return cached, asset
-            try:
-                with Image.open(stream) as source:
-                    source.thumbnail((480, 480))
-                    image = ImageOps.exif_transpose(source).convert('RGBA')
-                    output = BytesIO()
-                    # A non-RGB source profile cannot describe the converted RGB pixels.
-                    image.save(output, format='WEBP', quality=80,
-                        icc_profile=source.info.get('icc_profile') if source.mode in {'RGB', 'RGBA', 'P', 'PA'} else None)
-                    value = output.getvalue()
-            except (OSError, ValueError, EOFError, Image.DecompressionBombError):
-                raise ProjectError('无法读取图片素材。', 422, code='image_decode') from None
+            if asset.kind == 'video':
+                value = self._video_thumbnail(stream)
+            else:
+                try:
+                    with Image.open(stream) as source:
+                        source.thumbnail((480, 480))
+                        image = ImageOps.exif_transpose(source).convert('RGBA')
+                        output = BytesIO()
+                        image.save(output, format='WEBP', quality=80,
+                            icc_profile=source.info.get('icc_profile') if source.mode in {'RGB', 'RGBA', 'P', 'PA'} else None)
+                        value = output.getvalue()
+                except (OSError, ValueError, EOFError, Image.DecompressionBombError):
+                    raise ProjectError('无法读取图片素材。', 422, code='image_decode') from None
             with self._verification_lock:
                 self._thumbnails[key] = value
                 while len(self._thumbnails) > 64:
                     self._thumbnails.popitem(last=False)
             return value, asset
+
+    @staticmethod
+    def _video_thumbnail(stream):
+        try:
+            with TemporaryDirectory(prefix='opendirector-video-thumb-') as temporary:
+                source = Path(temporary) / 'media'
+                with source.open('wb') as destination:
+                    shutil.copyfileobj(stream, destination, length=1024 * 1024)
+                completed = subprocess.run(
+                    ['ffmpeg', '-nostdin', '-v', 'error', '-protocol_whitelist', 'file',
+                     '-threads', '1', '-i', str(source), '-map', '0:v:0', '-an',
+                     '-filter_threads', '1', '-vf', "scale='min(640,iw)':'min(640,ih)':force_original_aspect_ratio=decrease",
+                     '-frames:v', '1', '-c:v', 'libwebp', '-quality', '80', '-f', 'image2pipe', 'pipe:1'],
+                    capture_output=True, check=True, timeout=30,
+                )
+                if completed.stdout:
+                    return completed.stdout
+        except (OSError, subprocess.SubprocessError):
+            pass
+        raise ProjectError('无法生成素材预览。', 422, code='operation_rejected')

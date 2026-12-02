@@ -66,7 +66,7 @@ import { CreationAssetList } from "../CreationAssetList.tsx";
 import { CANVAS_CREATION_TOOLS } from "../creationTools";
 import { EditorModal } from "../EditorModal";
 import { GenerationHistoryPanel } from "../GenerationHistoryPanel";
-import { arrangeNodes } from "../geometry";
+import { absolutePosition, arrangeNodes } from "../geometry";
 
 import { ImageActionEditor, isImageActionTool } from "../ImageActionEditor";
 import { ImageEditor } from "../ImageEditor";
@@ -1302,10 +1302,36 @@ export function WorkspaceView({ rt, editingState, editSession }: {
           key={`${doc.id}:${versionHistory.itemId}`}
           projectId={doc.id}
           itemId={versionHistory.itemId}
+          kind={doc.nodes.find((node) => node.id === versionHistory.itemId)?.data.kind}
           readOnly={readOnly}
           anchor={versionHistory.anchor}
           preparation={versionHistory.preparation}
           onClose={() => setVersionHistory(null)}
+          exportPosition={() => {
+            const nodes = historyRef.current.present.nodes;
+            const source = nodes.find((node) => node.id === versionHistory.itemId);
+            if (!source) return center();
+            const position = absolutePosition(source, nodes);
+            let x = position.x + source.width + 40;
+            const siblings = nodes.filter((node) => !node.parentId &&
+              node.position.y < position.y + source.height + 24 &&
+              node.position.y + node.height + 24 > position.y)
+              .sort((a, b) => a.position.x - b.position.x);
+            for (const sibling of siblings) {
+              if (sibling.position.x < x + source.width + 24 &&
+                  sibling.position.x + sibling.width + 24 > x)
+                x = sibling.position.x + sibling.width + 40;
+            }
+            return { x, y: position.y };
+          }}
+          onExported={(id) => {
+            setVersionHistory(null);
+            setSelected([id]);
+            requestAnimationFrame(() => void flow.fitView({
+              nodes: [{ id }], padding: 0.7, maxZoom: 1, duration: 200,
+            }));
+            notify(t("canvasNodes.version.exported"));
+          }}
           onApplied={(referencesChanged) => {
             setVersionHistory(null);
             notify(

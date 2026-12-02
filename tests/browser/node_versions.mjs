@@ -231,7 +231,7 @@ try {
   await dialog.waitFor({ timeout: 1500 });
   await dialog.getByText("正在保存当前修改…", { exact: true }).waitFor();
   assert.equal(
-    await dialog.getByRole("button", { name: "应用到画布" }).isEnabled(),
+    await dialog.getByRole("button", { name: "应用到当前节点" }).isEnabled(),
     false,
   );
   await dialog.getByRole("button", { name: "关闭历史版本" }).click();
@@ -393,9 +393,9 @@ try {
     return receipt.jobIds[0];
   }, fixture);
   // The job was started after the modal loaded, so Apply first sees a stale basis.
-  await dialog.getByRole("button", { name: "应用到画布", exact: true }).click();
+  await dialog.getByRole("button", { name: "应用到当前节点", exact: true }).click();
   await dialog.getByRole("button", { name: "停止阻塞任务", exact: true }).waitFor();
-  assert.equal(await dialog.getByRole("button", { name: "应用到画布" }).isEnabled(), false);
+  assert.equal(await dialog.getByRole("button", { name: "应用到当前节点" }).isEnabled(), false);
   await dialog.getByRole("button", { name: "关闭历史版本" }).click();
   await page.getByRole("button", { name: "EN", exact: true }).click();
   await target.getByRole("button", { name: /version history/i }).click();
@@ -406,7 +406,7 @@ try {
   await page.getByRole("button", { name: "中文", exact: true }).click();
   await target.getByRole("button", { name: "历史版本，共 2 个" }).click();
   await dialog.getByRole("button", { name: "停止阻塞任务", exact: true }).click();
-  const applyVersion = dialog.getByRole("button", { name: "应用到画布", exact: true });
+  const applyVersion = dialog.getByRole("button", { name: "应用到当前节点", exact: true });
   await page.waitForFunction(() => {
     const button = document.querySelector(".cw-version-apply");
     return button && !button.disabled;
@@ -500,7 +500,7 @@ try {
     await dialog.getByText("历史提示词", { exact: true }).count(),
     0,
   );
-  await dialog.getByRole("button", { name: "应用到画布", exact: true }).click();
+  await dialog.getByRole("button", { name: "应用到当前节点", exact: true }).click();
   await dialog.waitFor({ state: "hidden" });
   await page.reload();
   await source.getByRole("button", { name: "历史版本，共 2 个" }).waitFor();
@@ -648,7 +648,7 @@ try {
   );
   await target.getByRole("button", { name: "历史版本，共 3 个" }).click();
   await dialog.getByRole("radio", { name: "历史版本 3", exact: true }).click();
-  await dialog.getByRole("button", { name: "应用到画布", exact: true }).click();
+  await dialog.getByRole("button", { name: "应用到当前节点", exact: true }).click();
   await dialog.waitFor({ state: "hidden" });
   await page
     .getByText(
@@ -789,17 +789,98 @@ try {
       },
       { projectId: fixture.id, itemId, kind, bytes },
     );
+    const versionTimes = {
+      "history.mp4": "2026-01-05T08:30:10Z",
+      "replacement.mp4": "2026-01-05T08:30:20Z",
+    };
+    if (kind === "video") {
+      await page.route(`**/items/${itemId}/versions`, async (route) => {
+        const response = await route.fetch();
+        const listing = await response.json();
+        listing.versions.reverse();
+        for (const version of listing.versions)
+          version.createdAt = versionTimes[version.asset.name];
+        await route.fulfill({ response, json: listing });
+      });
+    }
     await mediaNode.getByRole("button", { name: "历史版本，共 2 个" }).click();
-    await dialog.locator(kind).first().waitFor();
-    await page.waitForFunction(
-      (kind) =>
-        document.querySelector(`.cw-version-dialog ${kind}`)?.readyState >= 1,
-      kind,
-    );
+    if (kind === "video") {
+      const cards = dialog.getByRole("radio");
+      await dialog.locator(".cw-video-version-preview img").first().waitFor();
+      assert.equal(await cards.count(), 2);
+      const [first, second] = await Promise.all([
+        cards.first().boundingBox(), cards.last().boundingBox(),
+      ]);
+      assert.equal(first.y, second.y);
+      assert.ok(second.x > first.x);
+      assert.equal(await cards.first().getAttribute("aria-checked"), "true");
+      assert.equal(await dialog.locator("video").count(), 0);
+      assert.equal(await dialog.locator("time").count(), 0);
+      assert.equal(await dialog.locator(".cw-version-prompt").count(), 0);
+      await dialog.getByRole("button", { name: "显示提示词与生成参数" }).click();
+      await dialog.locator(".cw-version-prompt").waitFor();
+      await dialog.getByRole("button", { name: "隐藏提示词与生成参数" }).click();
+      const exportButton = dialog.getByRole("button", { name: "导出到画布", exact: true });
+      const downloadButton = dialog.getByRole("button", { name: "下载", exact: true });
+      await cards.first().hover();
+      await downloadButton.waitFor();
+      assert.equal(await exportButton.count(), 0);
+      await cards.last().hover();
+      await exportButton.waitFor();
+      await page.waitForFunction(() => {
+        const video = document.querySelector(".cw-video-version-preview video");
+        return video && !video.paused && video.currentTime > 0;
+      });
+      assert.equal(await dialog.locator("time").getAttribute("datetime"), versionTimes["history.mp4"]);
+      const controls = dialog.getByRole("group", { name: "视频播放控制" });
+      await controls.getByRole("button", { name: "暂停" }).click();
+      await controls.getByRole("button", { name: "播放" }).waitFor();
+      await controls.getByRole("button", { name: "播放" }).click();
+      const download = page.waitForEvent("download");
+      await downloadButton.click();
+      assert.equal((await download).suggestedFilename(), "history.mp4");
+      await cards.last().click();
+      await dialog.locator("header").hover();
+      assert.equal(await downloadButton.count(), 0);
+      assert.equal(await dialog.locator("time").count(), 0);
+      await dialog.locator("video").waitFor({ state: "detached" });
+      await page.screenshot({ path: join(tmpdir(), "opendirector-video-history-grid.png") });
+
+      await page.setViewportSize({ width: 900, height: 280 });
+      const list = dialog.locator(".cw-video-version-grid");
+      await page.waitForFunction(() => {
+        const list = document.querySelector(".cw-video-version-grid");
+        return list && list.scrollHeight > list.clientHeight;
+      });
+      const footerY = (await dialog.locator("footer").boundingBox()).y;
+      await list.evaluate((element) => { element.scrollTop = element.scrollHeight; });
+      assert.ok(await list.evaluate((element) => element.scrollTop > 0));
+      assert.equal((await dialog.locator("footer").boundingBox()).y, footerY);
+      await page.setViewportSize({ width: 1500, height: 1000 });
+    }
+    await dialog.locator(kind === "video" ? ".cw-video-version-preview img" : kind).first().waitFor();
+    if (kind === "audio") {
+      await page.waitForFunction(
+        () => document.querySelector(".cw-version-dialog audio")?.readyState >= 1,
+      );
+    }
     await dialog
-      .getByRole("button", { name: "应用到画布", exact: true })
+      .getByRole("button", { name: "应用到当前节点", exact: true })
       .click();
     await dialog.waitFor({ state: "hidden" });
+    if (kind === "video") {
+      await page.getByRole("button", { name: "EN", exact: true }).click();
+      await mediaNode.getByRole("button", { name: /version history/i }).click();
+      const english = page.getByRole("dialog", { name: "Node version history" });
+      await english.getByText("Current version", { exact: true }).waitFor();
+      assert.equal(await english.getByRole("radio").last().getAttribute("aria-checked"), "true");
+      assert.equal(await english.locator(".cw-version-entry").last().getAttribute("data-current-version"), "true");
+      await english.getByRole("button", { name: "Show prompt and settings" }).click();
+      await english.locator(".cw-version-prompt").waitFor();
+      await english.getByRole("button", { name: "Close version history" }).click();
+      await page.getByRole("button", { name: "中文", exact: true }).click();
+      await page.unroute(`**/items/${itemId}/versions`);
+    }
     if (kind === "audio") {
       await page.evaluate(
         async ({ projectId, itemId, bytes }) => {
@@ -868,7 +949,7 @@ try {
     .filter({ hasText: "模拟草稿保存失败" })
     .waitFor();
   assert.equal(
-    await dialog.getByRole("button", { name: "应用到画布" }).isEnabled(),
+    await dialog.getByRole("button", { name: "应用到当前节点" }).isEnabled(),
     false,
   );
   assert.equal(await dialog.locator(".cw-version-entry").count(), 0);
@@ -886,7 +967,8 @@ try {
         "instant dialog during draft flush; no view writes; safe dismissal and save failure",
         "single version button hidden; count includes current",
         "all versions in creation order, including current",
-        "fixed 560x210 window; multiple versions scroll with stationary footer",
+        "fixed non-video history; multiple versions scroll with stationary footer",
+        "video comparison grid, lazy posters, hover playback, collapsed bilingual details and scroll",
         "compact 1:2.8 layout and cover preview",
         "inline references preserve body position and historical asset",
         "frozen prompt and reference preview",

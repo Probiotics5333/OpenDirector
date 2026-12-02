@@ -4784,6 +4784,7 @@
                 "canvas.configure": "#/$defs/CanvasConfigureCommand",
                 "canvas.createGeneration": "#/$defs/CanvasCreateGenerationCommand",
                 "canvas.detachEditor": "#/$defs/CanvasEditorDetachCommand",
+                "canvas.exportVersion": "#/$defs/NodeVersionExportCommand",
                 "canvas.hide": "#/$defs/CanvasHideCommand",
                 "canvas.layoutPipelines": "#/$defs/CanvasLayoutPipelinesCommand",
                 "canvas.layoutRuns": "#/$defs/CanvasLayoutRunsCommand",
@@ -4917,6 +4918,9 @@
               },
               {
                 "$ref": "#/$defs/NodeVersionApplyCommand"
+              },
+              {
+                "$ref": "#/$defs/NodeVersionExportCommand"
               },
               {
                 "$ref": "#/$defs/CanvasConfigureCommand"
@@ -10831,6 +10835,98 @@
           "payload"
         ],
         "title": "NodeVersionApplyCommand",
+        "type": "object"
+      },
+      "NodeVersionExport": {
+        "additionalProperties": false,
+        "properties": {
+          "itemId": {
+            "description": "Canvas item owning the historical generated video.",
+            "format": "uuid",
+            "title": "Itemid",
+            "type": "string"
+          },
+          "asset": {
+            "$ref": "#/$defs/AssetRef",
+            "description": "Historical generated video asset."
+          },
+          "outputId": {
+            "description": "New video generation item ID.",
+            "format": "uuid",
+            "title": "Outputid",
+            "type": "string"
+          },
+          "position": {
+            "$ref": "#/$defs/Point",
+            "description": "Canvas position for the exported item."
+          }
+        },
+        "required": [
+          "itemId",
+          "asset",
+          "outputId",
+          "position"
+        ],
+        "title": "NodeVersionExport",
+        "type": "object"
+      },
+      "NodeVersionExportCommand": {
+        "additionalProperties": false,
+        "description": "Export a generated video version as an independent canvas generation item with its recorded reference media and source links.",
+        "properties": {
+          "commandId": {
+            "description": "Stable command ID for idempotent replay.",
+            "format": "uuid",
+            "title": "Commandid",
+            "type": "string"
+          },
+          "projectId": {
+            "description": "Owning project ID.",
+            "format": "uuid",
+            "title": "Projectid",
+            "type": "string"
+          },
+          "type": {
+            "const": "canvas.exportVersion",
+            "description": "Command discriminator.",
+            "title": "Type",
+            "type": "string"
+          },
+          "expectedVersions": {
+            "default": [],
+            "description": "Current versions of mutated existing objects; payload revision fields do not replace these.",
+            "items": {
+              "$ref": "#/$defs/ObjectVersion"
+            },
+            "title": "Expectedversions",
+            "type": "array"
+          },
+          "expectedPreview": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Fingerprint of the confirmed impact preview.",
+            "title": "Expectedpreview"
+          },
+          "payload": {
+            "$ref": "#/$defs/NodeVersionExport",
+            "description": "Export a generated video version as an independent canvas generation item with its recorded reference media and source links."
+          }
+        },
+        "required": [
+          "commandId",
+          "projectId",
+          "type",
+          "payload"
+        ],
+        "title": "NodeVersionExportCommand",
         "type": "object"
       },
       "ObjectQuery": {
@@ -18193,6 +18289,7 @@
             "canvas.configure": "#/$defs/CanvasConfigureCommand",
             "canvas.createGeneration": "#/$defs/CanvasCreateGenerationCommand",
             "canvas.detachEditor": "#/$defs/CanvasEditorDetachCommand",
+            "canvas.exportVersion": "#/$defs/NodeVersionExportCommand",
             "canvas.hide": "#/$defs/CanvasHideCommand",
             "canvas.layoutPipelines": "#/$defs/CanvasLayoutPipelinesCommand",
             "canvas.layoutRuns": "#/$defs/CanvasLayoutRunsCommand",
@@ -18326,6 +18423,9 @@
           },
           {
             "$ref": "#/$defs/NodeVersionApplyCommand"
+          },
+          {
+            "$ref": "#/$defs/NodeVersionExportCommand"
           },
           {
             "$ref": "#/$defs/CanvasConfigureCommand"
@@ -23490,6 +23590,7 @@
                 "canvas.configure": "#/$defs/CanvasConfigureCommand",
                 "canvas.createGeneration": "#/$defs/CanvasCreateGenerationCommand",
                 "canvas.detachEditor": "#/$defs/CanvasEditorDetachCommand",
+                "canvas.exportVersion": "#/$defs/NodeVersionExportCommand",
                 "canvas.hide": "#/$defs/CanvasHideCommand",
                 "canvas.layoutPipelines": "#/$defs/CanvasLayoutPipelinesCommand",
                 "canvas.layoutRuns": "#/$defs/CanvasLayoutRunsCommand",
@@ -23623,6 +23724,9 @@
               },
               {
                 "$ref": "#/$defs/NodeVersionApplyCommand"
+              },
+              {
+                "$ref": "#/$defs/NodeVersionExportCommand"
               },
               {
                 "$ref": "#/$defs/CanvasConfigureCommand"
@@ -29755,6 +29859,100 @@
           "payload"
         ],
         "title": "NodeVersionApplyCommand",
+        "type": "object"
+      },
+      "NodeVersionExport": {
+        "additionalProperties": false,
+        "properties": {
+          "itemId": {
+            "description": "Canvas item owning the historical generated video.",
+            "format": "uuid",
+            "title": "Itemid",
+            "type": "string"
+          },
+          "asset": {
+            "$ref": "#/$defs/AssetRef",
+            "description": "Historical generated video asset."
+          },
+          "outputId": {
+            "description": "New video generation item ID.",
+            "format": "uuid",
+            "title": "Outputid",
+            "type": "string"
+          },
+          "position": {
+            "$ref": "#/$defs/Point",
+            "description": "Canvas position for the exported item."
+          }
+        },
+        "required": [
+          "itemId",
+          "asset",
+          "outputId",
+          "position"
+        ],
+        "title": "NodeVersionExport",
+        "type": "object"
+      },
+      "NodeVersionExportCommand": {
+        "additionalProperties": false,
+        "description": "Export a generated video version as an independent canvas generation item with its recorded reference media and source links.",
+        "properties": {
+          "commandId": {
+            "description": "Stable command ID for idempotent replay.",
+            "format": "uuid",
+            "title": "Commandid",
+            "type": "string"
+          },
+          "projectId": {
+            "description": "Owning project ID.",
+            "format": "uuid",
+            "title": "Projectid",
+            "type": "string"
+          },
+          "type": {
+            "const": "canvas.exportVersion",
+            "description": "Command discriminator.",
+            "title": "Type",
+            "type": "string"
+          },
+          "expectedVersions": {
+            "default": [],
+            "description": "Current versions of mutated existing objects; payload revision fields do not replace these.",
+            "items": {
+              "$ref": "#/$defs/ObjectVersion"
+            },
+            "title": "Expectedversions",
+            "type": "array"
+          },
+          "expectedPreview": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Fingerprint of the confirmed impact preview.",
+            "title": "Expectedpreview"
+          },
+          "payload": {
+            "$ref": "#/$defs/NodeVersionExport",
+            "description": "Export a generated video version as an independent canvas generation item with its recorded reference media and source links."
+          }
+        },
+        "required": [
+          "commandId",
+          "projectId",
+          "type",
+          "expectedVersions",
+          "expectedPreview",
+          "payload"
+        ],
+        "title": "NodeVersionExportCommand",
         "type": "object"
       },
       "ObjectQuery": {
@@ -37388,6 +37586,7 @@
             "canvas.configure": "#/$defs/CanvasConfigureCommand",
             "canvas.createGeneration": "#/$defs/CanvasCreateGenerationCommand",
             "canvas.detachEditor": "#/$defs/CanvasEditorDetachCommand",
+            "canvas.exportVersion": "#/$defs/NodeVersionExportCommand",
             "canvas.hide": "#/$defs/CanvasHideCommand",
             "canvas.layoutPipelines": "#/$defs/CanvasLayoutPipelinesCommand",
             "canvas.layoutRuns": "#/$defs/CanvasLayoutRunsCommand",
@@ -37521,6 +37720,9 @@
           },
           {
             "$ref": "#/$defs/NodeVersionApplyCommand"
+          },
+          {
+            "$ref": "#/$defs/NodeVersionExportCommand"
           },
           {
             "$ref": "#/$defs/CanvasConfigureCommand"

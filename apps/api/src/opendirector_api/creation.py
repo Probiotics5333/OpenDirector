@@ -246,6 +246,8 @@ def creation_routes(projects: CreationProjects, generation=None, prompt_optimiza
             if generation is None:
                 raise ProjectError('任务服务不可用。', 503)
             receipt = await generation.execute(value, session=session)
+        elif value.type in {'canvas.applyVersion', 'canvas.exportVersion'} and x_canvas_import is None:
+            receipt = await run_in_threadpool(history.execute, value, session=session)
         else:
             receipt = await run_in_threadpool(projects.execute, value, session=session, imported_from=imported_from)
         return localized_receipt(request, receipt)

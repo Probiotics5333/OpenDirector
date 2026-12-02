@@ -5,17 +5,21 @@ import type {
   InputSnapshot,
   ObjectVersion,
   ProjectSnapshot,
+  Point,
 } from "../contracts/generated.ts";
 import {
   assetReference,
   creationClient,
   CreationCommandError,
   creationPath,
+  objectVersion,
 } from "../backend/creationClient.ts";
 import { errorMessage, request } from "../backend/api.ts";
 import { CanvasIcon } from "./CanvasIcon";
+import { VideoVersionPreview } from "./VideoVersionPreview";
 import { NodeVersionComposer } from "./NodeVersionComposer";
 import "./generation-composer.css";
+import "./node-editors.css";
 import "./node-version-history.css";
 import { useT } from "../i18n/I18nProvider.tsx";
 
@@ -38,13 +42,25 @@ interface VersionListing {
   eventCursor: number;
 }
 
-async function readVersions(projectId: string, itemId: string, signal?: AbortSignal) {
+async function readVersions(
+  projectId: string,
+  itemId: string,
+  video: boolean,
+  signal?: AbortSignal,
+) {
   const value = await request<VersionListing>(
     `${creationPath(projectId)}/items/${itemId}/versions`,
     { signal },
   );
-  // The service lists newest first. Keep the display in creation order.
-  return { ...value, versions: [...value.versions].reverse() };
+  if (!video) return { ...value, versions: [...value.versions].reverse() };
+  const recordedTime = (version: NodeVersion) => {
+    const time = Date.parse(version.createdAt ?? "");
+    return Number.isFinite(time) ? time : Number.MIN_SAFE_INTEGER;
+  };
+  return {
+    ...value,
+    versions: [...value.versions].sort((a, b) => recordedTime(b) - recordedTime(a)),
+  };
 }
 
 /** One inventory request per content change, never per node or pointer movement. */
@@ -210,14 +226,20 @@ export function NodeVersionHistory({
   readOnly = false,
   onClose,
   onApplied,
+  onExported,
+  exportPosition,
+  kind,
 }: {
   projectId: string;
   itemId: string;
+  kind?: string;
   anchor: DOMRect;
   preparation: Promise<void>;
   readOnly?: boolean;
   onClose: () => void;
   onApplied: (referencesChanged: boolean) => void;
+  onExported: (nodeId: string) => void;
+  exportPosition: () => Point;
 }) {
   const t = useT();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -234,12 +256,16 @@ export function NodeVersionHistory({
   const [listing, setListing] = useState<VersionListing>();
   const [preparing, setPreparing] = useState(true);
   const [selected, setSelected] = useState("");
+  const [previewing, setPreviewing] = useState<string>();
+  const [showDetails, setShowDetails] = useState(false);
+  const video = kind === "video";
   const [error, setError] = useState("");
-  const [operation, setOperation] = useState<"apply" | "stop" | null>(null);
+  const [operation, setOperation] = useState<"apply" | "stop" | "export" | null>(null);
   const busy = operation !== null;
   const blockingJobIds = listing?.blockingJobIds ?? [];
   const [stale, setStale] = useState(false);
   const pending = useRef(false);
+  const exportRequests = useRef(new Map<string, { outputId: string; position: Point }>());
   const alive = useRef(true);
   useEffect(() => {
     alive.current = true;
@@ -262,7 +288,7 @@ export function NodeVersionHistory({
       .then(() => {
         abort.signal.throwIfAborted();
         setPreparing(false);
-        return readVersions(projectId, itemId, abort.signal);
+        return readVersions(projectId, itemId, video, abort.signal);
       })
       .then((value) => {
         if (abort.signal.aborted) return;
@@ -270,19 +296,20 @@ export function NodeVersionHistory({
         setSelected((id) =>
           value.versions.some((version) => version.asset.id === id)
             ? id
-            : (value.versions[0]?.asset.id ?? ""),
+            : ((video ? value.currentAssetId : null) ?? value.versions[0]?.asset.id ?? ""),
         );
       })
       .catch((reason) => {
         if (!abort.signal.aborted) setError(errorMessage(reason));
       });
     return () => abort.abort();
-  }, [projectId, itemId, preparation]);
+  }, [projectId, itemId, preparation, video]);
   const apply = async () => {
     const version = listing?.versions.find((row) => row.asset.id === selected);
     if (!listing || !version || pending.current || stale || blockingJobIds.length) return;
     pending.current = true;
     setOperation("apply");
+    setPreviewing(undefined);
     setError("");
     try {
       await creationClient(projectId).command(
@@ -300,7 +327,7 @@ export function NodeVersionHistory({
         // A task may have started after the version list was read.
         const latest = reason instanceof CreationCommandError &&
           reason.receipt.issues.some((issue) => issue.code === "revision_conflict")
-          ? await readVersions(projectId, itemId).catch(() => undefined)
+          ? await readVersions(projectId, itemId, video).catch(() => undefined)
           : undefined;
         if (!alive.current) return;
         if (latest?.blockingJobIds?.length) setListing(latest);
@@ -309,6 +336,32 @@ export function NodeVersionHistory({
           setStale(true);
         }
       }
+    } finally {
+      pending.current = false;
+      if (alive.current) setOperation(null);
+    }
+  };
+  const exportVersion = async (version: NodeVersion) => {
+    if (!listing || readOnly || pending.current || !version.available || !version.inputSnapshot) return;
+    const assetId = version.asset.id;
+    const placement = exportRequests.current.get(assetId) ?? {
+      outputId: crypto.randomUUID(), position: exportPosition(),
+    };
+    exportRequests.current.set(assetId, placement);
+    pending.current = true;
+    setOperation("export");
+    setError("");
+    try {
+      await creationClient(projectId).command(
+        "canvas.exportVersion",
+        { itemId, asset: assetReference(version.asset), ...placement },
+        [objectVersion("canvas_item", listing.item), objectVersion("asset", version.asset)],
+      );
+      exportRequests.current.delete(assetId);
+      if (alive.current) onExported(placement.outputId);
+    } catch (reason) {
+      if (reason instanceof CreationCommandError) exportRequests.current.delete(assetId);
+      if (alive.current) setError(errorMessage(reason));
     } finally {
       pending.current = false;
       if (alive.current) setOperation(null);
@@ -330,7 +383,7 @@ export function NodeVersionHistory({
     } finally {
       if (alive.current) {
         try {
-          const latest = await readVersions(projectId, itemId);
+          const latest = await readVersions(projectId, itemId, video);
           if (alive.current) {
             setListing(latest);
             setStale(false);
@@ -350,20 +403,23 @@ export function NodeVersionHistory({
   const close = () => {
     if (!pending.current) onClose();
   };
-  const width = Math.min(560, viewport.width - 32);
-  const height = Math.min(210, viewport.height - 32);
-  const left = Math.max(
-    16,
-    Math.min(anchor.right + 12, viewport.width - width - 16),
-  );
-  const top = Math.max(16, Math.min(anchor.top, viewport.height - height - 16));
+  const width = Math.min(video ? 960 : 560, viewport.width - 32);
+  const height = Math.min(video ? 690 : 210, viewport.height - 32);
+  const left = video
+    ? (viewport.width - width) / 2
+    : Math.max(16, Math.min(anchor.right + 12, viewport.width - width - 16));
+  const top = video
+    ? (viewport.height - height) / 2
+    : Math.max(16, Math.min(anchor.top, viewport.height - height - 16));
   const current = listing?.versions.find((row) => row.asset.id === selected);
   return (
     <dialog
       ref={dialog}
-      className="cw-version-dialog nodrag nopan nowheel"
+      className={`cw-version-dialog nodrag nopan nowheel${video ? " is-video-history" : ""}`}
       aria-label={t("canvasNodes.version.aria")}
-      style={{ left, top, width, height }}
+      style={video
+        ? { width, maxHeight: height, inset: 0, margin: "auto" }
+        : { left, top, width, height }}
       onCancel={(event) => {
         event.preventDefault();
         close();
@@ -404,15 +460,17 @@ export function NodeVersionHistory({
           </small>
         </div>
         <button
+          className="cw-version-close"
+          type="button"
           aria-label={t("canvasNodes.version.close")}
           disabled={busy}
           onClick={close}
         >
-          <CanvasIcon name="close" size={14} />
+          <CanvasIcon name="close" />
         </button>
       </header>
       <div
-        className="cw-version-list"
+        className={`cw-version-list${video ? " cw-video-version-grid" : ""}`}
         role="radiogroup"
         aria-label={t("canvasNodes.version.select")}
         aria-busy={!listing || busy}
@@ -422,34 +480,51 @@ export function NodeVersionHistory({
         )}
         {listing?.versions.map((version, index) => {
           const chosen = selected === version.asset.id;
+          const label = t("canvasNodes.version.item", { index: index + 1 });
+          const select = () => { if (!busy) setSelected(version.asset.id); };
+          const isCurrent = version.asset.id === listing.currentAssetId;
           return (
             <article
               key={version.asset.id}
               className={`cw-version-entry${chosen ? " is-selected" : ""}`}
-              role="radio"
-              aria-label={t("canvasNodes.version.item", {
-                index: index + 1,
-              })}
               data-version-asset-id={version.asset.id}
-              data-current-version={version.asset.id === listing.currentAssetId}
-              aria-checked={chosen}
-              aria-disabled={busy}
-              tabIndex={busy ? -1 : 0}
-              onClick={() => {
-                if (!busy) setSelected(version.asset.id);
-              }}
-              onKeyDown={(event) => {
-                if (
-                  event.target === event.currentTarget &&
-                  !busy &&
-                  (event.key === "Enter" || event.key === " ")
-                ) {
-                  event.preventDefault();
-                  setSelected(version.asset.id);
-                }
-              }}
+              data-current-version={isCurrent}
+              {...(!video && {
+                role: "radio",
+                "aria-label": label,
+                "aria-checked": chosen,
+                "aria-disabled": busy,
+                tabIndex: busy ? -1 : 0,
+                onClick: select,
+                onKeyDown: (event: React.KeyboardEvent<HTMLElement>) => {
+                  if (event.target === event.currentTarget && !busy &&
+                      (event.key === "Enter" || event.key === " ")) {
+                    event.preventDefault();
+                    select();
+                  }
+                },
+              })}
             >
-              <VersionDetails projectId={projectId} version={version} />
+              {video ? (
+                <VideoVersionPreview
+                  projectId={projectId}
+                  version={version}
+                  isCurrent={isCurrent}
+                  label={label}
+                  chosen={chosen}
+                  busy={busy}
+                  onSelect={select}
+                  onExport={readOnly ? undefined : () => void exportVersion(version)}
+                  active={previewing === version.asset.id}
+                  onPreview={(play) => {
+                    if (!busy || !play)
+                      setPreviewing((id) => play ? version.asset.id
+                        : id === version.asset.id ? undefined : id);
+                  }}
+                />
+              ) : (
+                <VersionDetails projectId={projectId} version={version} />
+              )}
             </article>
           );
         })}
@@ -459,8 +534,26 @@ export function NodeVersionHistory({
           {error || t("canvasNodes.version.blockingJobs")}
         </p>
       )}
+      {video && showDetails && current && (
+        <section className="cw-video-version-details" id="cw-video-version-details">
+          <NodeVersionComposer projectId={projectId} version={current} />
+        </section>
+      )}
       <footer>
-        <small>{t("canvasNodes.version.hint")}</small>
+        {video && current ? (
+          <button
+            className="cw-video-version-details-toggle"
+            aria-expanded={showDetails}
+            aria-controls={showDetails ? "cw-video-version-details" : undefined}
+            disabled={busy}
+            onClick={() => setShowDetails((open) => !open)}
+          >
+            <CanvasIcon name="sliders" size={14} />
+            {t(showDetails ? "canvasNodes.version.hideDetails" : "canvasNodes.version.details")}
+          </button>
+        ) : (
+          <small>{t("canvasNodes.version.hint")}</small>
+        )}
         <div>
           {blockingJobIds.length > 0 && !readOnly && (
             <button
@@ -474,6 +567,7 @@ export function NodeVersionHistory({
           )}
           <button
             className="cw-version-apply"
+            title={video ? t("canvasNodes.version.hint") : undefined}
             disabled={
               readOnly || busy || stale || blockingJobIds.length > 0 ||
               !current?.available || listing?.item.locked

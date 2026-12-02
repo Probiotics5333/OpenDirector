@@ -312,6 +312,13 @@ class SpecPromptWrite(Contract):
     promptContent: tuple[PromptPart, ...] | None = Field(default=None, description='Structured prompt text and reference tokens.')
 
 
+class NodeVersionExport(Contract):
+    itemId: UUID = Field(description='Canvas item owning the historical generated video.')
+    asset: AssetRef = Field(description='Historical generated video asset.')
+    outputId: UUID = Field(description='New video generation item ID.')
+    position: Point = Field(description='Canvas position for the exported item.')
+
+
 class SpecWrite(Contract):
     spec: GenerationSpec = Field(description='Complete configuration with its current revision; the server increments it on commit. For updates, read the current spec, preserve unedited fields and submit its current expected version. Accepted job snapshots never change.')
 
@@ -418,6 +425,8 @@ class CommandBase(Contract):
                 required.append(('canvas_item', payload.outputId))
         elif self.type in {'canvas.update', 'canvas.hide', 'canvas.materialize', 'canvas.applyEdit', 'canvas.configure', 'canvas.attachEditor', 'canvas.detachEditor', 'canvas.applyVersion'}:
             required = [('canvas_item', payload.itemId)]
+        elif self.type == 'canvas.exportVersion':
+            required = [('canvas_item', payload.itemId), ('asset', payload.asset.assetId)]
         elif self.type == 'canvas.move':
             required = [('canvas_item', item.itemId) for item in payload.items]
         elif self.type == 'asset.updateMetadata':
@@ -473,6 +482,7 @@ _COMMANDS = (
     ('PipelineRetryCommand', 'pipeline.retry', PipelineRetry, 'Retry failed or skipped steps of a settled Pipeline execution while reusing succeeded steps.'),
     ('PipelineAdoptCommand', 'pipeline.adopt', PipelineAdopt, 'Adopt a candidate job for an awaiting Pipeline step and continue downstream execution.'),
     ('NodeVersionApplyCommand', 'canvas.applyVersion', NodeVersionApply, 'Apply a historical asset version and its reference policy to a canvas item.'),
+    ('NodeVersionExportCommand', 'canvas.exportVersion', NodeVersionExport, 'Export a generated video version as an independent canvas generation item with its recorded reference media and source links.'),
     ('CanvasConfigureCommand', 'canvas.configure', CanvasConfigure, 'Bind a generation configuration to a canvas item.'),
     ('CanvasEditorAttachCommand', 'canvas.attachEditor', CanvasEditorAttach, 'Attach an editor document to a canvas item.'),
     ('CanvasEditorDetachCommand', 'canvas.detachEditor', CanvasEditorAttach, 'Detach an editor document from a canvas item.'),

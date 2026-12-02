@@ -216,6 +216,7 @@ Select a node, then choose an action from its toolbar.
 
 - **Images**: Crop, rotate, flip, adjust colors, work with layers, add text, shapes, or annotations, and edit selections.
 - **Video and audio**: Extract frames, trim, extract audio tracks, and process clips.
+  To compare video results, open the node history and hover over a video to reveal playback controls and when generation started. Video versions are listed newest first. Use **Download** on the preview to save the original video. **Export to canvas** creates a video generation node with the recorded settings and reference connections, pinned to the media used for that version. Select a version to **Show prompt and settings** or **Apply to current node**. Additional results from the same batch appear in the node history.
   Use the version button at the top right of a node to apply an earlier version. If a generation job blocks the change, choose **Stop blocking jobs** in the history panel, then apply the version. Previously generated results remain available.
   When trimming a video, choose WebM (the default) or MP4 under **Output format**. Choose MP4 if your model requires MP4 reference video.
 - **AI tools**: Extend images, erase content, remove backgrounds, edit images with AI, upscale, and more. Availability depends on the connected models.

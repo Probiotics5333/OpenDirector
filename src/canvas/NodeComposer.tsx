@@ -5,7 +5,9 @@ import { SearchableSelect } from "./SearchableSelect";
 import { providerLabel } from "./providerPresets";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { assetSource } from "../backend/assetSource.ts";
 import {
+  assetKind,
   normalizeContent,
   presetOnlyContent,
   type ReferenceContent,
@@ -416,6 +418,16 @@ export function NodeComposer({
     incomingCount: incomingNodes.length,
     mode,
   });
+  const fixedReferences = mode === "video" ? referenceControls?.pinned : undefined;
+  const promptContent = selectedNode.data.promptContent;
+  const fixedReferenceIds = fixedReferences?.length && promptContent
+    ? new Set(promptContent.flatMap((part) =>
+        part.type === "reference" && part.binding === "asset" ? [part.referenceId] : [],
+      ))
+    : undefined;
+  const visibleFixedReferences = fixedReferences?.filter((asset) =>
+    !fixedReferenceIds || fixedReferenceIds.has(asset.referenceId),
+  ) ?? [];
   const followsReference = Boolean(
     config && hasMusicReference(settings, incomingNodes, config),
   );
@@ -753,19 +765,21 @@ export function NodeComposer({
             )}
           </div>
         )}
-        {referenceVisibility.showStrip && (
+        {(referenceVisibility.showStrip || visibleFixedReferences.length > 0) && (
           <div className="cw-reference-strip">
-            <TooltipButton
-              type="button"
-              className="cw-add-reference"
-              disabled={running || optimizing}
-              onClick={() => mentions.current?.openUpload()}
-              aria-label={t("generation.reference.add")}
-              label={t("generation.reference.add")}
-            >
-              <CanvasIcon name="plus" size={20} />
-            </TooltipButton>
-            {incomingNodes.map((node) => (
+            {referenceVisibility.showStrip && (
+              <TooltipButton
+                type="button"
+                className="cw-add-reference"
+                disabled={running || optimizing}
+                onClick={() => mentions.current?.openUpload()}
+                aria-label={t("generation.reference.add")}
+                label={t("generation.reference.add")}
+              >
+                <CanvasIcon name="plus" size={20} />
+              </TooltipButton>
+            )}
+            {referenceVisibility.showStrip && incomingNodes.map((node) => (
               <ReferenceThumbnail
                 key={node.id}
                 node={node}
@@ -779,6 +793,21 @@ export function NodeComposer({
                   role: generationReferenceRole(node, t),
                   title: node.data.title,
                 })}${referenceIssue(node) ? ` · ${referenceIssue(node)}` : ""}`}
+              />
+            ))}
+            {referenceControls && visibleFixedReferences.map((asset) => (
+              <ReferenceThumbnail
+                key={asset.referenceId}
+                media={{
+                  name: asset.name,
+                  kind: assetKind(asset),
+                  imageSrc: assetSource(referenceControls.projectId, asset.id),
+                }}
+                title={`${asset.name} ${t("assistant.reference.pinned")}`}
+                disabled={running || optimizing}
+                removalDisabled={running || optimizing}
+                onInsert={() => mentions.current?.insertPinned(asset)}
+                onRemove={() => mentions.current?.removePinned(asset.referenceId)}
               />
             ))}
           </div>

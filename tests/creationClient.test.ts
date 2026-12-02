@@ -110,6 +110,38 @@ test("history reads coalesce per cursor, invalidate after changes and retry fail
   }
 });
 
+test("a full projection refresh does not wait for an older history snapshot", async () => {
+  const original = globalThis.fetch;
+  const snapshot = empty();
+  const client = new CreationClient(snapshot.project.id);
+  let releaseVersion!: (response: Response) => void;
+  const versionResponse = new Promise<Response>((resolve) => { releaseVersion = resolve; });
+  const requests: string[] = [];
+  client.install(snapshot);
+  globalThis.fetch = async (input) => {
+    const url = String(input);
+    requests.push(url);
+    return url.endsWith("/canvas")
+      ? Response.json({ snapshot: { ...snapshot, eventCursor: 3 }, edges: [] })
+      : versionResponse;
+  };
+  try {
+    const historyRead = client.refresh(2, true);
+    const duplicateHistoryRead = client.refresh(2, true);
+    const fullRead = client.refresh();
+    releaseVersion(Response.json({ ...snapshot, eventCursor: 2 }));
+    const [, , refreshed] = await Promise.all([historyRead, duplicateHistoryRead, fullRead]);
+    assert.equal(refreshed.eventCursor, 3);
+    assert.equal(client.snapshot.eventCursor, 3);
+    assert.equal(requests.length, 2);
+    assert.ok(requests[0]?.endsWith(`/projects/${snapshot.project.id}`));
+    assert.ok(requests[1]?.endsWith("/canvas"));
+  } finally {
+    globalThis.fetch = original;
+    client.close();
+  }
+});
+
 test("rapid undo gestures choose consecutive targets and fresh revisions in the command queue", async () => {
   const original = globalThis.fetch;
   let snapshot = empty();
