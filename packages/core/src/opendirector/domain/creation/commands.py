@@ -482,7 +482,7 @@ _COMMANDS = (
     ('PipelineRetryCommand', 'pipeline.retry', PipelineRetry, 'Retry failed or skipped steps of a settled Pipeline execution while reusing succeeded steps.'),
     ('PipelineAdoptCommand', 'pipeline.adopt', PipelineAdopt, 'Adopt a candidate job for an awaiting Pipeline step and continue downstream execution.'),
     ('NodeVersionApplyCommand', 'canvas.applyVersion', NodeVersionApply, 'Apply a historical asset version and its reference policy to a canvas item.'),
-    ('NodeVersionExportCommand', 'canvas.exportVersion', NodeVersionExport, 'Export a generated video version as an independent canvas generation item with its recorded reference media and source links.'),
+    ('NodeVersionExportCommand', 'canvas.exportVersion', NodeVersionExport, 'Export a generated video version to a new generation node with its reference assets and source links.'),
     ('CanvasConfigureCommand', 'canvas.configure', CanvasConfigure, 'Bind a generation configuration to a canvas item.'),
     ('CanvasEditorAttachCommand', 'canvas.attachEditor', CanvasEditorAttach, 'Attach an editor document to a canvas item.'),
     ('CanvasEditorDetachCommand', 'canvas.detachEditor', CanvasEditorAttach, 'Detach an editor document from a canvas item.'),

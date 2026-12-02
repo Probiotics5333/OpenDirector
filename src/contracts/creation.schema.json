@@ -10872,7 +10872,7 @@
       },
       "NodeVersionExportCommand": {
         "additionalProperties": false,
-        "description": "Export a generated video version as an independent canvas generation item with its recorded reference media and source links.",
+        "description": "Export a generated video version to a new generation node with its reference assets and source links.",
         "properties": {
           "commandId": {
             "description": "Stable command ID for idempotent replay.",
@@ -10917,7 +10917,7 @@
           },
           "payload": {
             "$ref": "#/$defs/NodeVersionExport",
-            "description": "Export a generated video version as an independent canvas generation item with its recorded reference media and source links."
+            "description": "Export a generated video version to a new generation node with its reference assets and source links."
           }
         },
         "required": [
@@ -29896,7 +29896,7 @@
       },
       "NodeVersionExportCommand": {
         "additionalProperties": false,
-        "description": "Export a generated video version as an independent canvas generation item with its recorded reference media and source links.",
+        "description": "Export a generated video version to a new generation node with its reference assets and source links.",
         "properties": {
           "commandId": {
             "description": "Stable command ID for idempotent replay.",
@@ -29941,7 +29941,7 @@
           },
           "payload": {
             "$ref": "#/$defs/NodeVersionExport",
-            "description": "Export a generated video version as an independent canvas generation item with its recorded reference media and source links."
+            "description": "Export a generated video version to a new generation node with its reference assets and source links."
           }
         },
         "required": [
