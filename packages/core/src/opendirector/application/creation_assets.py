@@ -7,6 +7,7 @@ import shutil
 from tempfile import TemporaryDirectory
 from pathlib import Path
 from threading import Lock
+from time import monotonic
 from uuid import UUID, uuid5
 
 from opendirector.domain.creation.assets import Asset, AssetDownloadFile, AssetDownloadReceipt, AssetProvenance
@@ -20,6 +21,10 @@ from opendirector.ports.files import (
     AssetFileWrite, CHUNK_BYTES, MAX_CREATION_TEXT_BYTES, copy_verified_asset, stream_identity,
 )
 from opendirector.ports.gateway import gateway
+
+
+VIDEO_THUMBNAIL_TIMEOUT = 30
+VIDEO_THUMBNAIL_COPY_LIMIT = 16 * 1024 * 1024
 
 
 class CreationAssets:
@@ -424,20 +429,45 @@ class CreationAssets:
 
     @staticmethod
     def _video_thumbnail(stream):
+        deadline = monotonic() + VIDEO_THUMBNAIL_TIMEOUT
+        input_options = ['ffmpeg', '-nostdin', '-v', 'error']
+        output_options = [
+            '-map', '0:v:0', '-an', '-filter_threads', '1',
+            '-vf', "scale='min(640,iw)':'min(640,ih)':force_original_aspect_ratio=decrease",
+            '-frames:v', '1', '-c:v', 'libwebp', '-quality', '80', '-f', 'image2pipe', 'pipe:1',
+        ]
+
+        def render(protocol, source, stdin=None):
+            remaining = deadline - monotonic()
+            if remaining <= 0:
+                raise TimeoutError
+            return subprocess.run(
+                [*input_options, '-protocol_whitelist', protocol, '-threads', '1', '-i', source, *output_options],
+                stdin=stdin, capture_output=True, check=True, timeout=remaining,
+            ).stdout
+
         try:
-            with TemporaryDirectory(prefix='opendirector-video-thumb-') as temporary:
-                source = Path(temporary) / 'media'
-                with source.open('wb') as destination:
-                    shutil.copyfileobj(stream, destination, length=1024 * 1024)
-                completed = subprocess.run(
-                    ['ffmpeg', '-nostdin', '-v', 'error', '-protocol_whitelist', 'file',
-                     '-threads', '1', '-i', str(source), '-map', '0:v:0', '-an',
-                     '-filter_threads', '1', '-vf', "scale='min(640,iw)':'min(640,ih)':force_original_aspect_ratio=decrease",
-                     '-frames:v', '1', '-c:v', 'libwebp', '-quality', '80', '-f', 'image2pipe', 'pipe:1'],
-                    capture_output=True, check=True, timeout=30,
-                )
-                if completed.stdout:
-                    return completed.stdout
+            if os.name != 'nt':
+                content = render('file', '/dev/fd/0', stream)
+            else:
+                try:
+                    content = render('fd', 'fd:', stream)
+                except subprocess.CalledProcessError:
+                    if os.fstat(stream.fileno()).st_size > VIDEO_THUMBNAIL_COPY_LIMIT or monotonic() >= deadline:
+                        raise
+                    stream.seek(0)
+                    remaining = VIDEO_THUMBNAIL_COPY_LIMIT
+                    with TemporaryDirectory(prefix='opendirector-video-thumb-') as temporary:
+                        source = Path(temporary) / 'media'
+                        with source.open('wb') as destination:
+                            while chunk := stream.read(min(CHUNK_BYTES, remaining + 1)):
+                                if len(chunk) > remaining or monotonic() >= deadline:
+                                    raise OSError
+                                destination.write(chunk)
+                                remaining -= len(chunk)
+                        content = render('file', str(source))
+            if content:
+                return content
         except (OSError, subprocess.SubprocessError):
             pass
         raise ProjectError('无法生成素材预览。', 422, code='operation_rejected')
