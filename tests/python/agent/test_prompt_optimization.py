@@ -16,12 +16,77 @@ import pytest
 
 from opendirector.application.prompt_optimization import SKILLS
 from opendirector.agent import prompt_rewrite
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize('runtime', ['codex', 'claude'])
+async def test_harness_mounts_the_original_clip_with_a_local_file_reference(runtime, monkeypatch, tmp_path):
+    clip_bytes = b'fixture bytes handed to the video reader'
+    monkeypatch.setenv('OPENDIRECTOR_TEMP_DIR', str(tmp_path))
+    monkeypatch.setattr(prompt_rewrite, 'cli_args', lambda _: ['fixture-cli'])
+    monkeypatch.setattr(prompt_rewrite.native, 'codex_isolation_flags', lambda _: ())
+
+    async def spawn(*args, cwd, **_):
+        clip = cwd / 'source.mp4'
+        assert clip.read_bytes() == clip_bytes
+        if runtime == 'codex':
+            assert 'mcp_servers.workshop_video.enabled_tools=["inspect_clip"]' in args
+            assert 'mcp_servers.workshop_video.tools.inspect_clip.approval_mode="approve"' in args
+            tool_args = next(arg for arg in args if arg.startswith('mcp_servers.workshop_video.args='))
+            assert json.loads(tool_args.split('=', 1)[1])[-1] == str(clip)
+            result = b'{"type":"item.completed","item":{"type":"agent_message","text":"ok"}}\n{"type":"turn.completed"}'
+        else:
+            config = json.loads(args[args.index('--mcp-config') + 1])
+            assert config['mcpServers']['workshop_video']['args'][-1] == str(clip)
+            assert 'mcp__workshop_video__inspect_clip' in args
+            result = b'{"type":"result","subtype":"success","result":"ok"}'
+
+        async def communicate(data):
+            text = data.decode()
+            if runtime == 'claude':
+                text = json.loads(text)['message']['content'][0]['text']
+            assert str(clip) in text and 'inspect_clip' in text
+            (cwd / 'clip-inspected').touch()
+            return result, b''
+
+        return SimpleNamespace(communicate=communicate, returncode=0)
+
+    async def terminate(*_, **__):
+        pass
+
+    monkeypatch.setattr(prompt_rewrite.asyncio, 'create_subprocess_exec', spawn)
+    monkeypatch.setattr(prompt_rewrite, 'terminate', terminate)
+    parts = [{'type': 'video_url', 'video_url': {'url': 'data:video/mp4;base64,' + base64.b64encode(clip_bytes).decode()}}]
+    assert await prompt_rewrite.rewrite(runtime, 'fixture-model', 'auto',
+        [{'role': 'system', 'content': 'Analyze this clip.'}, {'role': 'user', 'content': parts}]) == 'ok'
 from opendirector.domain.projects import ProjectError
 from opendirector.infrastructure.local_projects import LocalProjects
 from opendirector.infrastructure.model_configs import ModelConfigs
 from opendirector.integrations.chat_completions import ChatCompletions
-from opendirector.installation import builtin_skills
+from opendirector.installation import H3_IMAGE_PROMPT_SKILL, builtin_skills, h3_image_prompt_guidance
 from opendirector_api.main import create_app
+
+
+@pytest.mark.anyio
+async def test_codex_reports_account_model_rejection(monkeypatch):
+    monkeypatch.setattr(prompt_rewrite, 'cli_args', lambda _: ['fixture-cli'])
+    monkeypatch.setattr(prompt_rewrite.native, 'codex_isolation_flags', lambda _: ())
+
+    async def communicate(_):
+        return (b'{"type":"error","message":"The fixture model is not supported when using Codex with a ChatGPT account."}', b'')
+
+    async def spawn(*args, **kwargs):
+        return SimpleNamespace(returncode=1, communicate=communicate)
+
+    async def terminate(*args, **kwargs):
+        pass
+
+    monkeypatch.setattr(prompt_rewrite.asyncio, 'create_subprocess_exec', spawn)
+    monkeypatch.setattr(prompt_rewrite, 'terminate', terminate)
+    with pytest.raises(ProjectError) as failure:
+        await prompt_rewrite.rewrite('codex', 'fixture-model', 'auto',
+            [{'role': 'system', 'content': 'Edit text.'}, {'role': 'user', 'content': 'Text'}])
+    assert failure.value.code == 'prompt_optimization_cli_model'
 
 
 @pytest.mark.merge
@@ -121,6 +186,85 @@ def test_rewrite_uses_actual_project_assets_and_h3_skill_without_generating(tmp_
         assert response.json()['prompt'] == 'Native model prompt with [[OD_REF_1]].'
         assert len(received) == 3
         assert c.get(root).json() == before
+
+
+@pytest.mark.merge
+@pytest.mark.parametrize(('url', 'model', 'connection_type'), [
+    ('https://api.minimax.cn/v1', 'MiniMax-H3-Image-Highspeed', 'api'),
+    ('http://127.0.0.1:12345/v1', 'MiniMaxAI/MiniMax-H3-Image', 'self_hosted'),
+])
+def test_h3_image_draft_selects_the_mode_guide_and_keeps_picture_order(tmp_path, url, model, connection_type):
+    received = []
+
+    def chat(request):
+        payload = json.loads(request.content)
+        received.append(payload)
+        answer = 'Keep the scene in [[OD_REF_1]] and use the material of <Picture 2>.' if len(received) == 2 else 'A quiet room.'
+        delta = {'choices': [{'delta': {'content': answer}, 'finish_reason': 'stop'}]}
+        return httpx.Response(200, text=f'data: {json.dumps(delta)}\n\ndata: [DONE]\n\n')
+
+    local = LocalProjects(tmp_path)
+    configs = ModelConfigs(tmp_path)
+    configs.save('agent', 'http://127.0.0.1:12345/v1', 'vision', '', auth_mode='none',
+                 input_modalities=['text', 'image'])
+    image = configs.save('image', url, model, 'test-key', connection_type=connection_type, protocol='openai')
+    project, node, spec = map(str, (uuid4() for _ in range(3)))
+    root = f'/api/creation/projects/{project}'
+    app = create_app(local, chat_provider=ChatCompletions(httpx.MockTransport(chat)))
+    with TestClient(app, headers={'X-OpenDirector-Request': '1', 'X-OpenDirector-Session': str(uuid4())}) as client:
+        def command(kind, payload):
+            response = client.post(root + '/commands', json=dict(type=kind, projectId=project,
+                                   commandId=str(uuid4()), payload=payload))
+            assert response.status_code == 200 and response.json()['status'] == 'applied', response.text
+
+        command('project.create', {'name': 'H3 Image prompt optimization'})
+        assert client.post(root + '/open').status_code == 200
+        command('creation.batch', {'operations': [
+            {'type': 'generationSpec.create', 'payload': {'spec': {'id': spec, 'projectId': project,
+             'kind': 'image', 'purpose': 'generation', 'modelConfigId': image['id'],
+             'parameters': {'aspectRatio': '3:2'}}}},
+            {'type': 'canvas.show', 'payload': {'item': {'id': node, 'projectId': project, 'kind': 'image',
+             'position': {'x': 0, 'y': 0}, 'binding': {'role': 'generation',
+             'objectRef': {'objectType': 'generation_spec', 'id': spec}}}}},
+        ]})
+        endpoint = root + f'/items/{node}/optimize-prompt'
+        response = client.post(endpoint, json={'prompt': 'A quiet room'})
+        assert response.status_code == 200 and response.json()['skill'] == H3_IMAGE_PROMPT_SKILL
+        assert h3_image_prompt_guidance(editing=False) in received[0]['messages'][0]['content']
+        assert '# Reference-image editing' not in received[0]['messages'][0]['content']
+        assert '"aspectRatio": "3:2"' in received[0]['messages'][1]['content']
+
+        for name, color in (('material.png', 'red'), ('base.png', 'blue')):
+            with BytesIO() as buf:
+                Image.new('RGB', (192, 128), color).save(buf, format='PNG')
+                upload = str(uuid4())
+                assert client.put(root + f'/uploads/{upload}', content=buf.getvalue(),
+                                  headers={'X-Asset-Name': name}).status_code == 200
+            command('asset.import', {'uploadHandle': upload, 'name': name, 'expectedKind': 'image'})
+        assets = {asset['name']: asset for asset in client.get(root).json()['assets']}
+        ids = {}
+        operations = []
+        for index, name in enumerate(('material.png', 'base.png')):
+            asset = assets[name]
+            ids[name] = str(uuid4())
+            operations.append({'type': 'reference.add', 'payload': {'reference': {
+                'id': ids[name], 'projectId': project, 'targetSpecId': spec, 'binding': 'pinned', 'order': index,
+                'source': {k: asset[k] for k in ('kind', 'revision', 'fingerprint')} | {'assetId': asset['id']}}}})
+        command('creation.batch', {'operations': operations})
+        before = client.get(root).json()
+        response = client.post(endpoint, json={'prompt': 'Edit [[OD_REF_1]]', 'inlineReferences': [ids['base.png']]})
+        assert response.status_code == 200, response.text
+        assert response.json()['skill'] == H3_IMAGE_PROMPT_SKILL
+        assert response.json()['prompt'].count('[[OD_REF_1]]') == 1
+        messages = received[-1]['messages']
+        assert h3_image_prompt_guidance(editing=True) in messages[0]['content']
+        assert '# Text-to-image\n' not in messages[0]['content']
+        parts = messages[1]['content']
+        assert [(json.loads(parts[i]['text'])['reference'], json.loads(parts[i]['text'])['picture'])
+                for i in (1, 3)] == [('base.png', '<Picture 1>'), ('material.png', '<Picture 2>')]
+        assert json.loads(parts[1]['text'])['inlineMarkers'] == '[[OD_REF_1]]'
+        assert all(parts[i]['type'] == 'image_url' for i in (2, 4))
+        assert client.get(root).json() == before
 
 
 @pytest.mark.merge

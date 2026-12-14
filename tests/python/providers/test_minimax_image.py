@@ -16,9 +16,11 @@ from opendirector.domain.providers.capabilities import ImageRequest
 from opendirector.domain.generation import GenerationError
 from opendirector.domain.projects import ProjectError
 from opendirector.infrastructure.model_configs import ModelConfigs
+from opendirector.integrations import providers
 from opendirector.integrations.generation_capability_parameters import generation_capability_parameters
 from opendirector.integrations.model_adapters import adapter_for
 from opendirector.integrations.providers import GenerationProviders
+from opendirector.integrations.reference_inputs import generation_references
 from opendirector.application.creation.creation_generation import CreationGeneration
 from opendirector.domain.projects import ProjectError
 from opendirector.domain.creation.commands import parse_command
@@ -40,21 +42,29 @@ def png(color):
     return buffer.getvalue()
 
 
-def test_self_hosted_h3_aspect_ratios_are_frozen_and_sent(project):
+def test_self_hosted_h3_aspect_ratios_are_frozen_and_sent(project, monkeypatch):
     projects, pid, session = project
     configs = ModelConfigs(projects.local.repository)
     url = 'http://gpu-box:18152/v1'
     saved = configs.save('image', url, MODELS[0], 'fixture-key', protocol='openai',
                          connection_type='self_hosted', auth_mode='bearer')
-    sizes = {
-        '1:1': '1024x1024', '3:2': '1536x1024', '2:3': '1024x1536',
-        '4:3': '1600x1200', '3:4': '1200x1600', '16:9': '1920x1080',
-        '9:16': '1080x1920', '21:9': '2240x960',
-    }
+    outputs = [
+        ('1:1', '1024x1024'), ('1:1', '2048x2048'), ('1:1', '4096x4096'),
+        ('3:2', '1536x1024'), ('2:3', '1024x1536'), ('4:3', '1600x1200'),
+        ('3:4', '1200x1600'), ('16:9', '1920x1080'), ('9:16', '1080x1920'),
+        ('21:9', '2240x960'),
+    ]
     rules = saved['inputRules']
-    assert {output['aspectRatio']: output['size'] for output in rules['imageOutputs']} == sizes
+    assert [(output['aspectRatio'], output['size']) for output in rules['imageOutputs']] == outputs
     image = png('blue')
     asset, _, _ = import_asset(project, 'source.png', image)
+    bounded = providers.bounded
+
+    async def small_asset_limit(response, *, stage, secrets=(), limit=len(image)):
+        return await bounded(response, stage=stage, secrets=secrets, limit=limit)
+
+    monkeypatch.setattr(providers, 'MAX_ASSET_BYTES', len(image))
+    monkeypatch.setattr(providers, 'bounded', small_asset_limit)
     calls = []
 
     def respond(request):
@@ -65,6 +75,7 @@ def test_self_hosted_h3_aspect_ratios_are_frozen_and_sent(project):
             fields = {part.get_param('name', header='content-disposition'): part.get_payload(decode=True)
                       for part in message.iter_parts()}
             assert fields['image'] == image
+            assert fields['prompt'].decode() == '生成测试'
             calls.append((request.url.path, fields['size'].decode()))
         else:
             calls.append((request.url.path, json.loads(request.content)['size']))
@@ -74,9 +85,12 @@ def test_self_hosted_h3_aspect_ratios_are_frozen_and_sent(project):
         runner = CreationGeneration(projects, configs)
         runner.provider = GenerationProviders(runner.store, httpx.MockTransport(respond))
         try:
-            for ratio, size in sizes.items():
-                edit = ratio == '9:16'
-                command = generation_command(project, saved, parameters={'aspectRatio': ratio},
+            for ratio, size in outputs:
+                edit = ratio == '9:16' or size == '4096x4096'
+                params = {'aspectRatio': ratio}
+                if size in {'2048x2048', '4096x4096'}:
+                    params['size'] = size
+                command = generation_command(project, saved, parameters=params,
                                              references=[asset.id] if edit else [])
                 source = 'agent' if edit else 'ui'
                 receipt = await runner.execute(command, session=session, source=source)
@@ -90,9 +104,37 @@ def test_self_hosted_h3_aspect_ratios_are_frozen_and_sent(project):
             await runner.close()
 
     asyncio.run(run())
-    assert len(calls) == len(sizes)
+    assert len(calls) == len(outputs)
     hosted = configs.save('image', url, MODELS[0], 'fixture-key', protocol='openai')
     assert hosted['inputRules']['profile'] == 'compatible'
+
+
+def test_self_hosted_h3_mentions_use_uploaded_image_order():
+    first, second, instructions = map(str, (uuid4(), uuid4(), uuid4()))
+    config = {'kind': 'image', 'url': 'http://gpu-box:18152/v1', 'modelId': MODELS[0],
+              'protocol': 'openai', 'connectionType': 'self_hosted'}
+    overrides = {
+        first: (png('red'), {'id': first, 'name': '上一轮编辑提示词.png', 'type': 'image/png', 'fingerprint': 'fixture'}),
+        second: (png('blue'), {'id': second, 'name': '另一轮编辑提示词.png', 'type': 'image/png', 'fingerprint': 'fixture'}),
+        instructions: ('保留背景。'.encode(), {'id': instructions, 'name': '说明.md', 'type': 'text/plain', 'fingerprint': 'fixture'}),
+    }
+    content = [
+        {'type': 'text', 'text': '编辑'},
+        {'type': 'reference', 'assetId': second, 'name': '旧节点标题.png'},
+        {'type': 'text', 'text': '，按照'},
+        {'type': 'reference', 'assetId': instructions, 'name': '说明.md'},
+        {'type': 'text', 'text': '保留'},
+        {'type': 'reference', 'assetId': first, 'name': '另一个旧节点标题.png'},
+        {'type': 'text', 'text': '的主体。'},
+    ]
+    task = {'kind': 'image', 'projectId': 'fixture', 'prompt': '用户输入',
+            'promptContent': content, 'referenceIds': [second, instructions, first]}
+
+    prepared = generation_references(None, task, config, overrides=overrides)
+
+    assert prepared['prompt'] == '编辑第1张参考图，按照［参考2：说明.md］保留第2张参考图的主体。\n\n参考2：说明.md\n保留背景。'
+    assert [entry['assetId'] for entry in prepared['manifest']] == [second, instructions, first]
+    assert [base64.b64decode(uri.split(',', 1)[1]) for uri in prepared['images']] == [overrides[second][0], overrides[first][0]]
 
 
 @pytest.mark.parametrize('model', MODELS)

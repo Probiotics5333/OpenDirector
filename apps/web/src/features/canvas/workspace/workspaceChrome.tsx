@@ -8,14 +8,18 @@ import type { ServiceResult } from "../linkedResults";
 import { type ActiveGeneration } from "../generationActivity";
 
 import { incomingReferenceNodes } from "../generationReferenceContent.ts";
-import { type CanvasDocument, type CanvasNodeData, type CanvasNodeKind, type Point } from "../../providers/model";
+import {
+  type CanvasDocument,
+  type CanvasNodeData,
+  type CanvasNodeKind,
+  type Point,
+} from "../../providers/model";
 
 import type { MessageKey } from "../../../i18n/types";
 import { type CanvasToolId } from "../../media-tools/toolCatalog";
 import { helpShortcutRows } from "../shortcuts";
 import { TooltipButton } from "../TooltipButton";
 import { type PortSide } from "../useCanvasReferences";
-
 
 export const DirectorStage = lazy(() =>
   import("../../media-tools/DirectorStage").then((module) => ({
@@ -123,6 +127,7 @@ export const nodeTypes = {
   tool: CanvasNodeView,
   external: CanvasNodeView,
   motion: CanvasNodeView,
+  character_workshop: CanvasNodeView,
 };
 export const edgeTypes = { reference: CanvasReferenceEdge };
 export const referenceSideKeys: Record<PortSide, MessageKey> = {
@@ -145,6 +150,7 @@ export const nodeKindKeys: Record<CanvasNodeKind, MessageKey> = {
   tool: "canvas.workspace.kind.tool",
   external: "canvas.workspace.kind.external",
   motion: "canvas.workspace.kind.motion",
+  character_workshop: "workshop.title",
 };
 export const kinds: CanvasNodeKind[] = [
   "image",
@@ -157,6 +163,7 @@ export const kinds: CanvasNodeKind[] = [
   "stack",
   "tool",
   "external",
+  "character_workshop",
   "file",
   "group",
 ];

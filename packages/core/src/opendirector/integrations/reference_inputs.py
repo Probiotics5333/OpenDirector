@@ -1,8 +1,11 @@
 """Resolve local references once per request and encode only defined inputs."""
 import base64
 import hashlib
+from io import BytesIO
 import json
 import re
+
+from PIL import Image, ImageOps
 
 from opendirector.domain.input_rules import input_rules
 from opendirector.domain.rule_facts import (
@@ -31,6 +34,24 @@ def image_type(data):
             'image/jpeg' if data.startswith(b'\xff\xd8\xff') else
             'image/gif' if data.startswith((b'GIF87a', b'GIF89a')) else
             'image/webp' if data[:4] == b'RIFF' and data[8:12] == b'WEBP' else None)
+
+
+def letterbox_fasth3_reference(data, width, height):
+    """Keep each panel of a reference sheet inside the H3 encoder's aspect limits."""
+    if not width or not height or 2 * max(width, height) <= 5 * min(width, height):
+        return None
+    with Image.open(BytesIO(data)) as original:
+        image = ImageOps.exif_transpose(original)
+        image = image.convert('RGBA' if 'A' in image.getbands() or 'transparency' in image.info else 'RGB')
+        width, height = image.size
+        extra_width = max(0, (2 * height + 4) // 5 - width)
+        extra_height = max(0, (2 * width + 4) // 5 - height)
+        left, top = extra_width // 2, extra_height // 2
+        border = (left, top, extra_width - left, extra_height - top)
+        padded = ImageOps.expand(image, border=border, fill=image.getpixel((0, 0)))
+        with BytesIO() as result:
+            padded.save(result, format='PNG')
+            return result.getvalue()
 
 
 def references(store, owner, ids, overrides=None):
@@ -236,8 +257,12 @@ def generation_references(store, task, config, *, complete=True, overrides=None)
     kind = task['kind']
     rules = input_rules({**config, 'kind': 'agent' if kind == 'text' else kind})
     mode = task.get('videoMode', 'first_frame')
-    prompt = project_content(task['promptContent'], speech=kind == 'audio')[0] if task.get('promptContent') is not None else task['prompt']
+    h3_image = rules['profile'] == 'vllm-omni-minimax-h3-image'
+    content = task.get('promptContent')
+    prompt = project_content(content, speech=kind == 'audio')[0] if content is not None and not h3_image else task['prompt']
     result = {'prompt': prompt, 'images': [], 'imageRoles': [], 'audios': [], 'videos': [], 'videoUrls': [], 'manifest': [], 'subtitle': None, 'rules': rules, 'adjustments': [], 'uploads': [], 'continueFrom': None, 'continueSize': None, 'control': None, 'guides': [], 'videoDurationMs': None}
+    ark_video = kind == 'video' and rules['profile'] in {'seedance-2.0', 'seedance-2.5'}
+    ark_assets = task.get('arkReferenceAssetIds', {}) if ark_video else {}
     if kind == 'text':
         result['content'] = reference_content(store, task['projectId'], {'text': task['prompt'], 'content': task.get('promptContent'), 'assets': [{'id': asset_id} for asset_id in task['referenceIds']]}, manifest=result['manifest'], overrides=overrides)
         request_size(result['content'], rules['requestBytes'])
@@ -266,13 +291,16 @@ def generation_references(store, task, config, *, complete=True, overrides=None)
     dual_frames = kind == 'video' and mode == 'first_frame' and config.get('videoAdapter') == 'fasth3_dual'
     total_audio_ms, total_video_ms, media_bytes = 0, 0, 0
     source_metadata, text_context = [], []
-    mentioned = {str(part['assetId']) for part in task.get('promptContent') or () if part['type'] == 'reference'}
+    image_labels = {}
+    mentioned = {str(part['assetId']) for part in content or () if part['type'] == 'reference'}
     roles_by_asset: dict[str, list[str]] = {}
     for value in task.get('referenceRoles') or []:
         roles_by_asset.setdefault(str(value['assetId']), []).append(value['role'])
+    padded_reference = None
     slot_roles = set()
     for index, (data, meta, source_kind) in enumerate(references(store, task['projectId'], task['referenceIds'], overrides), 1):
         entry = {'assetId': meta['id'], 'fingerprint': meta['fingerprint'], 'kind': source_kind, 'transmission': 'content'}
+        ark_id = ark_assets.get(str(meta['id']))
         if source_kind == 'video' and kind == 'video' and mode == 'continuation':
             if result['continueFrom']:
                 raise ProjectError('接续生成只能引用一段上一段视频。')
@@ -363,14 +391,19 @@ def generation_references(store, task, config, *, complete=True, overrides=None)
                 data, mime, width, height = normalised.data, normalised.mime, normalised.width, normalised.height
             if len(data) > rules['imageBytes']:
                 raise ProjectError(f'“{meta["name"]}”超过当前接口参考图片大小限制。', 413)
-            if rules['profile'] == 'fasth3-omni' and mode == 'reference' and (
-                width is None or height is None or not 256 <= width <= 5760
-                or not 256 <= height <= 5760 or not 0.4 <= width / height <= 2.5
-            ):
-                raise ProjectError(
-                    f'FastH3 参考图“{meta["name"]}”的两边须为 256–5760 像素，宽高比须为 0.4–2.5。',
-                    code='reference_invalid',
-                )
+            output_name = meta['name']
+            if rules['profile'] == 'fasth3-omni' and mode == 'reference':
+                try:
+                    padded = letterbox_fasth3_reference(data, width, height)
+                except (OSError, ValueError, Image.DecompressionBombError):
+                    raise ProjectError(f'“{meta["name"]}”无法转换为接口支持的参考图。', 422, code='reference_invalid') from None
+                if padded is not None:
+                    padded_reference = meta['name']
+                    media_bytes += len(padded) - len(data)
+                    if len(padded) > rules['imageBytes']:
+                        raise ProjectError(f'“{meta["name"]}”调整为接口支持的画幅后超过参考图片大小限制。', 413)
+                    data, mime = padded, 'image/png'
+                    output_name = meta['name'].rsplit('.', 1)[0] + '.png'
             if rules['profile'] == 'seedance-2.0' and (width is None or height is None or not 300 <= width <= 6000 or not 300 <= height <= 6000 or not .4 <= width / height <= 2.5):
                 raise ProjectError(f'“{meta["name"]}”不符合视频参考图片尺寸要求：边长 300—6000 像素，宽高比 0.4—2.5。')
             if rules['profile'] == 'seedream-5.0-pro' and (width is None or height is None or min(width, height) <= 14 or not 196 <= width * height <= 36000000 or not 1 / 16 <= width / height <= 16):
@@ -388,9 +421,9 @@ def generation_references(store, task, config, *, complete=True, overrides=None)
                 requested = [role for role in roles_by_asset.get(str(meta['id']), ())
                              if role in {'first_frame', 'last_frame'}]
                 roles = requested or ['first_frame']
-            result['uploads'].append({'assetId': str(meta['id']), 'name': meta['name'], 'kind': 'image',
+            result['uploads'].append({'assetId': str(meta['id']), 'name': output_name, 'kind': 'image',
                                       'mime': mime, 'data': data})
-            uri = data_uri(data, mime)
+            uri = f'asset://{ark_id}' if ark_id else data_uri(data, mime)
             for role in roles:
                 if kind == 'video' and mode == 'first_frame':
                     if role in slot_roles:
@@ -399,8 +432,9 @@ def generation_references(store, task, config, *, complete=True, overrides=None)
                 result['images'].append(uri)
                 result['imageRoles'].append(role)
                 number = len(result['images'])
-                # Dual-frame anchors travel as uploads, so the prompt stays plain.
-                if not dual_frames:
+                if h3_image:
+                    image_labels[str(meta['id'])] = f'第{number}张参考图'
+                elif not dual_frames:
                     result['prompt'] += f'\n参考{index}：{meta["name"]}，对应第{number}张参考图片（图片{number}，<Picture {number}>）。'
                 result['manifest'].append({**entry, 'role': role, 'number': number})
             continue
@@ -411,7 +445,10 @@ def generation_references(store, task, config, *, complete=True, overrides=None)
             if duration is None or not 0 < duration <= REFERENCE_MEDIA_SECONDS * 1000:
                 raise ProjectError(f'参考视频需为不超过 {REFERENCE_MEDIA_SECONDS} 秒的有效视频。')
             total_video_ms += duration
-            result['videos'].append(data_uri(data, meta['type']))
+            if ark_assets and not ark_id:
+                raise ProjectError('Seedance 的参考视频需要方舟已入库的 Asset ID。请先设置此片段的方舟素材。', 422,
+                                   code='ark_video_reference_asset_required')
+            result['videos'].append(f'asset://{ark_id}' if ark_id else data_uri(data, meta['type']))
             result['uploads'].append({'assetId': str(meta['id']), 'name': meta['name'], 'kind': 'video',
                                       'mime': meta['type'], 'data': data})
             number = len(result['videos'])
@@ -451,6 +488,9 @@ def generation_references(store, task, config, *, complete=True, overrides=None)
         raise ProjectError(f'当前生成模式最多使用 {maximum} 张参考图片；多图视频请使用素材参考模式。')
     if len(result['audios']) > rules['maxAudios'] or total_audio_ms > REFERENCE_MEDIA_SECONDS * 1000:
         raise ProjectError(f'参考音频最多 3 段，总时长不超过 {REFERENCE_MEDIA_SECONDS} 秒。')
+    if padded_reference is not None and not result['videos']:
+        raise ProjectError(f'FastH3 参考图“{padded_reference}”的两边须为 256–5760 像素，宽高比须为 0.4–2.5。',
+                           code='reference_invalid')
     if complete and kind == 'video' and mode == 'control' and not result['control']:
         raise ProjectError('结构控制需要连接一个控制视频（例如人物深度视频）。')
     if complete and mode == 'continuation' and not result['continueFrom']:
@@ -471,6 +511,9 @@ def generation_references(store, task, config, *, complete=True, overrides=None)
     if rules['profile'] == 'fasth3-omni' and not dual_frames:
         from opendirector.integrations.fasth3 import native_prompt
         result['prompt'] = native_prompt(task, source_metadata) + ''.join(text_context)
+    if h3_image and content is not None:
+        prompt = project_content(content, reference_labels=image_labels)[0]
+        result['prompt'] = prompt + ''.join(text_context)
     if not prompt.strip():
         # A blank prompt is implicitly the connected text reference itself.
         result['prompt'] = result['prompt'].lstrip()

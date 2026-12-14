@@ -117,7 +117,7 @@ class VolcengineGeneration:
     def prepare_inputs(self, project_id, node, config, *, complete=True):
         prepared = generation_references(self.store, {**node, 'projectId': project_id}, config, complete=complete)
         if (config.get('protocol') in {None, 'volcengine'}
-                and node['kind'] == 'video' and prepared.get('videos')):
+                and node['kind'] == 'video' and any(not v.startswith('asset://') for v in prepared['videos'])):
             self._require_storage(config)
         return {'profile': prepared['rules']['profile'], 'references': prepared['manifest']}
 
@@ -271,7 +271,9 @@ class VolcengineGeneration:
                         content.extend({'type': 'audio_url', 'audio_url': {'url': audio}, 'role': 'reference_audio'} for audio in prepared['audios'])
                         video_urls = {}
                         for video in prepared.get('videos', []):
-                            if video not in video_urls:
+                            if video.startswith('asset://'):
+                                video_urls[video] = video
+                            elif video not in video_urls:
                                 header, encoded = video.split(';base64,', 1)
                                 mime = header.removeprefix('data:')
                                 suffix = {'video/mp4': 'mp4', 'video/quicktime': 'mov'}[mime]

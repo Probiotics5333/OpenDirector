@@ -90,7 +90,7 @@ def test_fast_h3_contract_matches_http_uploads_saved_results_and_recovery(projec
                               protocol='vllm_omni', auth_mode='none', video_adapter='fasth3_dual')
         probe = CapabilityProbe(transport=httpx.HTTPTransport())
         runner = CreationGeneration(store, configs, availability=ModelAvailability(configs, probe))
-        runner.provider = GenerationProviders(runner.store, poll_interval=0)
+        runner.provider = GenerationProviders(runner.store, poll_interval=0, retry_delays=())
         request, pictures = frame_command(project, config, same_asset=same_asset, mode=mode)
         before = store.snapshot(pid)
         accepted = case in {'allowed', 'unknown_role', 'recover'}

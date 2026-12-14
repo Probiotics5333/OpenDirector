@@ -81,6 +81,11 @@ def create_app(store: LocalProjects | None = None, chat_provider=None, generatio
     creation_generation = CreationGeneration(creation_projects, model_configs, generation_provider, availability=availability)
     pipelines = PipelineExecutor(creation_projects, creation_generation, model_configs)
     creation_generation.pipelines = pipelines
+    from opendirector.agent import prompt_rewrite
+    from opendirector.application.character_workshop import CharacterWorkshop
+    character_workshop = CharacterWorkshop(creation_projects, creation_generation,
+        cli_rewrite=_cli_prompt_rewrite, cli_prepare=prompt_rewrite.prepare_model)
+    creation_generation.character_workshop = character_workshop
     creation_tools = ToolTasks(store, model_configs, CreationToolAssets(creation_projects), projects=creation_projects, availability=availability)
     creation_generation.tool_tasks = creation_tools
     catalog = ModelCatalog(model_configs, chat_provider or ChatCompletions(), availability)
@@ -121,7 +126,7 @@ def create_app(store: LocalProjects | None = None, chat_provider=None, generatio
     async def lifespan(app):
         await local_models.start()
         try:
-            await creation_generation.start()
+            await creation_generation.start(workshop=character_workshop)
             await creation_tools.start()
             await pipelines.start()
             yield
@@ -131,6 +136,7 @@ def create_app(store: LocalProjects | None = None, chat_provider=None, generatio
                 agent.cancel()
             await asyncio.gather(*agents, return_exceptions=True)
             try:
+                await character_workshop.close()
                 await pipelines.close()
                 await creation_tools.close()
             finally:
@@ -153,7 +159,7 @@ def create_app(store: LocalProjects | None = None, chat_provider=None, generatio
     app.include_router(update_routes(store.state_dir, desktop_updates))
     app.include_router(creation_routes(creation_projects, creation_generation,
         PromptOptimization(creation_projects, model_configs, chat_provider or ChatCompletions(),
-            cli_rewrite=_cli_prompt_rewrite), event_hub=event_hub))
+            cli_rewrite=_cli_prompt_rewrite), event_hub=event_hub, workshop=character_workshop))
     app.include_router(agent_routes(creation_projects, creation_generation, model_configs, chat_provider, active=active_agents, event_hub=event_hub))
     app.include_router(motion_routes(motion_generation, projects=creation_projects))
     app.include_router(library_routes(creation_projects))
@@ -202,6 +208,7 @@ def create_app(store: LocalProjects | None = None, chat_provider=None, generatio
                 ),
                 "code": error.code,
                 **({'requiredCapability': required_capability} if required_capability else {}),
+                **({"details": error.details} if error.details is not None else {}),
             },
             status_code=error.status,
         )

@@ -1,4 +1,4 @@
-import { useContext, useEffect, useId, useRef } from "react";
+import { useContext, useEffect, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { useT } from "../../i18n/I18nProvider.tsx";
 import { AssetMedia } from "../library/useAssetMedia.tsx";
@@ -18,6 +18,8 @@ export function EditorModal({
   error,
   className = "",
   actions,
+  hideFooter = false,
+  maximizable = false,
 }: {
   title: string;
   subtitle: string;
@@ -29,9 +31,13 @@ export function EditorModal({
   error?: string;
   className?: string;
   actions?: ReactNode;
+  hideFooter?: boolean;
+  maximizable?: boolean;
 }) {
   const t = useT();
   const modeSwitch = useContext(EditorModeSwitchContext);
+  const [maximized, setMaximized] = useState(false);
+  const sizeLabel = t(maximized ? "editors.modal.restoreSize" : "editors.modal.maximize");
   const ref = useRef<HTMLDivElement>(null),
     closeRef = useRef(onClose),
     id = useId();
@@ -51,7 +57,7 @@ export function EditorModal({
   }, []);
   return (
     <div
-      className="cw-domain-overlay"
+      className={`cw-domain-overlay${maximized ? " is-maximized" : ""}`}
       onPointerDown={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}
@@ -106,9 +112,21 @@ export function EditorModal({
             <p>{subtitle}</p>
           </div>
           {modeSwitch}
-          <button onClick={onClose} aria-label={t("editors.modal.closeAria")}>
-            <CanvasIcon name="close" />
-          </button>
+          <div className="cw-domain-window-actions">
+            {maximizable && (
+              <button
+                type="button"
+                title={sizeLabel}
+                aria-label={sizeLabel}
+                onClick={() => setMaximized((value) => !value)}
+              >
+                <CanvasIcon name={maximized ? "restoreWindow" : "maximizeWindow"} size={16} />
+              </button>
+            )}
+            <button type="button" onClick={onClose} aria-label={t("editors.modal.closeAria")}>
+              <CanvasIcon name="close" />
+            </button>
+          </div>
         </header>
         <div className="cw-domain-body">{children}</div>
         {error && (
@@ -116,21 +134,23 @@ export function EditorModal({
             {error}
           </p>
         )}
-        <footer className="cw-domain-footer">
-          <div>{actions}</div>
-          <div>
-            <button onClick={onClose}>{t("common.cancel")}</button>
-            {onApply && (
-              <button
-                className="cw-domain-primary"
-                disabled={disabled}
-                onClick={onApply}
-              >
-                {applyLabel ?? t("editors.modal.apply")}
-              </button>
-            )}
-          </div>
-        </footer>
+        {!hideFooter && (
+          <footer className="cw-domain-footer">
+            <div>{actions}</div>
+            <div>
+              <button onClick={onClose}>{t("common.cancel")}</button>
+              {onApply && (
+                <button
+                  className="cw-domain-primary"
+                  disabled={disabled}
+                  onClick={onApply}
+                >
+                  {applyLabel ?? t("editors.modal.apply")}
+                </button>
+              )}
+            </div>
+          </footer>
+        )}
       </div>
     </div>
   );

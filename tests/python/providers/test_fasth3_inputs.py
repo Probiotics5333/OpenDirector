@@ -37,6 +37,61 @@ def test_native_tags_bind_exact_chip_positions_and_share_ordinals_on_repeat():
     assert json.dumps(content, ensure_ascii=False) == before
 
 
+def test_wide_and_tall_reference_sheets_are_letterboxed_on_the_wire():
+    import asyncio
+    from email.parser import BytesParser
+    from email.policy import default
+    from io import BytesIO
+
+    import httpx
+    from PIL import Image, ImageChops
+    from opendirector.integrations.providers import GenerationProviders
+
+    metadata = [source('image', name, width=width, height=height, type='image/png', fingerprint='fixture')
+                for name, width, height in (('wide.png', 900, 300), ('tall.png', 300, 900))]
+    images, inputs = {}, {}
+    for meta in metadata:
+        original = Image.new('RGBA', (meta['width'], meta['height']), (170, 160, 155, 255))
+        original.putpixel((0, 0), (3, 30, 11, 255))
+        original.putpixel((meta['width'] - 1, meta['height'] - 1), (255, 0, 50, 255))
+        images[meta['name']] = original
+        with BytesIO() as data:
+            original.save(data, format='PNG')
+            inputs[meta['id']] = (data.getvalue(), meta)
+    config = {'kind': 'video', 'protocol': 'vllm_omni', 'url': 'http://localhost:18091/v1',
+              'modelId': 'FastH3-Omni', 'videoAdapter': 'fasth3', 'apiKey': '', 'authMode': 'none'}
+    video = source('video', 'source.mp4', durationMs=4000, fingerprint='fixture')
+    inputs[video['id']] = (b'video', video)
+    task = {'kind': 'video', 'projectId': 'owner', 'prompt': '<Video 1> with <Picture 1> and <Picture 2>',
+            'referenceIds': list(inputs), 'videoMode': 'reference', 'parameters': {'duration': 4}}
+
+    def handle(request):
+        if request.method == 'POST':
+            envelope = ('Content-Type: ' + request.headers['content-type'] + '\r\n\r\n').encode()
+            message = BytesParser(policy=default).parsebytes(envelope + request.content)
+            uploads = [part for part in message.iter_parts() if part.get_content_maintype() == 'image']
+            assert [part.get_filename() for part in uploads] == list(images)
+            for part, expected in zip(uploads, ((900, 360), (360, 900)), strict=True):
+                assert part.get_content_type() == 'image/png'
+                original = images[part.get_filename()]
+                with Image.open(BytesIO(part.get_payload(decode=True))) as padded:
+                    assert padded.size == expected
+                    dx = (padded.width - original.width) // 2
+                    dy = (padded.height - original.height) // 2
+                    interior = padded.crop((dx, dy, dx + original.width, dy + original.height))
+                    assert ImageChops.difference(interior, original).convert('RGB').getbbox() is None
+            return httpx.Response(200, json={'id': 'padded-reference-job'})
+        if request.url.path.endswith('/content'):
+            return httpx.Response(200, content=b'generated')
+        return httpx.Response(200, json={'status': 'completed'})
+
+    async def submitted(value):
+        assert value == 'padded-reference-job'
+
+    provider = GenerationProviders(SimpleNamespace(asset=lambda owner, key: inputs[key]), httpx.MockTransport(handle), poll_interval=0)
+    assert asyncio.run(provider.generate(config, task, submitted)) == ('mp4', b'generated')
+
+
 @pytest.mark.parametrize('text,duration,seconds,frames', [
     ('替换视频人物，保持镜头不变', 15000, '15', 362),
     ('替换视频人物', 3000, '4', 107),
@@ -84,16 +139,23 @@ def test_panel_duration_outside_supported_range_is_rejected(seconds):
         video_parameters({'referenceIds': [], 'prompt': '人物动作'}, {}, duration_seconds=seconds)
 
 
-def test_native_prompt_and_full_duration_reach_actual_video_multipart():
+@pytest.mark.parametrize(('first_failure', 'expected_posts'), [(None, 1), ('ConnectTimeout', 2),
+                                                              ('ReadError', 1), ('ReadTimeout', 1), ('WriteTimeout', 1)])
+def test_native_prompt_and_full_duration_reach_actual_video_multipart(tmp_path, first_failure, expected_posts):
     import asyncio
     from email.parser import BytesParser
     from email.policy import default
     import httpx
+    from opendirector.domain.generation import GenerationError
     from opendirector.integrations.providers import GenerationProviders
+    from opendirector.media import character_workshop as media
+    path = tmp_path/'original.mp4'
+    media.ffmpeg('-f','lavfi','-i','color=red:size=64x64:rate=24','-f','lavfi','-i','sine=frequency=440',
+                 '-t',15,'-c:v','libx264','-c:a','aac',path)
     video = source('video', 'original.mp4', fingerprint='fixture', durationMs=15000, hasAudio=True)
     picture = source('image', 'person.png', fingerprint='fixture', width=256, height=256)
     picture['type'] = 'image/png'
-    assets = {video['id']: (b'video-bytes', video), picture['id']: (png((256, 256)), picture)}
+    assets = {video['id']: (path.read_bytes(), video), picture['id']: (png((256, 256)), picture)}
     store = SimpleNamespace(asset=lambda owner, key: assets[key])
     content = [{'type': 'text', 'text': '替换'}, {'type': 'reference', 'assetId': video['id'], 'name': video['name']},
                {'type': 'text', 'text': '的人物为'}, {'type': 'reference', 'assetId': picture['id'], 'name': picture['name']}]
@@ -102,6 +164,7 @@ def test_native_prompt_and_full_duration_reach_actual_video_multipart():
     task['parameters'] = video_parameters(task, {key: pair[1] for key, pair in assets.items()})
     config = {'kind': 'video', 'protocol': 'vllm_omni', 'url': 'http://localhost:18091/v1',
               'modelId': 'FastH3-Omni', 'apiKey': '', 'authMode': 'none'}
+    posts, accepted, downloads = [], [], []
     def handle(request):
         if request.method == 'POST':
             message = BytesParser(policy=default).parsebytes(('Content-Type: ' + request.headers['content-type'] + '\r\n\r\n').encode() + request.content)
@@ -112,15 +175,32 @@ def test_native_prompt_and_full_duration_reach_actual_video_multipart():
             assert fields['fps'] == b'24' and 'seconds' not in fields
             assert 'duration' not in json.loads(fields['extra_params'])
             assert request.content.count(b'name="input_references"') == 2
-            assert b'video-bytes' in request.content
+            video_part = next(part for part in message.iter_parts() if part.get_content_type() == 'video/mp4')
+            assert video_part.get_payload(decode=True) == path.read_bytes()
+            posts.append(fields)
+            if len(posts) == 1 and first_failure:
+                raise getattr(httpx, first_failure)('simulated transport failure', request=request)
             return httpx.Response(200, json={'id': 'verified-wire'})
         if request.url.path.endswith('/content'):
+            downloads.append(request.url.path)
+            if len(downloads) == 1:
+                raise httpx.RemoteProtocolError('simulated truncated response', request=request)
             return httpx.Response(200, content=b'generated')
         return httpx.Response(200, json={'status': 'completed'})
     async def submitted(value):
-        assert value == 'verified-wire'
-    provider = GenerationProviders(store, httpx.MockTransport(handle), poll_interval=0)
-    assert asyncio.run(provider.generate(config, task, submitted)) == ('mp4', b'generated')
+        accepted.append(value)
+    provider = GenerationProviders(store, httpx.MockTransport(handle), poll_interval=0, retry_delays=(0,))
+    if first_failure in {'ReadError', 'ReadTimeout', 'WriteTimeout'}:
+        with pytest.raises(GenerationError) as raised:
+            asyncio.run(provider.generate(config, task, submitted))
+        assert raised.value.details.category == 'submission_unknown'
+        assert not accepted and not downloads
+    else:
+        assert asyncio.run(provider.generate(config, task, submitted)) == ('mp4', b'generated')
+        assert accepted == ['verified-wire']
+        assert downloads == ['/v1/videos/verified-wire/content'] * 2
+    assert len(posts) == expected_posts
+    assert all(fields == posts[0] for fields in posts)
 
 
 @pytest.mark.parametrize('slots,indices', [

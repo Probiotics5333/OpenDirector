@@ -96,8 +96,8 @@ export function MediaCard({
   selectable?: boolean;
   disabled?: boolean;
   starred?: boolean;
-  onSelect?: () => void;
-  onOpen?: () => void;
+  onSelect?: (event?: React.MouseEvent) => void;
+  onOpen?: (event?: React.MouseEvent) => void;
   action?: React.ReactNode;
 }) {
   const t = useT();
@@ -112,7 +112,17 @@ export function MediaCard({
     <div className={className}>
       <div
         className="cw-lib-thumb"
-        onClick={disabled ? undefined : onOpen}
+        onClick={
+          disabled
+            ? undefined
+            : (event) => {
+                if (event.ctrlKey || event.metaKey) {
+                  event.preventDefault();
+                  event.stopPropagation();
+                }
+                onOpen?.(event);
+              }
+        }
         role={onOpen ? "button" : undefined}
         aria-label={onOpen ? title : undefined}
         aria-disabled={onOpen ? disabled : undefined}
@@ -153,7 +163,7 @@ export function MediaCard({
             aria-label={t("library.card.select", { title })}
             onClick={(event) => {
               event.stopPropagation();
-              onSelect?.();
+              onSelect?.(event);
             }}
           />
         )}

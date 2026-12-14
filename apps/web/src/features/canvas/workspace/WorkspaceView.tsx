@@ -119,6 +119,7 @@ import { subjectImportSelection, subjectTargetIdentity } from "../../library/sub
 
 import { TextNodeComposer } from "../TextNodeComposer";
 import "../themes.css";
+import { CharacterWorkshopEditor } from "../CharacterWorkshopEditor";
 import { TimelineEditor } from "../../timeline/TimelineEditor";
 import { TimelineOutputShortcut, useTimelineOutput } from "../../timeline/TimelineOutput";
 import { CANVAS_TOOLS, createCanvasToolTask, initialToolParameters, transcriptionSelection } from "../../media-tools/toolCatalog";
@@ -167,6 +168,7 @@ export function WorkspaceView({ rt, editingState, editSession }: {
     canvasVisible,
     workspaceMode,
     changeWorkspaceMode,
+    assistantModels,
     assistantOpen,
     assistantSelectionRequest,
     backendCatalog,
@@ -2463,7 +2465,7 @@ export function WorkspaceView({ rt, editingState, editSession }: {
                 single.data.src &&
                 menuButton(t("canvas.workspace.menu.editImage"), "crop", () => openEditor(single))}
               {single &&
-                ["timeline", "stack", "tool", "external", "motion"].includes(
+                ["timeline", "stack", "tool", "external", "motion", "character_workshop"].includes(
                   single.type,
                 ) &&
                 menuButton(t("canvas.workspace.menu.openEditor"), single.type, () => openEditor(single))}
@@ -3033,6 +3035,22 @@ export function WorkspaceView({ rt, editingState, editSession }: {
       {preview && (
         <WorkspacePreview key={preview.id} preview={preview}
           onDownloadNode={downloadNode} onClose={() => setPreview(null)} />
+      )}
+      {editing && editorMode === "default" && editing.type === "character_workshop" && (
+        <CharacterWorkshopEditor
+          key={editing.id}
+          projectId={doc.id}
+          nodeId={editing.id}
+          canvasSources={liveCanvas.sources}
+          models={backendCatalog.models}
+          modelsLoading={backendCatalog.loading}
+          preferredModels={assistantModels}
+          getAssistantModel={() => {
+            const active = assistantModel.current;
+            return active?.projectId === doc.id ? active.selection : null;
+          }}
+          onClose={closeEditor}
+        />
       )}
       {timelineOpen && (
         <TimelineEditor

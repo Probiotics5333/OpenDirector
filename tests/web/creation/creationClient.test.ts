@@ -21,6 +21,7 @@ import {
 } from "../../../apps/web/src/backend/creationClient.ts";
 import { rebaseCanvasDocument } from "../../../apps/web/src/backend/canvasRebase.ts";
 import { CreationProjection } from "../../../apps/web/src/backend/creationProjection.ts";
+import { assembleNode } from "../../../apps/web/src/features/media-tools/editorAssembly.ts";
 import {
   DEFAULT_SETTINGS,
   createDocument,
@@ -66,6 +67,42 @@ test("original media refuses orphaned HEIF previews and preserves ordinary draft
     await client.originalMedia("blob:draft", "image/png");
     assert.equal(requested[1], "blob:draft");
   } finally {
+    globalThis.fetch = original;
+    client.close();
+  }
+});
+
+test("concurrent canvas refreshes share a read and a newer cursor gets another read", async () => {
+  const original = globalThis.fetch;
+  const snapshot = empty();
+  const client = new CreationClient(snapshot.project.id);
+  client.install(snapshot);
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  let reads = 0;
+  let started!: () => void;
+  const firstRead = new Promise<void>((resolve) => { started = resolve; });
+  globalThis.fetch = async () => {
+    const cursor = ++reads;
+    if (cursor === 1) {
+      started();
+      await gate;
+    }
+    return Response.json({ snapshot: { ...snapshot, eventCursor: cursor }, edges: [] });
+  };
+  try {
+    const first = client.refresh();
+    const duplicate = client.refresh();
+    const newer = client.refresh(2);
+    await firstRead;
+    assert.equal(reads, 1);
+    release();
+    assert.equal((await first).eventCursor, 1);
+    assert.equal((await duplicate).eventCursor, 1);
+    assert.equal((await newer).eventCursor, 2);
+    assert.equal(reads, 2);
+  } finally {
+    release();
     globalThis.fetch = original;
   }
 });
@@ -1897,6 +1934,37 @@ test("a display URL for the current asset is not saved as new material", async (
   image.data.src = "blob:displayed";
   await projection.save(edited, { saveView: false });
   assert.ok(!operations.some((op) => op.type === "canvas.materialize"));
+});
+
+test("a workshop image connection saves the registered asset as its slot", async () => {
+  const { client, snapshot } = mediaFixture();
+  const projection = new CreationProjection(client);
+  const document = await projection.read();
+  projection.baseline = document;
+  projection.basis = snapshot;
+  const image = document.nodes.find(
+    (node) => node.type === "image" && node.data.backendAssetId,
+  )!;
+  const workshop = createNode("character_workshop");
+  const { node, slotId } = assembleNode(image, workshop);
+  const edge = {
+    id: crypto.randomUUID(),
+    source: image.id,
+    target: node.id,
+    intent: "assembly_input" as const,
+    assemblySlotId: slotId,
+  };
+  const { operations } = await projection.prepare({
+    ...document,
+    nodes: [...document.nodes, node],
+    edges: [...document.edges, edge],
+  });
+  const create = operations.find((op) => op.type === "editor.create");
+  const editor = create?.payload.document;
+  assert.equal(editor?.kind, "character_workshop");
+  const assetId = image.data.backendAssetId;
+  assert.equal(editor?.inputConnections?.[0]?.slotId, assetId);
+  assert.equal(editor?.inputConnections?.[0]?.asset.assetId, assetId);
 });
 
 test("opening a canvas keeps text with the snapshot and reads originals by asset", async () => {

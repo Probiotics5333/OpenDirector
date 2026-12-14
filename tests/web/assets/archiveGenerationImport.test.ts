@@ -342,7 +342,7 @@ test("an archive whose clip outlived a regenerated source imports without the st
     "the stale link is not recreated",
   );
   const clips =
-    "tracks" in created.payload.document.data
+    created.payload.document.data && "tracks" in created.payload.document.data
       ? created.payload.document.data.tracks.flatMap((track) => track.clips)
       : [];
   assert.equal(clips.length, 1, "the clip itself survives");

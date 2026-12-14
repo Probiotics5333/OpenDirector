@@ -15,7 +15,7 @@ export const SEARCH_CATEGORIES = [
 export type SearchCategory = (typeof SEARCH_CATEGORIES)[number][0];
 
 const categoryFor = (kind: CanvasNodeKind): SearchCategory =>
-  kind === "file" || kind === "stack" || kind === "external" || kind === "motion"
+  kind === "character_workshop" || kind === "file" || kind === "stack" || kind === "external" || kind === "motion"
     ? "other"
     : kind;
 

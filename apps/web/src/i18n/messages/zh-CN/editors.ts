@@ -240,6 +240,8 @@ export const editors = {
 
   "editors.modal.apply": "应用编辑",
   "editors.modal.closeAria": "关闭编辑器",
+  "editors.modal.maximize": "最大化",
+  "editors.modal.restoreSize": "还原",
   "editors.modal.resourceUnavailable": "素材来源不可用",
   "editors.modal.addResource": "添加素材",
 

@@ -21,6 +21,11 @@ export function useCanvasWheelBoundary(
     const wheel = (event: WheelEvent) => {
       if (!(event.ctrlKey || event.metaKey)) return;
       if (!enabled || !(event.target instanceof Node) || !root.current?.contains(event.target)) return;
+      if (
+        event.target instanceof Element &&
+        event.target.closest("[data-local-wheel-zoom]")
+      )
+        return;
       // A React wheel handler can be passive. Capture natively so canvas
       // controls zoom the canvas without also zooming the browser page.
       event.preventDefault();

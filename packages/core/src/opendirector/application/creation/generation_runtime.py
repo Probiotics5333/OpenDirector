@@ -8,12 +8,23 @@ from opendirector.ports.execution import provider_slot
 from opendirector.integrations.downloads import PendingDownload, DownloadPool, download_target
 
 import anyio
+from filelock import Timeout as StorageLockTimeout
 from opendirector.domain.projects import ProjectError
 from opendirector.domain.generation import GenerationError, GenerationFailure
 from opendirector.ports.gateway import gateway
 from opendirector.integrations.http_settings import MODEL_JOB_CONTEXT
 from opendirector.integrations.generation_errors import transport_failure
 from opendirector.integrations.providers import GeneratedArtifact, GenerationProviders
+
+async def retry_storage_lock(operation, *args, **kwargs):
+    """Retry local reads and replay-safe writes after catalog lock contention."""
+    for attempt in range(3):
+        try:
+            return await asyncio.to_thread(operation, *args, **kwargs)
+        except StorageLockTimeout:
+            if attempt == 2:
+                raise
+            await asyncio.sleep(.25 * (attempt + 1))
 
 def _self_hosted_video(task):
     profile = (task.get('referenceInputs') or {}).get('profile', '')
@@ -112,8 +123,8 @@ class GenerationRuntime(ABC):
             return 'remote'
         if metadata and metadata.get('url'):
             return 'download'
-        if task.get('phase') == 'queued':
-            return 'submit'  # Proven durable checkpoint before any provider call.
+        if task.get('phase') == 'queued' or (details.get('stage') == 'submit' and details.get('providerCode') == 'submission_not_sent'):
+            return 'submit'
         if (details.get('stage') == 'submit' and details.get('httpStatus') in {400, 401, 402, 403, 404, 413, 422, 429}
                 and details.get('category') not in {'submission_unknown', 'local', 'protocol'}):
             return 'retry'  # An explicit continuation may create a new attempt.
@@ -173,7 +184,7 @@ class GenerationRuntime(ABC):
         async def save():
             async def write_checkpoint():
                 try:
-                    await asyncio.to_thread(self.checkpoint, task['projectId'], dict(task), pinned)
+                    await retry_storage_lock(self.checkpoint, task['projectId'], dict(task), pinned)
                 except ProjectError as error:
                     if error.code != 'revision_conflict':
                         raise
@@ -235,7 +246,7 @@ class GenerationRuntime(ABC):
                         task['phase'] = 'poll' if task.get('externalTaskId') else 'submit'
                     task.update(status="running", resumeAllowed=False, error=None, errorDetails=None)
                     await save()
-                    asset = await asyncio.to_thread(self._result_asset, task, pinned)
+                    asset = await retry_storage_lock(self._result_asset, task, pinned)
                     cached = await asyncio.to_thread(cache.data, load=task['kind'] != 'video') if asset is None else None
                     extras = ()
                     if asset is None and cached is None:
@@ -281,7 +292,7 @@ class GenerationRuntime(ABC):
                         if cached is None and data is not None:
                             await asyncio.to_thread(cache.save, suffix, data)
                     try:
-                        asset = await asyncio.to_thread(self._commit_output, task, pinned, suffix if asset is None else None, data if asset is None else None)
+                        asset = await retry_storage_lock(self._commit_output, task, pinned, suffix if asset is None else None, data if asset is None else None)
                     except BaseException:
                         if task.get('phase') == 'adopt':
                             stage = 'adopt'

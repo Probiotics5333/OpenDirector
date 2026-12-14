@@ -14,6 +14,8 @@ from opendirector.domain.providers import opendev_magi, runninghub_models
 
 VideoAdapter = Literal['auto', 'fasth3', 'fasth3_dual', 'minimax_h3', 'standard']
 Second = Annotated[StrictInt, Field(ge=1, le=60)]
+H3_STANDARD_VIDEO_SECONDS = (4, 15)
+FASTH3_LONG_VIDEO_MAX_SECONDS = 30
 
 
 class VideoOutput(BaseModel):
@@ -91,7 +93,8 @@ def preset_capabilities(profile, model=''):
     if profile == 'kling-official':
         return kling_capabilities(model)
     if profile in {'fasth3-omni', 'vllm-omni-h3', 'comfyui-h3'}:
-        return {'outputs': [{'resolution': label, 'durations': list(range(4, 16)), 'width': width, 'height': height}
+        minimum, maximum = H3_STANDARD_VIDEO_SECONDS
+        return {'outputs': [{'resolution': label, 'durations': list(range(minimum, maximum + 1)), 'width': width, 'height': height}
                             for label, width, height in [('480P', 832, 480), ('768P', 1344, 768)]],
                 'defaultResolution': 'auto', 'defaultDuration': 5, 'dimensionStep': 32}
     if profile == 'minimax-h3-official':
@@ -204,8 +207,12 @@ def check_video_config(kind, protocol, adapter, capabilities):
                 raise ProjectError('MiniMax-H3 官方接口支持 480P、768P、2K 和 4—15 秒，具体取决于型号，不接受自定义像素尺寸。')
             return capabilities
         if adapter in {'fasth3', 'fasth3_dual', 'minimax_h3'}:
-            if any(not 4 <= second <= 15 for item in capabilities['outputs'] for second in item['durations']):
-                raise ProjectError('当前 H3 适配支持 4–15 秒，不能通过能力配置扩大此范围。')
+            minimum, maximum = H3_STANDARD_VIDEO_SECONDS
+            if adapter == 'fasth3':
+                maximum = FASTH3_LONG_VIDEO_MAX_SECONDS
+            if any(not minimum <= second <= maximum for item in capabilities['outputs'] for second in item['durations']):
+                raise ProjectError(f'当前 H3 适配的输出时长须为 {minimum}–{maximum} 秒。', 422,
+                                   code='fasth3_duration' if adapter == 'fasth3' else 'h3_duration')
             if capabilities['dimensionStep'] != 32:
                 raise ProjectError('H3 输出宽高必须按 32 像素对齐（像素对齐步长须为 32）。')
         # The /videos resolver needs explicit pixels, except for the two H3 buckets

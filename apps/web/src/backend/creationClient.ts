@@ -4,6 +4,7 @@ import type {
   AssetRef,
   BatchPayloadInput,
   CanvasItem,
+  CharacterWorkshopDocument,
   CommandInput,
   CommandReceipt,
   GenerationSpec,
@@ -112,8 +113,9 @@ export class CreationClient {
     cursor: number;
     promise: Promise<{ commandId: string; state: "applied" | "undone"; source?: ProjectEvent["source"] }[]>;
   };
-  private pendingVersionRefresh?: Promise<ProjectSnapshot>;
+  private pendingRefresh = new Map<boolean, Promise<ProjectSnapshot>>();
   private listeners = new Set<(snapshot: ProjectSnapshot) => void>();
+  private workshopReceipts = new Map<string, CharacterWorkshopDocument>();
   private subscription: AbortController | undefined;
   private textRead?: AbortController;
   private deferredTexts?: { cursor: number; contents?: Record<string, string> };
@@ -308,6 +310,11 @@ export class CreationClient {
     const changed = this.snapshot && this.snapshot.eventCursor !== snapshot.eventCursor;
     this.snapshot = snapshot;
     if (changed && this.deferredTexts && !this.deferredTexts.contents) this.readDeferredTexts();
+    for (const [id, receipt] of this.workshopReceipts) {
+      const current = snapshot.editorDocuments.find((doc) => doc.id === id);
+      if (current && current.revision >= receipt.revision)
+        this.workshopReceipts.delete(id);
+    }
     for (const listener of this.listeners) listener(snapshot);
   }
   projectedText(assetId: string) {
@@ -365,23 +372,36 @@ export class CreationClient {
     }, 500);
     controller.signal.addEventListener("abort", () => clearTimeout(timer), { once: true });
   }
+  workshopDocument(nodeId: string) {
+    const item = this.snapshot?.canvasItems.find((value) => value.id === nodeId);
+    if (item?.binding.role !== "editor") return undefined;
+    const id = item.binding.objectRef.id;
+    const document = this.snapshot.editorDocuments.find((value) => value.id === id);
+    return this.workshopReceipts.get(id) ??
+      (document?.kind === "character_workshop" ? document : undefined);
+  }
+  rememberWorkshop(document: CharacterWorkshopDocument) {
+    const current = this.workshopReceipts.get(document.id) ??
+      this.snapshot?.editorDocuments.find((value) => value.id === document.id);
+    if (!current || document.revision > current.revision)
+      this.workshopReceipts.set(document.id, document);
+  }
   async refresh(minimumCursor?: number, deferReferenceChecks = false): Promise<ProjectSnapshot> {
     if (minimumCursor !== undefined && this.snapshot?.eventCursor >= minimumCursor)
       return this.snapshot;
-    if (!deferReferenceChecks) return this.readProjection();
-    const inFlight = this.pendingVersionRefresh;
+    const inFlight = this.pendingRefresh.get(deferReferenceChecks);
     if (inFlight) {
       const snapshot = await inFlight;
       if (minimumCursor === undefined || snapshot.eventCursor >= minimumCursor)
         return snapshot;
-      return this.refresh(minimumCursor, true);
+      return this.refresh(minimumCursor, deferReferenceChecks);
     }
-    const pending = this.readSnapshotForVersion();
-    this.pendingVersionRefresh = pending;
+    const pending = deferReferenceChecks ? this.readSnapshotForVersion() : this.readProjection();
+    this.pendingRefresh.set(deferReferenceChecks, pending);
     try {
       return await pending;
     } finally {
-      if (this.pendingVersionRefresh === pending) this.pendingVersionRefresh = undefined;
+      if (this.pendingRefresh.get(deferReferenceChecks) === pending) this.pendingRefresh.delete(deferReferenceChecks);
     }
   }
   private async readSnapshotForVersion() {
@@ -1278,6 +1298,7 @@ export class CreationClient {
     this.referenceCheck?.abort();
     for (const read of this.mediaReads.values()) read.controller.abort();
     this.mediaReads.clear();
+    this.workshopReceipts.clear();
     for (const pending of this.media.values())
       void pending.then(URL.revokeObjectURL, () => {});
     this.media.clear();

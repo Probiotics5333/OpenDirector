@@ -18,6 +18,7 @@ from .providers.zhipu_speech import ZHIPU_DEFAULT_VOICE, ZHIPU_SPEECH_CHARACTERS
 VideoMode = Literal['first_frame', 'reference', 'continuation', 'edit', 'extend']
 H3_KEYFRAMES = 8
 H3_REFERENCE_IMAGE_EDGES = {'min': 256, 'max': 5760}
+H3_IMAGE_PROFILES = frozenset({'minimax-h3-image', 'vllm-omni-minimax-h3-image'})
 
 
 def _adapter_rules(config):

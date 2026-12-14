@@ -9,6 +9,7 @@ import asyncio
 import base64
 import io
 import json
+import logging
 import math
 import re
 import zipfile
@@ -45,6 +46,8 @@ from opendirector.media import processing as media
 from opendirector.media.async_work import blocking
 
 
+logger = logging.getLogger(__name__)
+
 def _client(adapter, config, timeout=240):
     return httpx.AsyncClient(event_hooks=MODEL_HTTP_HOOKS, transport=adapter.transport, trust_env=trust_environment(config['url'], config=config),
                              timeout=httpx.Timeout(timeout, connect=15), follow_redirects=False)
@@ -53,10 +56,10 @@ def _client(adapter, config, timeout=240):
 async def _call(stage, work):
     try:
         return await work()
-    except httpx.TimeoutException:
-        raise transport_failure(stage, timeout=True) from None
-    except httpx.HTTPError:
-        raise transport_failure(stage) from None
+    except httpx.TimeoutException as failure:
+        raise transport_failure(stage, timeout=True, kind=type(failure).__name__) from None
+    except httpx.HTTPError as failure:
+        raise transport_failure(stage, kind=type(failure).__name__) from None
     except (ValueError, TypeError, KeyError, IndexError, AttributeError):
         raise protocol_failure(stage) from None
 
@@ -907,6 +910,23 @@ class VllmOmniScore(ModelAdapter):
         return await _call('submit', work)
 
 
+def official_minimax_flash_chat(config):
+    if config.get('modelId', '').lower() != 'minimax-m3.1-flash':
+        return False
+    url = urlsplit(config.get('url', ''))
+    return (url.scheme == 'https'
+            and url.hostname in {'api.minimax.cn', 'api.minimax.io'} and url.port in {None, 443})
+
+
+def deepseek_flash_chat(config):
+    model = (config or {}).get('modelId', '').lower().rsplit('/', 1)[-1]
+    return model == 'deepseek-flash' or model.startswith('deepseek-v4.1-flash')
+
+
+def self_hosted_qwen_json(config):
+    return config.get('connectionType') == 'self_hosted' and config['modelId'] in {'Qwen3.8-27B', 'Qwen4-Max'}
+
+
 class OpenAIChat(ModelAdapter):
     """Non-streaming Chat Completions for short operation-internal requests."""
 
@@ -917,14 +937,41 @@ class OpenAIChat(ModelAdapter):
         from opendirector.integrations.chat_completions import token_limit_field
 
         payload = {'model': config['modelId'], 'messages': list(request.messages), token_limit_field(config): request.max_tokens, 'stream': False}
+        if request.json_object and official_minimax_flash_chat(config):
+            payload.pop('max_tokens', None)
+            payload['max_completion_tokens'] = request.max_tokens
+            payload['reasoning_effort'] = 'high' if request.thinking else 'low'
+            payload['reasoning_split'] = True
+        if request.json_object and config.get('connectionType') == 'self_hosted':
+            model = config['modelId']
+            think = request.thinking if request.thinking is not None else not model.startswith('Qwen')
+            if model.startswith('Qwen'):
+                payload['chat_template_kwargs'] = {'enable_thinking': bool(think)}
+            if not think and self_hosted_qwen_json(config):
+                payload['response_format'] = {'type': 'json_object'}
 
         async def work():
             async with _client(self, config, timeout=120) as client:
                 async with client.stream('POST', endpoint(config['url'], '/chat/completions'), headers=auth_headers(config),
                                          json=payload) as response:
-                    value = json.loads(await bounded(response, stage='submit', secrets=(config.get('apiKey', ''),)))
-            return value['choices'][0]['message']['content'] or ''
-        return self.THINKING.sub('', await _call('submit', work)).strip()
+                    value = json.loads(await bounded(response, stage='check', secrets=(config.get('apiKey', ''),)))
+            choice = value['choices'][0]
+            if request.json_object and choice.get('finish_reason') == 'length':
+                usage = value.get('usage')
+                usage = usage if isinstance(usage, dict) else {}
+                details = usage.get('completion_tokens_details')
+                completion = usage.get('completion_tokens')
+                reasoning = details.get('reasoning_tokens') if isinstance(details, dict) else None
+                logger.info('model.chat_output_length model=%s budget=%s completion_tokens=%s reasoning_tokens=%s',
+                            config['modelId'], request.max_tokens, completion if type(completion) is int else None,
+                            reasoning if type(reasoning) is int else None)
+                raise GenerationError(GenerationFailure(category='protocol', stage='check', providerCode='chat_output_length',
+                    message='模型达到输出长度上限，未能完成结构化回答。', suggestion='请提高输出预算后重试。'))
+            content = choice['message']['content']
+            if content is not None and not isinstance(content, str):
+                raise protocol_failure('check')
+            return content or ''
+        return self.THINKING.sub('', await _call('check', work)).strip()
 
 
 class VllmOmniSegmentation(ModelAdapter):

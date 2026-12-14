@@ -25,6 +25,7 @@ export const generation = {
   "generation.mode.firstLast": "首尾帧",
   "generation.mode.control": "结构控制",
   "generation.duration.followsControl": "跟随控制视频",
+  "generation.duration.controlLocked": "“结构控制”模式下时长跟随控制视频，不支持更改",
   "generation.mode.continuation": "接续",
   "generation.imagePreset": "图片创作预设",
   "generation.videoMode": "视频创作模式",

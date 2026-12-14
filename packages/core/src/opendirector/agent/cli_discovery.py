@@ -13,12 +13,15 @@ def _newest(root: Path, pattern: str) -> list[Path]:
         return []
 
 
+def _windows_desktop_codex(home: Path, env: Mapping[str, str]) -> Iterator[Path]:
+    local = Path(env.get('LOCALAPPDATA') or home / 'AppData/Local')
+    for base in dict.fromkeys((local, home / 'AppData/Local')):
+        yield from _newest(base / 'OpenAI/Codex/bin', '*/codex.exe')
+
+
 def codex_candidates(home: Path, platform: str, env: Mapping[str, str]) -> Iterator[Path]:
     if platform == 'win32':
-        local = Path(env.get('LOCALAPPDATA') or home / 'AppData/Local')
-        # Desktop versions use opaque directory names: prefer the most recently installed.
-        for base in dict.fromkeys((local, home / 'AppData/Local')):
-            yield from _newest(base / 'OpenAI/Codex/bin', '*/codex.exe')
+        yield from _windows_desktop_codex(home, env)
     yield from common_candidates('codex', home, platform, env)
     if platform == 'darwin':
         for apps in (home / 'Applications', Path('/Applications')):
@@ -75,6 +78,13 @@ def common_candidates(name: str, home: Path, platform: str, env: Mapping[str, st
 
 def cli_executable(name: str) -> str | None:
     if path := shutil.which(name):
+        launcher = Path(path)
+        if (name == 'codex' and sys.platform == 'win32'
+                and launcher.suffix.lower() in {'.cmd', '.bat'}
+                and (launcher.parent / 'node_modules/@openai/codex/bin/codex.js').is_file()):
+            for desktop in _windows_desktop_codex(Path.home(), os.environ):
+                if desktop.is_file() and os.access(desktop, os.X_OK):
+                    return str(desktop)
         return path
     # Names are internal command IDs, never shell input or user-provided paths.
     if name not in {'codex', 'claude', 'opencode', 'dsh', 'jiuwenswarm-process', 'pi', 'agy'}:

@@ -14,13 +14,17 @@ export function CanvasSourceCard({
   selected,
   disabled,
   onSelect,
+  onOpen,
+  selectable = true,
   preview = true,
 }: {
   item: CanvasSource;
   projectId: string;
   selected: boolean;
   disabled: boolean;
-  onSelect: () => void;
+  onSelect: (event?: React.MouseEvent) => void;
+  onOpen?: (event?: React.MouseEvent) => void;
+  selectable?: boolean;
   /** Off for the open canvas: its media is already on screen. */
   preview?: boolean;
 }) {
@@ -52,7 +56,7 @@ export function CanvasSourceCard({
   return (
     <MediaCard
       title={item.title}
-      src={src}
+      src={preview ? src : item.main.src}
       icon={
         item.kind === "subject"
           ? "subject"
@@ -76,7 +80,9 @@ export function CanvasSourceCard({
       }
       selected={selected}
       disabled={disabled}
+      selectable={selectable}
       onSelect={onSelect}
+      onOpen={onOpen}
     />
   );
 }

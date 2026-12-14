@@ -266,6 +266,8 @@ export const editors = {
 
   "editors.modal.apply": "Apply edits",
   "editors.modal.closeAria": "Close editor",
+  "editors.modal.maximize": "Maximize",
+  "editors.modal.restoreSize": "Restore",
   "editors.modal.resourceUnavailable": "Media source unavailable",
   "editors.modal.addResource": "Add media",
 

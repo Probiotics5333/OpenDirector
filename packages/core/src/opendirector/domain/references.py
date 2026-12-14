@@ -31,7 +31,7 @@ ReferenceContent = Annotated[list[Annotated[TextPart | ReferencePart, Field(disc
 content_adapter = TypeAdapter(ReferenceContent)
 
 
-def project_content(content, *, speech=False):
+def project_content(content, *, speech=False, reference_labels=None):
     """Accept JSON or validated parts; retain first-mention ordering for providers."""
     parts = content_adapter.validate_python(content)
     references, text = {}, []
@@ -44,7 +44,8 @@ def project_content(content, *, speech=False):
             asset_id = str(part.assetId)
             number = references.setdefault(asset_id, len(references) + 1)
             if not speech:
-                text.append(f'［参考{number}：{part.name}］')
+                label = reference_labels.get(asset_id) if reference_labels else None
+                text.append(label if label is not None else f'［参考{number}：{part.name}］')
     prompt = ''.join(text)
     if speech:
         prefix, has_reference = '', False

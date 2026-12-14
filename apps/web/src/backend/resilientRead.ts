@@ -10,7 +10,8 @@ export interface ReadOptions {
 
 export function transientReadFailure(failure: unknown) {
   return failure instanceof ApiError
-    ? failure.code === "network_error"
+    ? failure.code === "network_error" ||
+        (failure.status === 409 && failure.code === "storage_busy")
     : failure instanceof TypeError ||
         (failure instanceof Error && failure.name === "TimeoutError");
 }

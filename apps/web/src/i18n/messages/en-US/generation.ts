@@ -27,6 +27,7 @@ export const generation = {
   "generation.mode.firstLast": "First and last frames",
   "generation.mode.control": "Structure control",
   "generation.duration.followsControl": "Follows control video",
+  "generation.duration.controlLocked": "In Structure Control mode, the control video determines the duration. This setting is locked.",
   "generation.mode.continuation": "Continue",
   "generation.imagePreset": "Image presets",
   "generation.videoMode": "Video mode",

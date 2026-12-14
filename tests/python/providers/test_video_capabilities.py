@@ -66,7 +66,8 @@ def test_capabilities_survive_restart_and_blank_secret_update_and_omission(api):
     {'videoCapabilities': {**CAPS, 'outputs': [{'resolution': '720P', 'durations': [True]}]}},
     {'videoCapabilities': {**CAPS, 'outputs': [{'resolution': '720P', 'durations': [61]}]}},
     {'videoAdapter': 'fasth3', 'videoCapabilities': {**CAPS, 'dimensionStep': 32}},
-    {'videoAdapter': 'fasth3', 'videoCapabilities': {**CAPS, 'outputs': [{'resolution': '480P', 'durations': [20]}], 'defaultResolution': 'auto', 'defaultDuration': 20}},
+    {'videoAdapter': 'fasth3', 'videoCapabilities': {**CAPS, 'outputs': [{'resolution': '480P', 'durations': [31]}], 'defaultResolution': 'auto', 'defaultDuration': 31, 'dimensionStep': 32}},
+    {'videoAdapter': 'fasth3_dual', 'videoCapabilities': {**CAPS, 'outputs': [{'resolution': '480P', 'durations': [20]}], 'defaultResolution': 'auto', 'defaultDuration': 20, 'dimensionStep': 32}},
     {'kind': 'image'}, {'protocol': 'volcengine'},
 ])
 def test_invalid_contracts_preserve_saved_configuration_and_hide_secrets(api, changes):

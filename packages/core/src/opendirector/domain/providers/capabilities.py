@@ -221,6 +221,8 @@ class ScoreRequest:
 class ChatRequest:
     messages: tuple[dict, ...]
     max_tokens: int = 2048
+    json_object: bool = False
+    thinking: bool | None = None
 
 
 @dataclass(frozen=True)

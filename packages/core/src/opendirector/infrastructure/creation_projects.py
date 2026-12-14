@@ -103,6 +103,18 @@ class CreationProjects(ProjectCatalog, CommitLog, CommitPublication):
     def _checkpoint(self, stage):
         """Fault-injection boundary. Never participates in production decisions."""
 
+    def editor_document(self, project_id, editor_id):
+        editor_id = UUID(str(editor_id))
+        snapshot, _ = self.canvas_read_basis(project_id)
+        document = next((item for item in snapshot.editorDocuments if item.id == editor_id), None)
+        return document.model_copy(deep=True) if document is not None else None
+
+    def generation_job(self, project_id, job_id):
+        job_id = UUID(str(job_id))
+        snapshot, _ = self.canvas_read_basis(project_id)
+        job = next((item for item in snapshot.jobs if item.id == job_id), None)
+        return job.model_copy(deep=True) if job is not None else None
+
     def _lease(self, db, project_id, path, session, *, browser_only=False):
         if session is None:
             raise ProjectError('修改工程需要已打开的会话。', 409)

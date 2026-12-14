@@ -74,7 +74,7 @@ export function CanvasToolRail({
           onClick={() => onCreate(tool.kind)}
         >
           <CanvasIcon name={tool.icon} size={18} />
-          <span className="cw-rail-label">{t(tool.labelKey)}</span>
+          <span className="cw-rail-label">{t(tool.railLabelKey ?? tool.labelKey)}</span>
         </TooltipButton>
       ))}
       <span className="cw-divider" aria-hidden="true" />

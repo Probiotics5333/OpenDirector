@@ -28,6 +28,7 @@ from opendirector.application.timeline.creation_timeline_packages import Creatio
 from opendirector.application.media_tools.creation_video_compatibility import CreationVideoCompatibility, VideoConversionTask
 from opendirector.domain.creation.timeline_packages import TimelinePackageImportRequest, TimelinePackageImportReceipt
 from opendirector.domain.creation.assets import ASSET_REVISION_HEADER, Asset, UploadInfo
+from opendirector.domain.creation.character_workshop import WorkshopRequest
 from opendirector.domain.creation.base import MediaKind
 from opendirector.domain.creation.commands import Command, CommandReceipt, Query as CreationQuery
 from opendirector.domain.creation.project import ProjectSnapshot, ViewState
@@ -89,7 +90,7 @@ async def preview_until_disconnect(request: Request, operation):
 
 
 def creation_routes(projects: CreationProjects, generation=None, prompt_optimization=None,
-                    event_hub: ProjectEventHub | None = None):
+                    event_hub: ProjectEventHub | None = None, workshop=None):
     router = APIRouter(prefix='/api/creation', tags=['Unified creation projects'])
     hub = event_hub or ProjectEventHub()
     reference_checks = asyncio.Semaphore(2)
@@ -137,6 +138,35 @@ def creation_routes(projects: CreationProjects, generation=None, prompt_optimiza
             return await preview_until_disconnect(request, prompt_optimization.rewrite(
                 project_id, item_id, value.prompt, value.inlineReferences,
                 value.preferredModelId, value.assistantModel))
+
+    @router.get('/workshops/activity')
+    async def workshop_activity():
+        return {'active': bool(workshop and workshop.has_active_work())}
+
+    @router.get('/projects/{project_id}/workshops/{editor_id}')
+    async def get_workshop(project_id: UUID, editor_id: UUID):
+        def read():
+            return Response(workshop.get(project_id, editor_id).model_dump_json(), media_type='application/json')
+        return await run_in_threadpool(read)
+
+    @router.get('/projects/{project_id}/workshops/{editor_id}/keyframe-reuse')
+    def workshop_keyframe_reuse(project_id: UUID, editor_id: UUID, segment_id: list[UUID] = Query()):
+        return workshop.keyframe_reuse_options(project_id, editor_id, set(segment_id))
+
+    @router.get('/projects/{project_id}/workshops/{editor_id}/segments/{segment_id}/ark-reference')
+    async def workshop_ark_reference(project_id: UUID, editor_id: UUID, segment_id: UUID):
+        content = await run_in_threadpool(workshop.ark_source_clip, project_id, editor_id, segment_id)
+        return Response(content, media_type='video/mp4', headers={
+            'Content-Disposition': 'attachment; filename="seedance-reference.mp4"',
+            'Cache-Control': 'no-store',
+        })
+
+    @router.post('/projects/{project_id}/workshops/{editor_id}')
+    async def workshop_action(project_id: UUID, editor_id: UUID, value: WorkshopRequest, x_opendirector_session: UUID = Header()):
+        try:
+            return await workshop.action(project_id, editor_id, value.model_dump(mode='json', exclude_unset=True), str(x_opendirector_session) if x_opendirector_session else None)
+        except (ValueError, KeyError, StopIteration, TypeError):
+            raise ProjectError('工坊参数无效，请刷新后重试。', 422, code='invalid_input') from None
 
     @router.get('/projects')
     def list_projects(navigation: bool = False):

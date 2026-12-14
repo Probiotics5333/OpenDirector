@@ -3,6 +3,7 @@ import { workspaceModes } from "./workspaceModes.ts";
 import { localModels } from "./localModels.ts";
 import { availability } from "./availability.ts";
 import { voiceLibrary } from "./voiceLibrary.ts";
+import { workshop } from "./workshop.ts";
 import { trace } from "./trace.ts";
 import { modelSetup } from "./modelSetup.ts";
 import { firstRun } from "./firstRun.ts";
@@ -27,6 +28,7 @@ import { tools } from "./tools.ts";
 /** Canonical copy. Every other locale must provide the same keys. */
 export const zhCN = {
   ...localModels,
+  ...workshop,
   ...common,
   ...updates,
   ...workspaceModes,

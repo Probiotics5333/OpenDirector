@@ -16,6 +16,27 @@ def test_path_has_priority(monkeypatch):
     assert native.executable('codex') == '/chosen/codex'
 
 
+def test_windows_codex_prefers_desktop_over_npm_shim(monkeypatch, tmp_path):
+    npm = tmp_path / 'npm'
+    entry = npm / 'node_modules/@openai/codex/bin/codex.js'
+    entry.parent.mkdir(parents=True)
+    entry.touch()
+    shim = npm / 'codex.cmd'
+    shim.touch()
+    monkeypatch.setattr(discovery.shutil, 'which', lambda _: str(shim))
+    monkeypatch.setattr(discovery.sys, 'platform', 'win32')
+    monkeypatch.setenv('LOCALAPPDATA', str(tmp_path / 'local'))
+    monkeypatch.setattr(discovery.Path, 'home', lambda: tmp_path)
+    assert native.executable('codex') == str(shim)
+
+    desktop = tmp_path / 'local/OpenAI/Codex/bin/version/codex.exe'
+    desktop.parent.mkdir(parents=True)
+    desktop.touch()
+    desktop.chmod(0o755)
+    assert native.executable('codex') == str(desktop)
+    assert runtime.installation('codex') == str(desktop)
+
+
 @pytest.mark.parametrize(('platform', 'relative'), [
     ('win32', 'AppData/Local/OpenAI/Codex/bin/version/codex.exe'),
     ('win32', 'AppData/Roaming/npm/codex.cmd'),

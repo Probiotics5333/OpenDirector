@@ -56,6 +56,8 @@ mdurl==0.1.2
     # via markdown-it-py
 numpy==2.5.5
     # via opendirector (pyproject.toml)
+opencv-python==5.0.0.93
+    # via scenedetect
 opentelemetry-api==1.45.1
     # via
     #   opendirector (pyproject.toml)
@@ -68,6 +70,8 @@ pillow==13.0.0
     #   pillow-heif
 pillow-heif==1.8.1
     # via opendirector (pyproject.toml)
+platformdirs==4.14.5
+    # via scenedetect
 pluggy==1.7.0
     # via pytest
 pydantic==2.14.1
@@ -90,6 +94,8 @@ rich==15.0.0
     # via
     #   import-linter
     #   typer
+scenedetect[opencv]==0.6.7
+    # via opendirector (pyproject.toml)
 shellingham==1.5.4
     # via typer
 socksio==1.0.0
@@ -98,6 +104,8 @@ starlette==1.8.0
     # via
     #   opendirector (pyproject.toml)
     #   fastapi
+tqdm==4.70.1
+    # via scenedetect
 typer==0.27.3
     # via opendirector (pyproject.toml)
 typing-extensions==4.16.0
@@ -115,6 +123,8 @@ typing-inspection==0.4.4
     #   pydantic
 uv==0.11.16
 uvicorn==0.54.0
+    # via opendirector (pyproject.toml)
+webrtcvad-wheels==2.0.14.post1
     # via opendirector (pyproject.toml)
 yt-dlp==2026.11.23
     # via opendirector (pyproject.toml)

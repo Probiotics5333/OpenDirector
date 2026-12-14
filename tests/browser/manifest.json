@@ -909,6 +909,15 @@
       ],
       "previewSafe": true,
       "note": "Motion Studio create, template load, duration edit, authoritative save, reload persistence, and zh-CN/en-US UI labels."
+    },
+    {
+      "file": "canvas/character_workshop.mjs",
+      "fixture": false,
+      "previewSafe": false,
+      "lanes": [
+        "manual"
+      ],
+      "note": "Requires creation_server.py --workshop-fixture, PySceneDetect and FFmpeg. Models are explicit doubles."
     }
   ]
 }

@@ -251,11 +251,16 @@ class ImageGenerationSpec(GenerationSpecBase):
     parameters: ImageParameters = Field(default_factory=ImageParameters, description='Typed generation or editing parameters.')
 
 
+ArkAssetId = Annotated[str, Field(pattern=r'^asset-[a-zA-Z0-9-]+$', max_length=128)]
+
+
 class VideoGenerationSpec(GenerationSpecBase):
     promptContent: tuple[VideoPromptPart, ...] | None = Field(default=None, description='Structured video prompt and references.')
     prompt: str = Field(default='', max_length=VIDEO_PROMPT_MAX_LENGTH, description='Generation prompt text.')
     kind: Literal['video'] = Field(description='Business object or media type.')
     parameters: VideoParameters = Field(default_factory=VideoParameters, description='Typed generation or editing parameters.')
+    arkReferenceAssetIds: dict[UUID, ArkAssetId] = Field(default_factory=dict, max_length=24,
+        exclude_if=lambda value: not value, description='Authorized Ark asset IDs indexed by the matching local reference asset ID.')
 
 
 class AudioGenerationSpec(GenerationSpecBase):
@@ -359,6 +364,10 @@ class InputSnapshot(Contract):
                 raise ValueError('Multiple assets per reference require one frozen subject document')
         if any(ref.asset.kind == 'file' for ref in self.references):
             raise ValueError('File nodes are not generation media references')
+        if self.spec.kind == 'video' and self.spec.arkReferenceAssetIds:
+            eligible = {ref.asset.assetId for ref in self.references if ref.asset.kind in {'image', 'video'}}
+            if self.model.protocol != 'volcengine' or not self.spec.arkReferenceAssetIds.keys() <= eligible:
+                raise ValueError('Ark asset IDs must point to resolved Ark video job references')
         reference_ids = {ref.referenceId for ref in self.references}
         if self.spec.promptContent and any(isinstance(part, PromptReference) and part.referenceId not in reference_ids
                                            for part in self.spec.promptContent):

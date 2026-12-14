@@ -164,12 +164,18 @@ class GenerationProviders(VolcengineGeneration):
             async with download_client(pinned=not same_origin, event_hooks=MODEL_HTTP_HOOKS, transport=self.transport, trust_env=trust_environment(url, config=config), timeout=httpx.Timeout(240, connect=15)) as client:
                 if not same_origin:
                     return suffix, await self._download(client, url, secrets=(config.get('apiKey', ''),), public_only=True)
-                async with client.stream('GET', url, headers=auth_headers(config), follow_redirects=False) as response:
-                    return suffix, await bounded(response, stage='download', secrets=(config.get('apiKey', ''),))
-        except httpx.TimeoutException:
-            raise transport_failure('download', timeout=True) from None
-        except httpx.HTTPError:
-            raise transport_failure('download') from None
+                for attempt in range(len(self.retry_delays) + 1):
+                    try:
+                        async with client.stream('GET', url, headers=auth_headers(config), follow_redirects=False) as response:
+                            return suffix, await bounded(response, stage='download', secrets=(config.get('apiKey', ''),))
+                    except httpx.TransportError:
+                        if attempt == len(self.retry_delays):
+                            raise
+                        await asyncio.sleep(self.retry_delays[attempt])
+        except httpx.TimeoutException as failure:
+            raise transport_failure('download', timeout=True, kind=type(failure).__name__) from None
+        except httpx.HTTPError as failure:
+            raise transport_failure('download', kind=type(failure).__name__) from None
         except (httpx.InvalidURL, ValueError, TypeError, KeyError, AttributeError):
             raise protocol_failure('download') from None
 
@@ -267,8 +273,15 @@ class GenerationProviders(VolcengineGeneration):
                         form.update(guide_fields)
                         files.extend(guide_files)
                         # Force multipart even for an empty reference list.
-                        value = await self._json(client, 'POST', url, config, data=form, files=files or {'_multipart': (None, '1')},
-                                                 continuation=bool(prepared.get('continueFrom')))
+                        for attempt in range(2 if fast else 1):
+                            try:
+                                value = await self._json(client, 'POST', url, config, data=form,
+                                    files=files or {'_multipart': (None, '1')}, continuation=bool(prepared.get('continueFrom')))
+                                break
+                            except (httpx.ConnectTimeout, httpx.ConnectError, httpx.PoolTimeout):
+                                if not fast or attempt:
+                                    raise
+                                await asyncio.sleep(0.5)
                         external_id = value['id']
                         if not isinstance(external_id, str) or not external_id or len(external_id) > 200:
                             raise protocol_failure(stage)
@@ -311,26 +324,30 @@ class GenerationProviders(VolcengineGeneration):
                     # already freeze the dimensions resolved by this adapter.
                     size = size if 'x' in size else '1024x1024'
                     fields = {'model': config['modelId'], 'prompt': prepared['prompt'], 'size': size}
+                    profile = input_rules(config)['profile']
                     quality = task['parameters'].get('quality', 'auto')
-                    if input_rules(config)['profile'] == 'openai-gpt-image' and quality != 'auto':
+                    if profile == 'openai-gpt-image' and quality != 'auto':
                         fields['quality'] = quality
+                    response_limit = MAX_ASSET_BYTES
+                    if profile == 'vllm-omni-minimax-h3-image':
+                        response_limit = 4 * ((MAX_ASSET_BYTES + 2) // 3) + 64 * 1024
                     if prepared['images']:
                         # Same construction as the capability adapter: leave both the
                         # field name and the declared type to one helper, so a JPEG is
                         # never labelled image/png. gpt-image reads several references
                         # as repeated `image[]` parts; one keeps the plain field.
-                        field = 'image[]' if input_rules(config)['profile'] == 'openai-gpt-image' else 'image'
+                        field = 'image[]' if profile == 'openai-gpt-image' else 'image'
                         images = [data for data, meta, source_kind in references(self.store, task['projectId'], task['referenceIds'])
                                   if source_kind == 'image']
                         files = image_parts(images, field)
                         async with client.stream('POST', endpoint(config['url'], '/images/edits'), headers=auth_headers(config),
                             data=fields, files=files,
                             extensions={'model_parameters': {'fields': fields, 'file_count': len(files)}}) as response:
-                            value = json.loads(await bounded(response, stage=stage, secrets=secrets))
+                            value = json.loads(await bounded(response, stage=stage, secrets=secrets, limit=response_limit))
                     else:
                         async with client.stream('POST', endpoint(config['url'], '/images/generations'), headers=auth_headers(config),
                             json={**fields, 'n': 1}) as response:
-                            value = json.loads(await bounded(response, stage=stage, secrets=secrets))
+                            value = json.loads(await bounded(response, stage=stage, secrets=secrets, limit=response_limit))
                     result = value['data'][0]
                     if result.get('b64_json'):
                         data = base64.b64decode(result['b64_json'], validate=True)
@@ -340,10 +357,10 @@ class GenerationProviders(VolcengineGeneration):
                     if result_ready:
                         await result_ready('png', result['url'])
                     return await self.resume_result(config, 'png', result['url'])
-        except httpx.TimeoutException:
-            raise transport_failure(stage, timeout=True) from None
-        except httpx.HTTPError:
-            raise transport_failure(stage) from None
+        except httpx.TimeoutException as failure:
+            raise transport_failure(stage, timeout=True, kind=type(failure).__name__) from None
+        except httpx.HTTPError as failure:
+            raise transport_failure(stage, kind=type(failure).__name__) from None
         except (ValueError, KeyError, TypeError, IndexError, AttributeError):
             raise protocol_failure(stage) from None
 

@@ -133,6 +133,39 @@ def test_real_adapter_encodes_reference_roles_and_resume_never_reads_sources(med
     assert len(calls) == 1
 
 
+def test_ark_reference_video_and_authorized_image_reach_wire(media, monkeypatch):
+    store, owner, _, _, image, _, _ = media
+    video_id = str(uuid4())
+    video = {'id': video_id, 'name': 'reference.mp4', 'type': 'video/mp4',
+             'kind': 'video', 'fingerprint': 'fixture', 'durationMs': 5000}
+    local_asset = store.asset
+    monkeypatch.setattr(store, 'asset', lambda project, key:
+        (b'local-video', video) if str(key) == video_id else local_asset(project, key))
+    captured = []
+
+    def submit(request):
+        captured.append(json.loads(request.content))
+        return httpx.Response(400, json={'error': {'code': 'InputImageSensitiveContentDetected.PolicyViolation'}})
+
+    provider = VolcengineGeneration(store, httpx.MockTransport(submit))
+    payload = task(owner, [{'id': video_id}, image])
+    payload['arkReferenceAssetIds'] = {str(image['id']): 'asset-image-authorized'}
+    with pytest.raises(ProjectError) as missing:
+        provider.prepare_inputs(owner, payload, config())
+    assert missing.value.code == 'ark_video_reference_asset_required'
+    assert not captured
+
+    payload['arkReferenceAssetIds'] = {video_id: 'asset-video-authorized', str(image['id']): 'asset-image-authorized'}
+    provider.prepare_inputs(owner, payload, config())
+    with pytest.raises(ProjectError):
+        asyncio.run(provider.generate(config(), payload, None))
+    assert len(captured) == 1
+    assert captured[0]['content'][1:] == [
+        {'type': 'image_url', 'image_url': {'url': 'asset://asset-image-authorized'}, 'role': 'reference_image'},
+        {'type': 'video_url', 'video_url': {'url': 'asset://asset-video-authorized'}, 'role': 'reference_video'},
+    ]
+
+
 def test_reference_error_classification_is_specific_and_redacted():
     error = provider_failure({'error': {'code': 'InvalidParameter', 'message': 'reference_audio cannot be the only reference input https://private.test/?token=secret'}}, stage='submit', http_status=400, secrets=('secret',))
     assert error.details.category == 'reference' and '图片' in error.details.message

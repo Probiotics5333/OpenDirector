@@ -1,4 +1,5 @@
 import asyncio
+import json
 from email.parser import BytesParser
 from email.policy import default
 from uuid import uuid4
@@ -31,10 +32,10 @@ def test_native_h3_resolutions_use_valid_buckets_and_32_pixel_alignment(resoluti
     assert all(int(edge) % 32 == 0 for edge in expected.split('x'))
 
 
-def prepare(tmp_path, *, resolution=None, model='FastH3-Omni-3090', references=(), duration_seconds=None):
+def prepare(tmp_path, *, resolution=None, model='FastH3-Omni-3090', references=(), duration_seconds=None, **model_options):
     project = new_project(tmp_path)
     configs = ModelConfigs(tmp_path)
-    config = configs.save('video', 'http://model.test/v1', model, '', connection_type='self_hosted')
+    config = configs.save('video', 'http://model.test/v1', model, '', connection_type='self_hosted', **model_options)
     runner = CreationGeneration(project[0], configs)
     parameters = dict(videoMode='reference', aspectRatio='16:9', resolution='auto' if resolution in (None, '自动') else resolution)
     if duration_seconds is not None: parameters['durationSeconds'] = duration_seconds
@@ -42,24 +43,40 @@ def prepare(tmp_path, *, resolution=None, model='FastH3-Omni-3090', references=(
     return runner.store, task, private
 
 
-@pytest.mark.parametrize('seconds', [4, 4.33, 107 / 24, 7, 10, 15])
-def test_panel_duration_survives_api_receipt_and_actual_video_request(tmp_path, seconds):
-    store, task, config = prepare(tmp_path, resolution='480P', duration_seconds=seconds)
+@pytest.mark.parametrize('seconds, long_video', [
+    (4, False), (4.33, False), (107 / 24, False), (7, False), (10, False), (15, False),
+    (15, True), (15.01, True), (20, True), (30, True),
+])
+def test_panel_duration_survives_api_receipt_and_actual_video_request(tmp_path, seconds, long_video):
+    options = dict(video_adapter='fasth3', video_capabilities={
+        'outputs': [{'resolution': '480P', 'durations': list(range(4, 31))}],
+        'dimensionStep': 32,
+    }) if long_video else {}
+    store, task, config = prepare(tmp_path, resolution='480P', duration_seconds=seconds, **options)
     assert task['parameters']['duration'] == seconds
     assert task['parameters']['num_frames'] == round(seconds * 24)
     assert task['parameters']['fps'] == 24
     posts = []
     def handle(request):
         if request.method == 'POST':
-            import json
             content = BytesParser(policy=default).parsebytes(
                 ('Content-Type: ' + request.headers['content-type'] + '\r\n\r\n').encode() + request.content)
             fields = {part.get_param('name', header='content-disposition'): part.get_payload(decode=True).decode()
                       for part in content.iter_parts() if part.get_filename() is None}
-            assert fields['num_frames'] == str(round(seconds * 24))
             assert fields['fps'] == '24'
             assert 'seconds' not in fields
-            assert 'duration' not in json.loads(fields['extra_params'])
+            extra = json.loads(fields['extra_params'])
+            if seconds > 15:
+                assert 'num_frames' not in fields
+                assert fields['quality'] == 'lossless'
+                assert extra['duration'] == seconds
+                assert extra['long_video'] is True
+                assert extra['long_video_mode'] == 'continuation'
+                assert extra['preencode_mp4'] is True
+            else:
+                assert fields['num_frames'] == str(round(seconds * 24))
+                assert 'quality' not in fields
+                assert extra == {'task': 'ref2va', 'audio_flow_shift': 3}
             posts.append(fields)
             return httpx.Response(200, json={'id': 'original-duration-task'})
         if request.url.path.endswith('/content'): return httpx.Response(200, content=b'fixture-video')
