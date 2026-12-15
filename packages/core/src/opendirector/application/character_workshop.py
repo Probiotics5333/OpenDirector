@@ -465,8 +465,9 @@ class CharacterWorkshop:
     def __init__(self, projects, generation, *, prompt_optimization=None, cli_rewrite=None, cli_prepare=None):
         self.projects, self.generation = projects, generation
         self.assets = CreationAssets(projects)
-        self.prompt_optimization = prompt_optimization or PromptOptimization(
-            projects, generation.configs, None, cli_rewrite=cli_rewrite)
+        self.prompt_optimization = prompt_optimization or (
+            PromptOptimization(projects, generation.configs, None, cli_rewrite=cli_rewrite)
+            if projects is not None and generation is not None else PromptOptimization)
         self.cli_rewrite = cli_rewrite
         self.cli_prepare = cli_prepare
         self.workers = {}

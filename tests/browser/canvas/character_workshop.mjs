@@ -2214,9 +2214,10 @@ try {
   );
   throw error;
 } finally {
-  if (recording && page.video()) {
-    await page.video().saveAs(path.join(work, "workshop-recording.webm")).catch(() => {});
-  }
+  const video = page.video();
+  await page.close().catch(() => {});
+  if (recording && video)
+    await video.saveAs(path.join(work, "workshop-recording.webm")).catch(() => {});
   if (recording) {
     console.log(JSON.stringify({ videoMarks }));
   }

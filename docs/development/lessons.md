@@ -464,3 +464,9 @@ When work exposes a consequential risk or a recurring problem, add a lesson or u
 - **Trigger:** A batch submits several versioned commands to the same object, and an earlier command starts a worker that writes to that object.
 - **Lesson:** Fetching the latest revision before each request still leaves a window for the worker to write during preflight. A conflict can stop the batch after only the first command was accepted.
 - **Check:** Validate and commit all admissions against one revision before launching any worker. In a regression test, have the first worker change the revision immediately and verify that all attempts already exist, replay launches none, and an invalid selection admits none.
+
+## Re-export must not replace a user's edited timeline
+
+- **Trigger:** An export operation writes a timeline with deterministic IDs or renders clips through a separate compositor.
+- **Evidence:** The [PR #591 review](https://github.com/ThinkFlowLab/OpenDirector/pull/591) showed that a repeat **Export to timeline** rebuilt the same timeline document with only the workshop visual track and discarded edits, and that the workbench rendered export and timeline clips through `media.compose` instead of the shared timeline renderer and publication path.
+- **Check:** Create a new timeline node per export or require and verify an expected document revision. Build editable source and candidate clips plus the original audio track, render with the shared timeline renderer, and publish through the timeline publication command. Cover an edited timeline followed by a re-export, then compare the rendered file's shot order, durations and audio with the published timeline.

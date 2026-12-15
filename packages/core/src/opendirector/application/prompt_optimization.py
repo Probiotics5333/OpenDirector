@@ -288,7 +288,8 @@ class PromptOptimization:
                 chunks.append(text)
         return ''.join(chunks)
 
-    async def workshop_directions(self, config, task, payload, language, request_bytes, media_parts=(),
+    @staticmethod
+    async def workshop_directions(config, task, payload, language, request_bytes, media_parts=(),
                                   *, complete=None, h3_image=False):
         return await write_directions(config, task, payload, language, request_bytes, media_parts,
                                       complete=complete, h3_image=h3_image)
@@ -297,12 +298,14 @@ class PromptOptimization:
     def workshop_image_part(image, **options):
         return image_part(image, **options)
 
-    async def workshop_h3_prompt(self, config, draft, language, rules, protected, request_bytes,
+    @staticmethod
+    async def workshop_h3_prompt(config, draft, language, rules, protected, request_bytes,
                                  *, complete=None, checked_dialogue=False):
         return await rewrite_h3_prompt(config, draft, language, rules, protected, request_bytes,
                                        complete=complete, checked_dialogue=checked_dialogue)
 
-    async def workshop_direct_h3(self, draft, language, targets, media, complete, budget, trace,
+    @staticmethod
+    async def workshop_direct_h3(draft, language, targets, media, complete, budget, trace,
                                  *, views=(), appearance=()):
         return await direct_h3(draft, language, targets, media, complete, budget, trace,
                                views=views, appearance=appearance)
