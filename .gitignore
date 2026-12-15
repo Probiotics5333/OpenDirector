@@ -42,6 +42,9 @@ $RECYCLE.BIN/
 *.iml
 .vscode/
 
+# Per-checkout Codex guidance override.
+/AGENTS.override.md
+
 # Local alignment/audit notes kept for manual testing.
 /docs/ALIGNMENT-AUDIT.md
 

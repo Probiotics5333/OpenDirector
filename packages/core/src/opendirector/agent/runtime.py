@@ -1,6 +1,7 @@
 """Runtime catalog and shared per-turn execution boundary."""
 import asyncio
 import json
+import time
 from collections.abc import AsyncIterator
 from contextlib import aclosing
 from dataclasses import asdict, dataclass, replace
@@ -76,9 +77,51 @@ def runtime_catalog() -> list[dict]:
             for spec in RUNTIMES.values()]
 
 
+# Discovery walks PATH with shutil.which, which can stall on a slow or offline
+# network directory. Running it on the event loop froze every request (health,
+# edit-session) behind one poll. Cache results and compute them off-loop, with a
+# single in-flight refresh per engine so frequent polls cannot pile up threads.
+_INSTALL_TTL = 30.0
+_install_cache: dict[tuple, tuple[float, str | None]] = {}
+_install_flights: dict[tuple, asyncio.Task] = {}
+
+
+async def installation_cached(name: str) -> str | None:
+    # Keyed by the current `installation` seam so tests (or a runtime swap) that
+    # replace it never read a stale probe, while a stable seam stays cached.
+    key = (name, installation)
+    now = time.monotonic()
+    hit = _install_cache.get(key)
+    if hit and now - hit[0] < _INSTALL_TTL:
+        return hit[1]
+    flight = _install_flights.get(key)
+    if flight is None or flight.done():
+        async def compute() -> str | None:
+            value = await asyncio.to_thread(installation, name)
+            _install_cache[key] = (time.monotonic(), value)
+            return value
+        flight = asyncio.create_task(compute())
+        _install_flights[key] = flight
+    if hit:
+        return hit[1]  # stale-while-revalidate
+    try:
+        # Bound the first probe so a stalled PATH cannot hang the request; the
+        # refresh keeps running in the background and later polls read the cache.
+        return await asyncio.wait_for(asyncio.shield(flight), 5)
+    except TimeoutError:
+        return None
+
+
+async def runtime_catalog_cached() -> list[dict]:
+    specs = list(RUNTIMES.values())
+    executables = await asyncio.gather(*(installation_cached(spec.id) for spec in specs))
+    return [{**asdict(spec), 'available': exe is not None}
+            for spec, exe in zip(specs, executables)]
+
+
 async def runtime_readiness(engine: str) -> str:
     """Probe one engine. Installation is decided once, by `installation`."""
-    executable = installation(engine)
+    executable = await installation_cached(engine)
     if executable is None:
         return 'not_installed'
     if engine == 'deepseek':
@@ -129,7 +172,7 @@ async def runtime_readiness(engine: str) -> str:
 async def configured_runtimes() -> list[dict]:
     engines = tuple(RUNTIMES)
     states = dict(zip(engines, await asyncio.gather(*(runtime_readiness(engine) for engine in engines))))
-    return [{**item, 'status': states[item['engine']]} for item in runtime_catalog()]
+    return [{**item, 'status': states[item['engine']]} for item in await runtime_catalog_cached()]
 
 
 async def resolve_runtime_model(runtime: str, model: str | None) -> str | None:

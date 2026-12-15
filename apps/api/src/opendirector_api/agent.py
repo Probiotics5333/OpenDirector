@@ -24,7 +24,7 @@ from opendirector.agent.catalog import model_choices
 from opendirector.agent.context import RunContext, RuntimeId
 from opendirector.agent.references import TurnReference, resolve_turn_references
 from opendirector.agent.citations import referenced_sources, with_trace_sources
-from opendirector.agent.runtime import AgentRuntimes, runtime_available, configured_runtimes, runtime_spec, runtime_catalog, runtime_status
+from opendirector.agent.runtime import AgentRuntimes, configured_runtimes, runtime_spec, runtime_catalog_cached, runtime_status, installation_cached
 from opendirector.agent.skills import skills
 from opendirector.agent import native, timing as agent_timing
 from opendirector.application.providers.model_availability import requests_for
@@ -847,13 +847,15 @@ def agent_routes(projects, generation, configs, provider=None, *, active=None, e
         await asyncio.to_thread(conversations.path, project_id)
         if probe:
             return await configured_runtimes()
-        return [{**item, 'status': await runtime_status(item['id'], probe=False)}
-                for item in runtime_catalog()]
+        catalog = await runtime_catalog_cached()
+        return [{**item, 'status': 'not_installed' if not item['available']
+                 else ('ready' if item['engine'] == 'opencode' else 'checking')}
+                for item in catalog]
 
     @router.get('/runtimes/{runtime}/status')
     async def runtime_detail(project_id: UUID, runtime: Runtime):
         await asyncio.to_thread(conversations.path, project_id)
-        item = next(item for item in runtime_catalog() if item['id'] == runtime)
+        item = next(item for item in await runtime_catalog_cached() if item['id'] == runtime)
         return {**item, 'status': await runtime_status(runtime)}
 
     @router.get('/runtimes/{runtime}/models')
@@ -898,7 +900,7 @@ def agent_routes(projects, generation, configs, provider=None, *, active=None, e
         user has already moved on.
         """
         directory = await asyncio.to_thread(conversations.path, project_id, session)
-        if not runtime_available(value.runtime):
+        if await installation_cached(value.runtime) is None:
             raise ProjectError(f'{value.runtime} 未安装，请安装 CLI 并登录。', 503)
         spec = runtime_spec(value.runtime)
         if not spec.supportsSkills and value.skills:
