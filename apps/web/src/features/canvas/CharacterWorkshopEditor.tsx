@@ -25,6 +25,7 @@ import {
   workshopResultAt,
   workshopResultClips,
   isWorkshopVideoCandidate,
+  isWorkshopVideoPreview,
   workshopCurrentCandidate,
   workshopCandidates,
   workshopGenerationDiscards,
@@ -416,6 +417,7 @@ export function CharacterWorkshopEditor({
   }, [data?.runs, busy, cancelling, generationMode]);
   const candidates = useMemo(() => data && segment
     ? workshopCandidates(data, segment.id, true).map(({ run }) => run)
+      .filter((run) => !run.result || isWorkshopVideoPreview(run, segment, data.source, data.characters))
     : [], [data, segment]);
   const anchors = useMemo(() => segment?.bindings.flatMap((binding) =>
     binding.anchors.map((anchor) => ({ anchor, binding })),
@@ -444,7 +446,7 @@ export function CharacterWorkshopEditor({
   }, [segment?.bindings, bindingId]);
   const rememberedId = segment && previewIds[segment.id];
   const previewSelection = candidates.find((r) => r.id === rememberedId &&
-    (!r.result || !data || !segment || isWorkshopVideoCandidate(r, segment, data.source, data.characters)));
+    (!r.result || !data || !segment || isWorkshopVideoPreview(r, segment, data.source, data.characters)));
   const activeVideo = inFlight.find((run) => run.kind === "video" && run.segmentId === segment?.id);
   const candidate =
     previewSelection ??

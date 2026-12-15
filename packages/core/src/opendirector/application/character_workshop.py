@@ -1389,9 +1389,14 @@ class CharacterWorkshop:
             previous = {s.id: s for s in doc.data.segments}
             if any(s.resultClips and (s.id not in previous or s.resultClips != previous[s.id].resultClips) for s in incoming.segments):
                 error('workshop_conflict')
+            def stale(segment):
+                prior = previous.get(segment.id)
+                return bool(prior) and (segment.bindings, segment.start, segment.end) != (
+                    prior.bindings, prior.start, prior.end)
             incoming = incoming.model_copy(update={'segments': tuple(
-                s.model_copy(update={'resultClips': (), 'adoptedRunId': None}) if s.resultClips and s.id in previous
-                and (s.bindings, s.start, s.end) != (previous[s.id].bindings, previous[s.id].start, previous[s.id].end) else s
+                s.model_copy(update={'adoptedRunId': None, 'selectedRunId': None,
+                                     'resultClips': () if s.resultClips is not None else None})
+                if stale(s) else s
                 for s in incoming.segments)})
             return await asyncio.to_thread(self.save, doc, incoming, identity=identity, session=session)
         if name == 'cancel':
@@ -1622,7 +1627,8 @@ class CharacterWorkshop:
             segment = next((s for s in doc.data.segments if str(s.id) == value['segmentId']), None)
             run = next((r for r in doc.data.runs if str(r.id) == value['runId']), None)
             if (not segment or not run or run.candidateHidden
-                    or not matches_video_candidate(run, segment, doc.data.source, doc.data.characters)):
+                    or not matches_video_candidate(run, segment, doc.data.source, doc.data.characters,
+                                                    bindings=True)):
                 error('workshop_conflict')
             if name == 'adopt' and binding_identity(run.segment.bindings) != binding_identity(segment.bindings):
                 error('workshop_conflict')
@@ -1808,7 +1814,8 @@ class CharacterWorkshop:
                     candidate = saved[UUID(clips[-1]['runId'])]
                     placed = previous.adoptedRunId or previous.selectedRunId or previous.resultClips
                     if ((placed or not candidate.candidateHidden)
-                            and matches_video_candidate(candidate, previous, row.source, data.characters)):
+                            and matches_video_candidate(candidate, previous, row.source, data.characters,
+                                                        bindings=True)):
                         upstream = candidate
                 if upstream is None and not clips:
                     upstream = next((candidate for candidate in reversed(data.runs)

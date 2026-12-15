@@ -2164,6 +2164,9 @@ async def test_character_reference_change_invalidates_candidates(project,tmp_pat
         current=service.get(pid,doc.id)
         run=current.data.runs[-1]
         assert run.status=='succeeded',run.error
+        selected=await action('selectCandidate',segmentId=sid,runId=str(run.id))
+        assert selected.data.segments[0].selectedRunId==run.id
+        current=service.get(pid,doc.id)
         picture_path=tmp_path/'new-reference.png'
         Image.new('RGB',(64,64),'blue').save(picture_path)
         picture=service.stage(pid,doc,picture_path,uuid4())
@@ -2178,11 +2181,116 @@ async def test_character_reference_change_invalidates_candidates(project,tmp_pat
         with pytest.raises(ProjectError) as adopted:
             await action('adopt',segmentId=sid,runId=str(run.id))
         assert adopted.value.code=='workshop_conflict'
+        await action('generate',segmentId=sid)
+        await asyncio.wait_for(asyncio.gather(*list(service.workers.values())),30)
+        current=service.get(pid,doc.id)
+        fresh=current.data.runs[-1]
+        assert fresh.status=='succeeded',fresh.error
+        others=[str(r.id) for r in current.data.runs if r.kind=='video' and r.id!=fresh.id]
+        adopted=await action('adopt',segmentId=sid,runId=str(fresh.id),discardRunIds=tuple(others))
+        assert adopted.data.segments[0].adoptedRunId==fresh.id
+        picture_path=tmp_path/'third-reference.png'
+        Image.new('RGB',(64,64),'green').save(picture_path)
+        third=service.stage(pid,doc,picture_path,uuid4())
+        data=adopted.data.model_dump(mode='json')
+        data['characters'][0]['images'].append(third.model_dump(mode='json'))
+        changed=await action('save',data=data)
+        assert not changed.data.segments[0].selectedRunId
+        assert not changed.data.segments[0].adoptedRunId
         await action('exportTimeline')
         state=service.projects.snapshot(pid)
         node=next(item for item in reversed(state.canvasItems) if item.kind=='timeline')
         timeline=next(doc for doc in state.editorDocuments if doc.id==node.binding.objectRef.id)
         assert timeline.data.tracks[0].clips[0].resource.asset.assetId==changed.data.source.assetId
+    finally:
+        await service.close();await generation.close()
+
+
+@pytest.mark.anyio
+async def test_binding_change_clears_and_rejects_stale_candidates(project,tmp_path,monkeypatch):
+    from opendirector.integrations.model_adapters import OpenAIChat
+    from PIL import Image
+    service,generation,provider,doc,cid=setup(project,tmp_path)
+    pid=doc.projectId
+    other_cid=uuid4()
+    async def action(name,**extra):
+        current=service.get(pid,doc.id)
+        return await service.action(pid,doc.id,dict(action=name,operationId=str(uuid4()),
+            revision=current.revision,**extra),project[2])
+    async def chat(self,config,request):
+        if response:=writer_response(request):
+            return response
+        text=request.messages[0]['content'][0]['text']
+        mappings=json.loads(text.split('User mapping: ',1)[1])
+        return json.dumps(dict(objects=[dict(
+            sourceObjectId=m['sourceObjectId'],targetCharacterId=m['targetCharacterId'],
+            anchorIds=[a['id'] for a in m['anchors']],sourceDescription='Source person',
+            targetDescription='Target person',temporalObservations=[]) for m in mappings],
+            preservationRules=[],unresolvedIssues=[]))
+    monkeypatch.setattr(OpenAIChat,'chat',chat)
+    try:
+        image=tmp_path/'second-character.png'
+        Image.new('RGB',(64,64),'green').save(image)
+        picture=service.stage(pid,doc,image,uuid4())
+        data=doc.data.model_dump(mode='json')
+        data['characters'].append(dict(id=str(other_cid),name='Other',images=[picture.model_dump(mode='json')],
+            mainImageId=str(picture.assetId)))
+        await action('save',data=data)
+        detected=await action('detect')
+        sid=str(detected.data.segments[0].id)
+        await action('anchor',segmentId=sid,characterId=str(cid),time=.2,
+            box=dict(x=.1,y=.1,width=.5,height=.5))
+        await action('generate',segmentId=sid)
+        await asyncio.wait_for(asyncio.gather(*list(service.workers.values())),30)
+        current=service.get(pid,doc.id)
+        run=current.data.runs[-1]
+        assert run.status=='succeeded',run.error
+        await action('selectCandidate',segmentId=sid,runId=str(run.id))
+        current=service.get(pid,doc.id)
+        segment=current.data.segments[0].model_dump(mode='json')
+        for binding in segment['bindings']:
+            binding['characterId']=str(other_cid)
+        changed=await action('save',segment=segment)
+        assert not changed.data.segments[0].selectedRunId
+        with pytest.raises(ProjectError) as selected:
+            await action('selectCandidate',segmentId=sid,runId=str(run.id))
+        assert selected.value.code=='workshop_conflict'
+        with pytest.raises(ProjectError) as adopted:
+            await action('adopt',segmentId=sid,runId=str(run.id))
+        assert adopted.value.code=='workshop_conflict'
+        segment=changed.data.segments[0].model_dump(mode='json')
+        for binding in segment['bindings']:
+            binding['characterId']=str(cid)
+        restored=await action('save',segment=segment)
+        await action('selectCandidate',segmentId=sid,runId=str(run.id))
+        anchor_id=str(restored.data.segments[0].bindings[0].anchors[0].id)
+        await action('anchorBox',segmentId=sid,anchorId=anchor_id,
+            box=dict(x=.2,y=.2,width=.4,height=.4))
+        current=service.get(pid,doc.id)
+        assert not current.data.segments[0].selectedRunId
+        with pytest.raises(ProjectError) as selected:
+            await action('selectCandidate',segmentId=sid,runId=str(run.id))
+        assert selected.value.code=='workshop_conflict'
+        await action('exportTimeline')
+        state=service.projects.snapshot(pid)
+        node=next(item for item in reversed(state.canvasItems) if item.kind=='timeline')
+        timeline=next(doc for doc in state.editorDocuments if doc.id==node.binding.objectRef.id)
+        assert timeline.data.tracks[0].clips[0].resource.asset.assetId==changed.data.source.assetId
+    finally:
+        await service.close();await generation.close()
+
+
+@pytest.mark.anyio
+async def test_generic_editor_save_cannot_change_workshop_references(project,tmp_path):
+    service,generation,provider,doc,cid=setup(project,tmp_path)
+    store,pid,session=project
+    try:
+        changed=doc.model_dump(mode='json')
+        changed['data']['characters'][0]['name']='Changed'
+        receipt=send(store,pid,'editor.save',session=session,versions=[ver('editor_document',doc)],
+            document=changed)
+        assert receipt.status=='rejected'
+        assert receipt.issues[0].code=='role_restricted'
     finally:
         await service.close();await generation.close()
 

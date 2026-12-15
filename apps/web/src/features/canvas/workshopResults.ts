@@ -90,7 +90,7 @@ export function workshopResultReady(segment: WorkshopSegment, clips = workshopRe
   }
   return Math.abs(end - segment.end) < 1e-6;
 }
-export function isWorkshopVideoCandidate(
+export function isWorkshopVideoPreview(
   run: WorkshopRun,
   segment: WorkshopSegment,
   source: CharacterWorkshopData["source"],
@@ -110,6 +110,16 @@ export function isWorkshopVideoCandidate(
     characterReferenceIdentity(run.characters, segment.bindings) ===
       characterReferenceIdentity(characters, segment.bindings)
   );
+}
+
+export function isWorkshopVideoCandidate(
+  run: WorkshopRun,
+  segment: WorkshopSegment,
+  source: CharacterWorkshopData["source"],
+  characters: CharacterWorkshopData["characters"],
+) {
+  return isWorkshopVideoPreview(run, segment, source, characters) &&
+    sameWorkshopBindings(run.segment, segment);
 }
 
 export function workshopCurrentCandidate(

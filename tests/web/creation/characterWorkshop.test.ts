@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { CharacterWorkshopData, WorkshopRun, WorkshopSegment } from "../../../apps/web/src/contracts/generated";
 import {
-  isWorkshopVideoCandidate, workshopCurrentCandidate, workshopGenerationDiscards, workshopResultAt,
-  workshopRunIndex,
+  isWorkshopVideoCandidate, isWorkshopVideoPreview, workshopCurrentCandidate,
+  workshopGenerationDiscards, workshopResultAt, workshopRunIndex,
 } from "../../../apps/web/src/features/canvas/workshopResults.ts";
 import {
   createDocument,
@@ -114,10 +114,17 @@ test("candidate validity follows the current character reference images", () => 
     requestFingerprint: "", analysisFrames: [], analysis: "", prompt: "", error: null,
   };
   assert.equal(isWorkshopVideoCandidate(run, segment, source, [character]), true);
+  assert.equal(isWorkshopVideoPreview(run, segment, source, [character]), true);
   assert.equal(isWorkshopVideoCandidate(run, segment, source, [
     { ...character, images: [replacement], mainImageId: "img-b" },
   ]), false);
-  assert.equal(isWorkshopVideoCandidate(run, {
+  assert.equal(isWorkshopVideoPreview(run, segment, source, [
+    { ...character, images: [replacement], mainImageId: "img-b" },
+  ]), false);
+  assert.equal(isWorkshopVideoPreview(run, {
     ...segment, bindings: [binding, { ...binding, id: "second", label: "B" }],
   }, source, [character]), true);
+  assert.equal(isWorkshopVideoCandidate(run, {
+    ...segment, bindings: [binding, { ...binding, id: "second", label: "B" }],
+  }, source, [character]), false);
 });

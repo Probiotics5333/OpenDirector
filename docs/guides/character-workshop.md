@@ -97,7 +97,7 @@ If the source has audio, both models receive it inside the same reference MP4, a
 
 Each attempt retains its source and character versions, anchors, analysis frames, prompt, model fingerprints, prepared input and shared job ID. Editing later does not change an accepted attempt. Closing the panel does not stop backend processing. After a process restart, use **Resume task / postprocessing** to continue the same job or restore a retained result. Unknown submissions are not automatically retried under another ID. Confirmed failures can be retried as new attempts. Cancellation requests use the shared job service; they do not imply confirmed remote cancellation or stopped billing.
 
-Splitting assigns existing anchors to their ranges, clears the old prompt draft and retains corresponding result slices; merging combines anchors and results. Historical attempts remain available. Changing a source or character does not make an old candidate valid for the new inputs.
+Splitting assigns existing anchors to their ranges, clears the old prompt draft and retains corresponding result slices; merging combines anchors and results. Historical attempts remain available. Changing a source, character reference, binding or anchor does not make an old candidate valid for the new inputs.
 
 ## Agent and HTTP operations
 

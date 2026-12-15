@@ -172,10 +172,12 @@ class WorkshopRun(Contract):
 
 
 def matches_video_candidate(run: WorkshopRun, segment: WorkshopSegment, source: AssetRef | None,
-                            characters=None) -> bool:
+                            characters=None, *, bindings: bool = False) -> bool:
     if not (run.segmentId == segment.id and run.kind == 'video' and run.status == 'succeeded'
             and run.result is not None and run.result.kind == 'video' and run.source == source
             and run.segment.start == segment.start and run.segment.end == segment.end):
+        return False
+    if bindings and binding_identity(run.segment.bindings) != binding_identity(segment.bindings):
         return False
     if characters is None:
         return True
@@ -271,7 +273,7 @@ class CharacterWorkshopData(Contract):
             if segment.selectedRunId:
                 run = runs.get(segment.selectedRunId)
                 if (segment.intent != 'replace' or segment.adoptedRunId or segment.resultClips is not None
-                        or not run or not matches_video_candidate(run, segment, self.source, self.characters)):
+                        or not run or not matches_video_candidate(run, segment, self.source)):
                     raise ValueError('Result selection requires a completed video candidate of this segment')
             if segment.resultClips is not None:
                 if segment.adoptedRunId or segment.intent == 'keep':
