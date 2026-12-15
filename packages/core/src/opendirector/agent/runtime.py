@@ -77,18 +77,12 @@ def runtime_catalog() -> list[dict]:
             for spec in RUNTIMES.values()]
 
 
-# Discovery walks PATH with shutil.which, which can stall on a slow or offline
-# network directory. Running it on the event loop froze every request (health,
-# edit-session) behind one poll. Cache results and compute them off-loop, with a
-# single in-flight refresh per engine so frequent polls cannot pile up threads.
 _INSTALL_TTL = 30.0
 _install_cache: dict[tuple, tuple[float, str | None]] = {}
 _install_flights: dict[tuple, asyncio.Task] = {}
 
 
 async def installation_cached(name: str) -> str | None:
-    # Keyed by the current `installation` seam so tests (or a runtime swap) that
-    # replace it never read a stale probe, while a stable seam stays cached.
     key = (name, installation)
     now = time.monotonic()
     hit = _install_cache.get(key)
@@ -105,8 +99,6 @@ async def installation_cached(name: str) -> str | None:
     if hit:
         return hit[1]  # stale-while-revalidate
     try:
-        # Bound the first probe so a stalled PATH cannot hang the request; the
-        # refresh keeps running in the background and later polls read the cache.
         return await asyncio.wait_for(asyncio.shield(flight), 5)
     except TimeoutError:
         return None

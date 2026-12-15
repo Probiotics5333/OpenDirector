@@ -371,7 +371,7 @@ def tools() -> list[dict]:
     from opendirector.domain.creation.character_workshop import WorkshopRequest
     workshop_request = WorkshopRequest.model_json_schema()
     workshop_definitions = workshop_request.pop('$defs', {})
-    result.append(tool_schema('workshop', 'Read or execute character replacement workshop operations using the same persisted service as the UI. Use sourceName with anchor or nameAnchor to place rectangles of the same person under a shared binding in one segment. split/merge edit both tracks while retaining results. keep places source footage and requires replaceConfirmed when occupied. selectCandidate places a completed video candidate on the result track. adopt accepts a candidate. deleteResult clears current result content while retaining historical runs. cancel stops selected runIds during analysis or execution and requests cancellation of submitted jobs. Use save for editable intent and prompt for analysis/compilation without generation. export and exportSegments use current result clips, including unadopted candidates, and fill gaps with source footage. language sets analysis/prompt language. Never invent user-confirmed anchors. Query project editorDocuments for revisions and data.',
+    result.append(tool_schema('workshop', 'Read or execute character replacement workshop operations using the same persisted service as the UI. Use sourceName with anchor or nameAnchor to place rectangles of the same person under a shared binding in one segment. split/merge edit both tracks while retaining results. keep places source footage and requires replaceConfirmed when occupied. selectCandidate places a completed video candidate on the result track. adopt accepts a candidate. deleteResult clears current result content while retaining historical runs. cancel stops selected runIds during analysis or execution and requests cancellation of submitted jobs. Use save for editable intent and prompt for analysis/compilation without generation. exportTimeline creates a new timeline node with editable source and result clips, including unadopted candidates, and fills gaps with source footage; download creates the same editable timeline document without a canvas node. Video rendering uses the shared browser timeline renderer, so the browser must stay open for export or download. language sets analysis/prompt language. Never invent user-confirmed anchors. Query project editorDocuments for revisions and data.',
         {'type':'object','properties':{'editorId':{'type':'string','format':'uuid'},'request':workshop_request},'$defs':workshop_definitions,'required':['editorId'],'additionalProperties':False}))
     return result
 
@@ -972,7 +972,7 @@ class AgentTools:
                 from opendirector.agent.prompt_rewrite import prepare_model
                 from opendirector.application.character_workshop import CharacterWorkshop
                 workshop = self.generation.character_workshop = CharacterWorkshop(self.projects, self.generation,
-                    cli_rewrite=cli_prompt_rewrite, cli_prepare=prepare_model)
+                    prompt_optimization=self.prompt_optimization, cli_rewrite=cli_prompt_rewrite, cli_prepare=prepare_model)
             editor_id = UUID(arguments['editorId'])
             if not arguments.get('request'):
                 return (await asyncio.to_thread(workshop.get, project_id, editor_id)).model_dump(mode='json')

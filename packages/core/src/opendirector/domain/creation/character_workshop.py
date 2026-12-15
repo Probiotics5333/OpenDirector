@@ -206,8 +206,6 @@ class CharacterWorkshopData(Contract):
     replacementScope: ReplacementScope = Field(default='whole', exclude_if=lambda value: value == 'whole', description='Appearance region to replace in subsequent preview, prompt and video runs.')
     promptLanguage: Literal['en', 'zh'] = Field(default='en', exclude_if=lambda value: value == 'en', description='Language used when generating the next prompt.')
     promptLanguageOverride: Literal['en', 'zh'] | None = Field(default=None, exclude_if=lambda value: value is None, description='Explicit language selection; otherwise the requesting canvas language is used.')
-    export: AssetRef | None = Field(default=None, description='export')
-
     @model_validator(mode='after')
     def relations(self):
         unique([c.id for c in self.characters], 'target character IDs')
@@ -304,7 +302,7 @@ class WorkshopRequest(Contract):
     operationId: UUID = Field(description='Stable operation ID; replay with identical input only.')
     assistantModel: AssistantModel | None = Field(default=None, exclude_if=lambda value: value is None, description='Current assistant selection when starting a run in follow mode.')
     revision: int = Field(ge=1, description='Last observed workshop document revision.')
-    action: Literal['save', 'settings', 'detect', 'anchor', 'anchorBox', 'nameAnchor', 'deleteAnchor', 'split', 'merge', 'keep', 'deleteResult', 'deleteRun', 'exportTimeline', 'exportClips', 'exportSourceClip', 'prompt', 'generate', 'generateBatch', 'frame', 'publishPreview', 'resume', 'cancel', 'selectCandidate', 'adopt', 'export', 'download', 'exportSegments'] = Field(description='Shared editing and execution operation. split/merge change both tracks; keep requires confirmation when replacing a result. export publishes to the canvas; download prepares the complete video without a canvas item. exportSourceClip publishes the original video and audio for segmentId.')
+    action: Literal['save', 'settings', 'detect', 'anchor', 'anchorBox', 'nameAnchor', 'deleteAnchor', 'split', 'merge', 'keep', 'deleteResult', 'deleteRun', 'exportTimeline', 'prompt', 'generate', 'generateBatch', 'frame', 'publishPreview', 'resume', 'cancel', 'selectCandidate', 'adopt', 'download'] = Field(description='Shared editing and execution operation. split/merge change both tracks; keep requires confirmation when replacing a result. exportTimeline publishes the editable result timeline as a new canvas node; download builds an editable result timeline document without a canvas node for browser rendering.')
     runIds: tuple[UUID, ...] = Field(default=(), description='Accepted execution IDs to cancel, or failed video run IDs whose unconfirmed submissions were acknowledged before generating again.')
     data: CharacterWorkshopData | None = Field(default=None, description='Editable workshop intent for save; execution evidence must remain unchanged.')
     segment: WorkshopSegment | None = Field(default=None, exclude_if=lambda value: value is None,
@@ -350,7 +348,7 @@ class WorkshopRequest(Contract):
         fields = {'anchor': ('segmentId', 'characterId', 'time', 'box'),
                   'anchorBox': ('segmentId', 'anchorId', 'box'), 'nameAnchor': ('segmentId', 'anchorId', 'sourceName'),
                   'deleteAnchor': ('segmentId', 'anchorId'),
-                  'split': ('segmentId', 'time'), 'exportSourceClip': ('segmentId',),
+                  'split': ('segmentId', 'time'),
                   'prompt': ('segmentId',), 'generate': ('segmentId',), 'frame': ('segmentId',),
                   'publishPreview': ('runId',),
                   'resume': ('runId',), 'deleteRun': ('runId',), 'selectCandidate': ('segmentId', 'runId'),

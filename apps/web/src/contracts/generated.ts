@@ -527,7 +527,6 @@ export interface CharacterWorkshopDataInput extends ContractInput {
   readonly replacementScope?: "whole" | "head" | "face";
   readonly promptLanguage?: "en" | "zh";
   readonly promptLanguageOverride?: "en" | "zh" | null;
-  readonly export?: AssetRefInput | null;
 }
 
 export interface CharacterWorkshopDocumentInput extends EditorDocumentBaseInput {
@@ -2229,7 +2228,7 @@ export interface WorkshopRequestInput extends ContractInput {
   readonly operationId: string;
   readonly assistantModel?: AssistantModelInput | null;
   readonly revision: number;
-  readonly action: "save" | "settings" | "detect" | "anchor" | "anchorBox" | "nameAnchor" | "deleteAnchor" | "split" | "merge" | "keep" | "deleteResult" | "deleteRun" | "exportTimeline" | "exportClips" | "exportSourceClip" | "prompt" | "generate" | "generateBatch" | "frame" | "publishPreview" | "resume" | "cancel" | "selectCandidate" | "adopt" | "export" | "download" | "exportSegments";
+  readonly action: "save" | "settings" | "detect" | "anchor" | "anchorBox" | "nameAnchor" | "deleteAnchor" | "split" | "merge" | "keep" | "deleteResult" | "deleteRun" | "exportTimeline" | "prompt" | "generate" | "generateBatch" | "frame" | "publishPreview" | "resume" | "cancel" | "selectCandidate" | "adopt" | "download";
   readonly runIds?: ReadonlyArray<string>;
   readonly data?: CharacterWorkshopDataInput | null;
   readonly segment?: WorkshopSegmentInput | null;
@@ -2881,7 +2880,6 @@ export interface CharacterWorkshopData extends Contract {
   readonly replacementScope?: "whole" | "head" | "face";
   readonly promptLanguage?: "en" | "zh";
   readonly promptLanguageOverride?: "en" | "zh" | null;
-  readonly export: AssetRef | null;
 }
 
 export interface CharacterWorkshopDocument extends EditorDocumentBase {
@@ -4582,7 +4580,7 @@ export interface WorkshopRequest extends Contract {
   readonly operationId: string;
   readonly assistantModel?: AssistantModel | null;
   readonly revision: number;
-  readonly action: "save" | "settings" | "detect" | "anchor" | "anchorBox" | "nameAnchor" | "deleteAnchor" | "split" | "merge" | "keep" | "deleteResult" | "deleteRun" | "exportTimeline" | "exportClips" | "exportSourceClip" | "prompt" | "generate" | "generateBatch" | "frame" | "publishPreview" | "resume" | "cancel" | "selectCandidate" | "adopt" | "export" | "download" | "exportSegments";
+  readonly action: "save" | "settings" | "detect" | "anchor" | "anchorBox" | "nameAnchor" | "deleteAnchor" | "split" | "merge" | "keep" | "deleteResult" | "deleteRun" | "exportTimeline" | "prompt" | "generate" | "generateBatch" | "frame" | "publishPreview" | "resume" | "cancel" | "selectCandidate" | "adopt" | "download";
   readonly runIds: ReadonlyArray<string>;
   readonly data: CharacterWorkshopData | null;
   readonly segment?: WorkshopSegment | null;

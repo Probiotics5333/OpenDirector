@@ -32,9 +32,16 @@ execFileSync(process.env.FFMPEG ?? "ffmpeg", [
   source,
 ]);
 const browser = await launchBrowser();
+const recording = process.env.WORKSHOP_RECORD === "1";
+const videoStarted = Date.now();
+const videoMarks = [];
+const mark = (name) => videoMarks.push({ name, at: Date.now() - videoStarted });
 const page = await browser.newPage({
   locale: "en-US",
   viewport: { width: 1700, height: 1150 },
+  ...(recording
+    ? { recordVideo: { dir: path.join(work, "recordings"), size: { width: 1700, height: 1150 } } }
+    : {}),
 });
 await page.addInitScript(() => {
   if (!localStorage.getItem("opendirector.locale.v1"))
@@ -106,6 +113,7 @@ try {
     .getByRole("button", { name: "Open workshop", exact: true })
     .click();
   const dialog = page.getByRole("dialog");
+  mark("workshop-open");
   const assertCanvasOnly = async (modal) => {
     await modal.waitFor();
     assert.equal(await modal.locator(".cw-workspace-mode-switch").count(), 0);
@@ -138,6 +146,15 @@ try {
     throw new Error(
       "Workshop state did not reach the expected persisted state",
     );
+  };
+  const waitState = async (predicate) => {
+    const end = Date.now() + 120000;
+    while (Date.now() < end) {
+      const snapshot = await state();
+      if (predicate(snapshot)) return snapshot;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    throw new Error("Project state did not reach the expected persisted state");
   };
   const openExecution = async () => {
     await dialog.locator(".cw-ws-permanent-details").waitFor();
@@ -1040,11 +1057,15 @@ try {
     return file;
   };
   await downloadCurrentVideo();
-  const originalExport = (await workshop()).data.export;
-  assert.ok(originalExport);
+  const timelineDocuments = async () =>
+    (await state()).editorDocuments.filter((d) => d.kind === "timeline");
+  const firstDownloadTimeline = (await timelineDocuments()).at(-1);
+  assert.ok(firstDownloadTimeline);
+  assert.equal(firstDownloadTimeline.data.tracks[1].kind, "audio");
   await dialog
     .getByRole("button", { name: "Generate current segment", exact: true })
     .click();
+  mark("generate-current");
   await dialog
     .getByRole("button", { name: "Adopt video candidate", exact: true })
     .waitFor();
@@ -1055,10 +1076,11 @@ try {
   await downloadCurrentVideo();
   const replacementExport = await workshop();
   assert.equal(replacementExport.data.segments[0].adoptedRunId, null);
-  assert.notEqual(replacementExport.data.export.assetId, originalExport.assetId);
-  const rendered = (await state()).assets.find((a) => a.id === replacementExport.data.export.assetId);
-  assert.ok(rendered.provenance.sources.some((ref) => ref.assetId === generatedVideo.result.assetId),
-    "Download includes the current unadopted candidate even after an earlier export");
+  const secondDownloadTimeline = (await timelineDocuments()).at(-1);
+  assert.notEqual(secondDownloadTimeline.id, firstDownloadTimeline.id);
+  assert.ok(secondDownloadTimeline.data.tracks[0].clips.some((clip) =>
+    clip.resource.asset.assetId === generatedVideo.result.assetId),
+    "Download timeline includes the current unadopted candidate even after an earlier export");
   await dialog
     .getByRole("button", { name: "Adopt video candidate", exact: true })
     .click();
@@ -1069,6 +1091,7 @@ try {
   await adoption.getByRole("checkbox", { name: "Do not ask again" }).check();
   await adoption.getByRole("button", { name: "Confirm", exact: true }).click();
   await waitWorkshop((d) => Boolean(d.data.segments[0].adoptedRunId));
+  mark("adopted");
   const freshPrompt = (await workshop()).data.runs.find((r) => r.kind === "video").prompt;
   assert.match(freshPrompt, /Target character in the reference image/);
   assert.match(freshPrompt, /Keep the source action and camera/);
@@ -1078,57 +1101,66 @@ try {
   assert.equal(await dialog.getByRole("button", {
     name: /^(Edit draft for next run|View submitted prompt)$/,
   }).count(), 0);
-  const preExportNodes = new Set((await state()).canvasItems.map((i) => i.id));
-  const newVideoNodes = (snapshot) =>
-    snapshot.canvasItems.filter((i) => i.kind === "video" && !preExportNodes.has(i.id));
-  await dialog.locator('[data-track="result"] .cw-ws-clip').first().click({ button: "right" });
-  await page.getByRole("menuitem", { name: "Export this clip to canvas", exact: true }).click();
-  const clipEnd = Date.now() + 30000;
-  while (
-    newVideoNodes(await state()).length !== 1 &&
-    Date.now() < clipEnd
-  )
-    await new Promise((r) => setTimeout(r, 100));
-  const published = await state(),
-    [clipNode] = newVideoNodes(published);
-  assert.ok(clipNode);
-  assert.equal(
-    published.assets.find((a) => a.id === clipNode.binding.objectRef.assetId)
-      .provenance.sourceItemId,
-    null,
-  );
-  assert.equal((await workshop()).data.export, null);
+  const canvasIdsBeforeDownload = new Set((await state()).canvasItems.map((i) => i.id));
   await (await downloadCurrentVideo()).saveAs(path.join(work, "export.mp4"));
-  assert.equal(newVideoNodes(await state()).length, 1, "Downloading does not create a canvas node");
-  const downloadAsset = (await workshop()).data.export.assetId;
+  mark("downloaded");
+  assert.deepEqual(
+    new Set((await state()).canvasItems.map((i) => i.id)),
+    canvasIdsBeforeDownload,
+    "Downloading does not create a canvas node",
+  );
+  const probe = JSON.parse(execFileSync(process.env.FFPROBE ?? "ffprobe", [
+    "-v", "error",
+    "-show_entries", "stream=codec_type",
+    "-show_entries", "format=duration",
+    "-of", "json",
+    path.join(work, "export.mp4"),
+  ], { encoding: "utf8" }));
+  assert.ok(probe.streams.some((stream) => stream.codec_type === "video"));
+  assert.ok(probe.streams.some((stream) => stream.codec_type === "audio"));
+  assert.ok(Math.abs(Number(probe.format.duration) - 3.2) < 0.2);
+  const pcm = execFileSync(process.env.FFMPEG ?? "ffmpeg", [
+    "-v", "error", "-i", path.join(work, "export.mp4"),
+    "-vn", "-ac", "1", "-ar", "16000", "-f", "f32le", "-",
+  ], { maxBuffer: 128 * 1024 * 1024 });
+  const samples = new Float32Array(pcm.buffer, pcm.byteOffset, pcm.length / 4);
+  const rms = Math.sqrt(samples.reduce((sum, value) => sum + value * value, 0) / samples.length);
+  assert.ok(rms > 0.01, "Downloaded export keeps audible source audio");
+  const videoBeforeExport = new Set(
+    (await state()).canvasItems.filter((item) => item.kind === "video").map((item) => item.id),
+  );
+  const timelinesBeforeExport = new Set((await timelineDocuments()).map((d) => d.id));
   let exportDownloaded = false;
   const observeDownload = () => { exportDownloaded = true; };
   page.on("download", observeDownload);
   await dialog.getByRole("button", { name: "Export video", exact: true }).click();
-  await waitWorkshop((d) => d.data.export?.assetId !== downloadAsset);
+  mark("export-clicked");
+  let snapshot = await waitState((value) =>
+    value.canvasItems.some((item) => item.kind === "video" && !videoBeforeExport.has(item.id)));
   assert.equal(exportDownloaded, false);
   page.off("download", observeDownload);
-  doc = await workshop();
-  assert.ok(doc.data.export);
+  const workshopDoc = await workshop();
   assert.equal(
-    doc.data.runs.find((r) => r.kind === "video").generationSeconds,
+    workshopDoc.data.runs.find((r) => r.kind === "video").generationSeconds,
     4,
   );
   assert.equal((await state()).jobs.length, 1);
-  let snapshot = await state();
+  snapshot = await state();
   const output = snapshot.canvasItems.find(
-    (i) =>
-      i.kind === "video" &&
-      i.binding.objectRef.assetId === doc.data.export.assetId,
+    (item) => item.kind === "video" && !videoBeforeExport.has(item.id),
   );
   assert.ok(output, "Export publishes a normal video node");
   assert.equal(output.binding.role, "material");
   assert.ok(output.title.includes(snapshot.canvasItems.find((i) => i.id === fixture.node).title));
-  assert.equal(output.binding.objectRef.assetId, doc.data.export.assetId);
+  const exportedTimeline = snapshot.canvasItems.find((item) =>
+    item.kind === "timeline" && !timelinesBeforeExport.has(item.id));
+  assert.ok(exportedTimeline);
   const exportedAsset = snapshot.assets.find(
-    (a) => a.id === doc.data.export.assetId,
+    (a) => a.id === output.binding.objectRef.assetId,
   );
-  assert.equal(exportedAsset.provenance.sourceItemId, fixture.node);
+  assert.equal(exportedAsset.provenance.sourceItemId, exportedTimeline.id);
+  assert.equal(exportedAsset.provenance.editorDocumentId, exportedTimeline.binding.objectRef.id);
+  mark("exported");
   assert.equal(
     await dialog
       .getByRole("button", { name: "Add to timeline", exact: true })
@@ -1295,17 +1327,8 @@ try {
     .getByRole("menuitem", { name: "Split at playhead", exact: true })
     .click();
   const splitDocument = await waitWorkshop((d) => d.data.segments.length === 2);
-  const originalClip = splitDocument.data.segments[1];
   const sourceTrackClips = dialog.locator('[data-track="source"] .cw-ws-clip');
   await sourceTrackClips.nth(1).click({ button: "right" });
-  await page.getByRole("menuitem", { name: "Export this clip to canvas", exact: true }).click();
-  await waitWorkshop((d) => Object.keys(d.data.operations).length > Object.keys(splitDocument.data.operations).length);
-  const sourceClipState = await state();
-  const sourceClipAsset = sourceClipState.assets.find((asset) => asset.name === "source-clip-02.mp4");
-  assert.ok(sourceClipAsset?.metadata.hasAudio);
-  assert.equal(sourceClipAsset.provenance.sources[0].assetId, splitDocument.data.source.assetId);
-  assert.ok(Math.abs(sourceClipAsset.metadata.durationSeconds - (originalClip.end - originalClip.start)) < 0.05);
-  assert.ok(sourceClipState.canvasItems.some((item) => item.kind === "video" && item.binding.objectRef.assetId === sourceClipAsset.id));
   await interactive();
   assert.equal(await sourceTrack.locator(".cw-ws-clip").count(), 2);
   assert.equal(await resultTrack.locator(".cw-ws-clip").count(), 2);
@@ -1490,10 +1513,13 @@ try {
     Math.abs((await sourcePlayer.evaluate((v) => v.currentTime)) - 1.6) < 0.02,
   );
   await page.reload();
+  mark("reload");
   await assertOpenVisible();
   await page.locator(`.react-flow__node[data-id="${output.id}"]`).waitFor();
-  assert.equal(await page.locator(`.react-flow__edge[data-id^="publication:${output.id}:"]`).count(), 0);
-  assert.equal(await page.locator(`.react-flow__edge[data-id^="publication:${clipNode.id}:"]`).count(), 0);
+  assert.equal(
+    await page.locator(`.react-flow__edge[data-id^="publication:${output.id}:"]`).count(),
+    1,
+  );
   await card.locator(".cw-domain-card-preview").dblclick();
   await page
     .getByRole("dialog")
@@ -1606,7 +1632,6 @@ try {
     (d) => d.data.segments[0].bindings[0]?.anchors.length === 1,
   );
   assert.equal(removed.data.segments[0].adoptedRunId, null);
-  assert.equal(removed.data.export, null);
   await openExecution();
   await assertDisclosureStyle();
   await openPrompt();
@@ -2189,5 +2214,11 @@ try {
   );
   throw error;
 } finally {
+  if (recording && page.video()) {
+    await page.video().saveAs(path.join(work, "workshop-recording.webm")).catch(() => {});
+  }
+  if (recording) {
+    console.log(JSON.stringify({ videoMarks }));
+  }
   await browser.close();
 }

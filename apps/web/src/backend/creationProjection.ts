@@ -26,6 +26,7 @@ import {
   type CanvasNode,
   type CanvasResource,
   type GenerationSettings,
+  type TimelineData,
 } from "../features/providers/model.ts";
 import { tNow } from "../i18n/messages.ts";
 import {
@@ -344,6 +345,65 @@ export class CreationProjection {
     });
   }
 
+  async timelineData(doc: EditorDocument): Promise<TimelineData> {
+    if (doc.kind !== "timeline")
+      throw new Error(tNow("errors.backend.timelineSourceMissing"));
+    return {
+      fps: doc.data.fps,
+      width: doc.data.width,
+      height: doc.data.height,
+      ...(doc.data.fonts?.length
+        ? {
+            fonts: await Promise.all(
+              doc.data.fonts.map(async (font) => ({
+                id: font.id,
+                ...(await this.timelineResourceView(font.asset, font.title)),
+              })),
+            ),
+          }
+        : {}),
+      ...(doc.data.overlays?.length
+        ? {
+            overlays: await Promise.all(
+              doc.data.overlays.map(async ({ sourceAsset, ...overlay }) => ({
+                ...overlay,
+                style: {
+                  ...overlay.style,
+                  ...(overlay.style.background
+                    ? { background: { ...overlay.style.background } }
+                    : {}),
+                  ...(overlay.style.stroke
+                    ? { stroke: { ...overlay.style.stroke } }
+                    : {}),
+                },
+                ...(sourceAsset
+                  ? { source: await this.timelineResourceView(sourceAsset) }
+                  : {}),
+              })),
+            ),
+          }
+        : {}),
+      importedAssets: await Promise.all(
+        doc.data.importedAssets.map((r) => this.resource(r.asset, r.title)),
+      ),
+      tracks: await Promise.all(
+        doc.data.tracks.map(async (track) => ({
+          ...track,
+          clips: await Promise.all(
+            track.clips.map(async (clip) => ({
+              ...clip,
+              start: clip.start ?? undefined,
+              resource: await this.resource(
+                clip.resource.asset,
+                clip.resource.title,
+              ),
+            })),
+          ),
+        })),
+      ),
+    };
+  }
+
   async editorData(doc: EditorDocument): Promise<Partial<CanvasNode["data"]>> {
     switch (doc.kind) {
       case "character_workshop":
@@ -378,72 +438,7 @@ export class CreationProjection {
           },
         };
       case "timeline":
-        return {
-          timeline: {
-            fps: doc.data.fps,
-            width: doc.data.width,
-            height: doc.data.height,
-            ...(doc.data.fonts?.length
-              ? {
-                  fonts: await Promise.all(
-                    doc.data.fonts.map(async (font) => ({
-                      id: font.id,
-                      ...(await this.timelineResourceView(
-                        font.asset,
-                        font.title,
-                      )),
-                    })),
-                  ),
-                }
-              : {}),
-            ...(doc.data.overlays?.length
-              ? {
-                  overlays: await Promise.all(
-                    doc.data.overlays.map(
-                      async ({ sourceAsset, ...overlay }) => ({
-                        ...overlay,
-                        style: {
-                          ...overlay.style,
-                          ...(overlay.style.background
-                            ? { background: { ...overlay.style.background } }
-                            : {}),
-                          ...(overlay.style.stroke
-                            ? { stroke: { ...overlay.style.stroke } }
-                            : {}),
-                        },
-                        ...(sourceAsset
-                          ? {
-                              source:
-                                await this.timelineResourceView(sourceAsset),
-                            }
-                          : {}),
-                      }),
-                    ),
-                  ),
-                }
-              : {}),
-            importedAssets: await Promise.all(
-              doc.data.importedAssets.map((r) =>
-                this.resource(r.asset, r.title),
-              ),
-            ),
-            tracks: await Promise.all(
-              doc.data.tracks.map(async (track) => ({
-                ...track,
-                clips: await Promise.all(
-                  track.clips.map(async (clip) => ({
-                    ...clip,
-                    start: clip.start ?? undefined,
-                    resource: await this.resource(
-                      clip.resource.asset,
-                      clip.resource.title,
-                    ),
-                  })),
-                ),
-              })),
-            ),
-          },
-        };
+        return { timeline: await this.timelineData(doc) };
       case "stack":
         return { stack: { ...doc.data, nodeIds: [...doc.data.nodeIds] } };
       case "motion":
@@ -1345,7 +1340,6 @@ export class CreationProjection {
           imageModelId: null,
           resolution: "auto",
           rules: "",
-          export: null,
         };
         const source = node.data.workshopSource
           ? await ref(node.data.workshopSource)
@@ -1391,7 +1385,7 @@ export class CreationProjection {
             (current?.kind === "character_workshop"
               ? current.data.source?.assetId
               : data.source?.assetId)
-              ? { segments: [], duration: 0, export: null }
+              ? { segments: [], duration: 0 }
               : {}),
           },
         };

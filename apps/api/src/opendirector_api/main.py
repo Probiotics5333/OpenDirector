@@ -83,8 +83,12 @@ def create_app(store: LocalProjects | None = None, chat_provider=None, generatio
     creation_generation.pipelines = pipelines
     from opendirector.agent import prompt_rewrite
     from opendirector.application.character_workshop import CharacterWorkshop
+    from opendirector.application.prompt_optimization import PromptOptimization
+    prompt_optimization = PromptOptimization(creation_projects, model_configs,
+        chat_provider or ChatCompletions(), cli_rewrite=_cli_prompt_rewrite)
     character_workshop = CharacterWorkshop(creation_projects, creation_generation,
-        cli_rewrite=_cli_prompt_rewrite, cli_prepare=prompt_rewrite.prepare_model)
+        prompt_optimization=prompt_optimization, cli_rewrite=_cli_prompt_rewrite,
+        cli_prepare=prompt_rewrite.prepare_model)
     creation_generation.character_workshop = character_workshop
     creation_tools = ToolTasks(store, model_configs, CreationToolAssets(creation_projects), projects=creation_projects, availability=availability)
     creation_generation.tool_tasks = creation_tools
@@ -158,8 +162,7 @@ def create_app(store: LocalProjects | None = None, chat_provider=None, generatio
     creation_generation.publish_phase = event_hub.publish_job_phase
     app.include_router(update_routes(store.state_dir, desktop_updates))
     app.include_router(creation_routes(creation_projects, creation_generation,
-        PromptOptimization(creation_projects, model_configs, chat_provider or ChatCompletions(),
-            cli_rewrite=_cli_prompt_rewrite), event_hub=event_hub, workshop=character_workshop))
+        prompt_optimization, event_hub=event_hub, workshop=character_workshop))
     app.include_router(agent_routes(creation_projects, creation_generation, model_configs, chat_provider, active=active_agents, event_hub=event_hub))
     app.include_router(motion_routes(motion_generation, projects=creation_projects))
     app.include_router(library_routes(creation_projects))

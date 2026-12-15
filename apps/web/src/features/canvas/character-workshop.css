@@ -884,6 +884,12 @@
   margin-right: 4px;
   gap: 4px;
 }
+.cw-ws-render-hint {
+  max-width: 180px;
+  color: var(--cw-timeline-muted);
+  font-size: 10px;
+  line-height: 1.2;
+}
 .cw-ws-replacement-scope select {
   min-height: 27px;
   background: var(--cw-timeline-control);
@@ -1303,7 +1309,6 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  /* Reserve one binding row so switching to an unbound segment keeps both previews in place. */
   min-height: 33px;
 }
 .cw-ws-binding-bar .cw-ws-bindings {

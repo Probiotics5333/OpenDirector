@@ -4962,18 +4962,6 @@
             "default": null,
             "description": "Explicit language selection; otherwise the requesting canvas language is used.",
             "title": "Promptlanguageoverride"
-          },
-          "export": {
-            "anyOf": [
-              {
-                "$ref": "#/$defs/AssetRef"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "description": "export"
           }
         },
         "title": "CharacterWorkshopData",
@@ -21356,7 +21344,7 @@
             "type": "integer"
           },
           "action": {
-            "description": "Shared editing and execution operation. split/merge change both tracks; keep requires confirmation when replacing a result. export publishes to the canvas; download prepares the complete video without a canvas item. exportSourceClip publishes the original video and audio for segmentId.",
+            "description": "Shared editing and execution operation. split/merge change both tracks; keep requires confirmation when replacing a result. exportTimeline publishes the editable result timeline as a new canvas node; download builds an editable result timeline document without a canvas node for browser rendering.",
             "enum": [
               "save",
               "settings",
@@ -21371,8 +21359,6 @@
               "deleteResult",
               "deleteRun",
               "exportTimeline",
-              "exportClips",
-              "exportSourceClip",
               "prompt",
               "generate",
               "generateBatch",
@@ -21382,9 +21368,7 @@
               "cancel",
               "selectCandidate",
               "adopt",
-              "export",
-              "download",
-              "exportSegments"
+              "download"
             ],
             "title": "Action",
             "type": "string"
@@ -28048,18 +28032,6 @@
             "default": null,
             "description": "Explicit language selection; otherwise the requesting canvas language is used.",
             "title": "Promptlanguageoverride"
-          },
-          "export": {
-            "anyOf": [
-              {
-                "$ref": "#/$defs/AssetRef"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "description": "export"
           }
         },
         "required": [
@@ -28076,8 +28048,7 @@
           "videoModelId",
           "imageModelId",
           "resolution",
-          "rules",
-          "export"
+          "rules"
         ],
         "title": "CharacterWorkshopData",
         "type": "object"
@@ -45037,7 +45008,7 @@
             "type": "integer"
           },
           "action": {
-            "description": "Shared editing and execution operation. split/merge change both tracks; keep requires confirmation when replacing a result. export publishes to the canvas; download prepares the complete video without a canvas item. exportSourceClip publishes the original video and audio for segmentId.",
+            "description": "Shared editing and execution operation. split/merge change both tracks; keep requires confirmation when replacing a result. exportTimeline publishes the editable result timeline as a new canvas node; download builds an editable result timeline document without a canvas node for browser rendering.",
             "enum": [
               "save",
               "settings",
@@ -45052,8 +45023,6 @@
               "deleteResult",
               "deleteRun",
               "exportTimeline",
-              "exportClips",
-              "exportSourceClip",
               "prompt",
               "generate",
               "generateBatch",
@@ -45063,9 +45032,7 @@
               "cancel",
               "selectCandidate",
               "adopt",
-              "export",
-              "download",
-              "exportSegments"
+              "download"
             ],
             "title": "Action",
             "type": "string"

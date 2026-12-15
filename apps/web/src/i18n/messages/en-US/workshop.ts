@@ -150,11 +150,13 @@ export const workshop = {
   "workshop.tip.replacementScope":
     "Choose which part of the character to replace.",
   "workshop.tip.export":
-    "Join the current result clips, keep the source audio, and export the video to the canvas. Use original footage where no result is available.",
+    "Publish a new editable result timeline, render it in this browser with the source audio, and add the exported video to the canvas. Keep the browser open until rendering finishes. Use original footage where no result is available.",
   "workshop.tip.exportTimeline":
-    "Send the result track's clips into one timeline node, keeping the shot splits; ranges without a result use the original footage.",
+    "Create a new timeline node with editable source and result clips in source order, the shot splits, and the original audio. Existing timelines are never replaced.",
   "workshop.tip.download":
-    "Download the current complete video to your device.",
+    "Render the current result timeline in this browser with the source audio and download it. Keep the browser open until rendering finishes.",
+  "workshop.browserRenderHint":
+    "Video export renders in this browser. Keep it open until the render finishes.",
   "workshop.prompt": "Video generation prompt",
   "workshop.generateEnglishPrompt": "Generate English prompt",
   "workshop.generateChinesePrompt": "Generate Chinese prompt",
@@ -174,8 +176,6 @@ export const workshop = {
   "workshop.changeCandidate": "Switch candidate clip",
   "workshop.adoptCurrentClip": "Adopt current clip",
   "workshop.selectWholeTrack": "Click to select the whole track",
-  "workshop.exportClipToCanvas": "Export this clip to canvas",
-  "workshop.exportClipsToCanvas": "Export these clips to canvas",
   "workshop.adoptSelectedClips": "Adopt the {count} selected clips",
   "workshop.changeCandidateSingleOnly": "Pick only one clip to change its candidate",
   "workshop.confirmReplace":
@@ -195,6 +195,8 @@ export const workshop = {
   "workshop.promptLockedHelp": "Locked · Generate with the current prompt.",
   "workshop.promptHelp":
     "Editable · The next analysis uses your edits as instructions when writing a fresh video prompt.",
+  "workshop.manualPromptHint":
+    "No multimodal model is configured. Write the prompt here and lock it to generate without automatic character analysis.",
   "workshop.promptPlaceholder":
     "Generate a prompt to edit, or write one directly. Leave empty to compile automatically from this segment.",
   "workshop.analysisRecord": "Person analysis record",

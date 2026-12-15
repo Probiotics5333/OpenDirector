@@ -7,6 +7,8 @@ import type {
   AssetRef,
 } from "../../contracts/generated";
 import { creationClient, objectVersion } from "../../backend/creationClient";
+import { CreationProjection } from "../../backend/creationProjection";
+import { timelinePublication } from "../../backend/timelinePublication";
 import { request, storageRequest, json, errorMessage, ApiError, headers, responseError } from "../../backend/api";
 import type { AssistantModelSelection } from "../../backend/chat";
 import type { ModelConfig } from "../../backend/rules";
@@ -47,6 +49,8 @@ import { WorkshopVideoControls } from "./WorkshopVideoControls";
 import { workshopAnalysisText } from "./workshopAnalysis";
 import { AssetLibraryDialog } from "../library/AssetLibraryDialog";
 import { itemBlob, type LibraryItem } from "../library/libraryClient";
+import { mediaBlobDataUrl } from "../media-tools/localMediaRuntime";
+import { timelineDuration as totalTimelineDuration } from "../timeline/timeline";
 import "../library/library.css";
 import "./character-workshop.css";
 
@@ -689,7 +693,7 @@ export function CharacterWorkshopEditor({
               revision: current.revision,
               language: prepared
                 ? (prepared.promptLanguage ?? "en")
-                : (name.startsWith("export") ? undefined : current.data.promptLanguageOverride) ??
+                : current.data.promptLanguageOverride ??
                   (locale === "zh-CN" ? "zh" : "en"),
               ...fields,
               ...(assistantModel ? { assistantModel } : {}),
@@ -759,7 +763,6 @@ export function CharacterWorkshopEditor({
       data: {
         ...current.data,
         ...(typeof patch === "function" ? patch(current.data) : patch),
-        export: current.data.export,
       },
     }));
   const autosave = useWorkshopAutosave(save, (settings) => action("settings", { settings }));
@@ -866,8 +869,6 @@ export function CharacterWorkshopEditor({
         rememberPreviews({ [id]: candidate.id });
       }
     });
-  const exportClips = (ids: string[]) =>
-    void execute(() => action("exportClips", { segmentIds: ids }));
   const historyStep = (redo: boolean) =>
     void execute(async () => {
       const from = redo
@@ -1416,10 +1417,48 @@ export function CharacterWorkshopEditor({
     if (batchStop.current || !ids.length) return;
     await admitGeneration("batch", ids);
   };
+  const renderResultTimeline = async (before: ReadonlySet<string>, mode: "export" | "download") => {
+    const snapshot = await client.refresh();
+    const timelineDoc = snapshot.editorDocuments
+      .filter((entry) => entry.kind === "timeline" && !before.has(entry.id))
+      .at(-1);
+    if (!timelineDoc) throw new Error(t("workshop.error.workshop_conflict"));
+    const timeline = await new CreationProjection(client).timelineData(timelineDoc);
+    const controller = new AbortController();
+    const { renderTimelineMp4 } = await import("../timeline/timelineRender");
+    const blob = await renderTimelineMp4(timeline, controller.signal, () => {});
+    if (mode === "download") {
+      downloadWorkshopBlob(blob, "character-replacement.mp4");
+      return;
+    }
+    const item = snapshot.canvasItems.find((entry) =>
+      entry.kind === "timeline" && entry.binding.role === "editor" &&
+      entry.binding.objectRef.id === timelineDoc.id);
+    if (!item) throw new Error(t("workshop.error.workshop_conflict"));
+    const publish = timelinePublication(client, snapshot, item.id);
+    const src = await mediaBlobDataUrl(blob, controller.signal);
+    await publish({
+      kind: "video",
+      src,
+      mimeType: "video/mp4",
+      title: t("timeline.action.renderTitle", { title: item.title }),
+      media: {
+        width: timeline.width,
+        height: timeline.height,
+        durationSeconds: totalTimelineDuration(timeline),
+      },
+    });
+    await client.refresh();
+  };
+  const exportVideo = async () => {
+    const before = new Set(client.snapshot?.editorDocuments.map((entry) => entry.id) ?? []);
+    await action("exportTimeline");
+    await renderResultTimeline(before, "export");
+  };
   const download = async () => {
-    const output = (await action("download")).data.export;
-    if (!output) return;
-    downloadWorkshopBlob(await client.blob(output.assetId), "character-replacement.mp4");
+    const before = new Set(client.snapshot?.editorDocuments.map((entry) => entry.id) ?? []);
+    await action("download");
+    await renderResultTimeline(before, "download");
   };
   const compiled = useMemo(() => data && segmentRuns && matchingPrompt(data, segment, segmentRuns),
     [data, segment, segmentRuns]);
@@ -2535,11 +2574,14 @@ export function CharacterWorkshopEditor({
                     aria-label={t(`workshop.${name}`)}
                     label={t(`workshop.tip.${name}`)}
                     disabled={busy || generating || !data.segments.length}
-                    onClick={() => void execute(name === "download" ? download : () => action(name))}
+                    onClick={() => void execute(
+                      name === "export" ? exportVideo : name === "download" ? download : () => action(name),
+                    )}
                   >
                     {t(`workshop.${name}`)}
                   </TooltipButton>
                 ))}
+                <span className="cw-ws-render-hint">{t("workshop.browserRenderHint")}</span>
               </div>
             </div>
             <CharacterWorkshopTimeline
@@ -2558,8 +2600,6 @@ export function CharacterWorkshopEditor({
               onEdit={trackEdit}
               onCandidate={placeCandidate}
               onAdoptMany={adoptSelected}
-              onExport={exportClips}
-              onExportSource={(segmentId) => void execute(() => action("exportSourceClip", { segmentId }))}
               onHistory={historyStep}
               onAnchor={goToAnchor}
               onDeleteAnchor={deleteAnchor}
@@ -2837,6 +2877,11 @@ export function CharacterWorkshopEditor({
                     ) : (
                       <p role="alert">{t(`workshop.error.${latestPromptTask.error}` as MessageKey)}</p>
                     )
+                  )}
+                  {!followHarness && !analysisModels.length && (
+                    <p className="cw-ws-manual-prompt" role="status">
+                      {t("workshop.manualPromptHint")}
+                    </p>
                   )}
                   <textarea
                     aria-label={t("workshop.prompt")}

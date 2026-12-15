@@ -55,8 +55,6 @@ export function CharacterWorkshopTimeline({
   onEdit,
   onCandidate,
   onAdoptMany,
-  onExport,
-  onExportSource,
   status,
   busy = false,
   toolbarHost,
@@ -94,8 +92,6 @@ export function CharacterWorkshopTimeline({
     runId: string,
   ) => void;
   onAdoptMany: (segmentIds: string[]) => void;
-  onExport: (segmentIds: string[]) => void;
-  onExportSource: (segmentId: string) => void;
   status: (run: WorkshopRun) => string;
 }) {
   const t = useT(),
@@ -111,7 +107,6 @@ export function CharacterWorkshopTimeline({
     y: number;
     track: "source" | "result";
     ids: string[];
-    clickedId: string;
   }>();
   const menuRef = useRef<HTMLDivElement>(null);
   const candidateTrigger = useRef<HTMLButtonElement>(null);
@@ -568,7 +563,6 @@ export function CharacterWorkshopTimeline({
                           y: Math.min(e.clientY, innerHeight - 135),
                           track,
                           ids: selected,
-                          clickedId: s.id,
                         });
                       }}
                     >
@@ -628,17 +622,6 @@ export function CharacterWorkshopTimeline({
                   >
                     {t("workshop.keepToResult")}
                   </button>
-                  <button
-                    role="menuitem"
-                    disabled={busy}
-                    onClick={() => {
-                      setMenu(undefined);
-                      onExportSource(menu.clickedId);
-                      root.current?.focus({ preventScroll: true });
-                    }}
-                  >
-                    {t("workshop.exportClipToCanvas")}
-                  </button>
                 </>
               ) : (
                 <>
@@ -696,21 +679,6 @@ export function CharacterWorkshopTimeline({
                     {menu.ids.length > 1
                       ? t("workshop.adoptSelectedClips", { count: menu.ids.length })
                       : t("workshop.adoptCurrentClip")}
-                  </button>
-                  <button
-                    role="menuitem"
-                    disabled={busy}
-                    onPointerEnter={() => setShowCandidates(false)}
-                    onClick={() => {
-                      if (!menu.ids.length) return;
-                      setMenu(undefined);
-                      onExport(menu.ids);
-                      root.current?.focus({ preventScroll: true });
-                    }}
-                  >
-                    {menu.ids.length > 1
-                      ? t("workshop.exportClipsToCanvas")
-                      : t("workshop.exportClipToCanvas")}
                   </button>
                 </>
               )}

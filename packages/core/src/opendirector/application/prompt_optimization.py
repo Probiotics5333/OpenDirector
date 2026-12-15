@@ -25,6 +25,10 @@ from opendirector.installation import (
 )
 from opendirector.integrations.chat_completions import chat_audio_input, chat_payload
 from opendirector.integrations.reference_inputs import data_uri, reference_text
+from opendirector.integrations.workshop_prompt_writer import (
+    InvalidWorkshopDirections, image_part, rewrite_h3_prompt, write_directions,
+)
+from opendirector.integrations.workshop_visual_prompt import VisualReviewConflict, direct_h3
 from opendirector.media.processing import Workspace, _run, open_image
 
 
@@ -281,5 +285,24 @@ class PromptOptimization:
                     size += len(text)
                     if size > PROMPT_MAX_LENGTH:
                         raise ProjectError('优化结果过长，原提示词已保留。', 502, code='prompt_optimization_result')
-                    chunks.append(text)
+                chunks.append(text)
         return ''.join(chunks)
+
+    async def workshop_directions(self, config, task, payload, language, request_bytes, media_parts=(),
+                                  *, complete=None, h3_image=False):
+        return await write_directions(config, task, payload, language, request_bytes, media_parts,
+                                      complete=complete, h3_image=h3_image)
+
+    @staticmethod
+    def workshop_image_part(image, **options):
+        return image_part(image, **options)
+
+    async def workshop_h3_prompt(self, config, draft, language, rules, protected, request_bytes,
+                                 *, complete=None, checked_dialogue=False):
+        return await rewrite_h3_prompt(config, draft, language, rules, protected, request_bytes,
+                                       complete=complete, checked_dialogue=checked_dialogue)
+
+    async def workshop_direct_h3(self, draft, language, targets, media, complete, budget, trace,
+                                 *, views=(), appearance=()):
+        return await direct_h3(draft, language, targets, media, complete, budget, trace,
+                               views=views, appearance=appearance)

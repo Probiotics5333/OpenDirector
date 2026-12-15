@@ -287,6 +287,18 @@ def test_weak_boundary_is_removed_deterministically():
     assert [(s['start'],s['end']) for s in media.merge_cuts(3.3,[2,2.3],scores={2:100,2.3:1})]==[(0,2),(2,3.3)]
 
 
+def test_hand_annotated_cuts_are_detected_within_one_frame_and_remain_editable(tmp_path):
+    source=tmp_path/'shots.mp4';scene_colors(source)
+    info,segments=media.detect(source,threshold=3,maximum=10)
+    expected=[0,.5,1,1.5]
+    actual=[0,*[segment['end'] for segment in segments]]
+    assert len(segments)==3
+    assert all(abs(a-b)<=1/info['fps'] for a,b in zip(actual,expected))
+    assert all(segment['internalCuts']==[] for segment in segments)
+    assert [(segment['start'],segment['end']) for segment in media.merge_cuts(1.5,[.5,1],maximum=10)]==[
+        (0,.5),(.5,1),(1,1.5)]
+
+
 def fixture_media(path,seconds=.8):
     media.ffmpeg('-f','lavfi','-i','testsrc2=size=160x96:rate=25','-f','lavfi','-i','sine=frequency=440:sample_rate=48000',
         '-t',seconds,'-c:v','libx264','-pix_fmt','yuv420p','-c:a','aac',path)
@@ -398,11 +410,9 @@ def test_whole_action_speed_round_trip_and_audio(tmp_path):
     assert abs(media.facts(prepared)['duration']-4)<.041
     media.restore(prepared,.8,25,restored)
     assert abs(media.facts(restored)['duration']-.8)<.041
-    output=tmp_path/'result.mp4'
-    media.compose(source,[(0,.8,restored,False)],25,160,96,output,tmp_path)
-    from opendirector.media.probe import probe_file
-    assert probe_file(output,'video')['hasAudio']
-    assert abs(media.facts(output)['duration']-.8)<.041
+    audio=tmp_path/'source-audio.m4a'
+    assert media.audio_only(source,audio)
+    assert audio.stat().st_size>0
 
 
 @pytest.mark.parametrize(('frames', 'target'), [
@@ -844,9 +854,10 @@ async def test_durable_direct_generation_candidates_adoption_export_and_recovery
         assert len(service.get(pid,eid).data.segments[0].bindings)==1
         doc=await action('anchor',segmentId=sid,characterId=str(cid),bindingId=str(binding.id),time=.6,box=dict(x=.2,y=.1,width=.5,height=.8))
         assert len(doc.data.segments[0].bindings)==1 and len(doc.data.segments[0].bindings[0].anchors)==2
-        doc=await action('export')
-        fallback=next(a for a in service.projects.snapshot(pid).assets if a.id==doc.data.export.assetId)
-        assert fallback.provenance.sources==(doc.data.source,)
+        doc=await action('download')
+        timeline=next(d for d in service.projects.snapshot(pid).editorDocuments if d.kind=='timeline')
+        assert timeline.data.tracks[0].clips[0].resource.asset==doc.data.source
+        assert timeline.data.tracks[1].kind=='audio'
         async def chat(config,request):
             if response := writer_response(request):
                 return response
@@ -900,18 +911,20 @@ async def test_durable_direct_generation_candidates_adoption_export_and_recovery
         with pytest.raises(ProjectError):
             await service.action(pid,eid,{**operation,'segmentId':str(uuid4())},project[2])
         doc=await action('adopt',segmentId=sid,runId=str(row.id))
-        export_request=dict(action='export',operationId=str(uuid4()),revision=doc.revision)
+        export_request=dict(action='exportTimeline',operationId=str(uuid4()),revision=doc.revision)
         doc=await service.action(pid,eid,export_request,project[2])
-        assert doc.data.export
         snapshot=service.projects.snapshot(pid)
         owner=next(i for i in snapshot.canvasItems if i.kind=='character_workshop')
-        output=next(i for i in snapshot.canvasItems if i.kind=='video' and i.binding.objectRef==doc.data.export)
-        assert output.binding.role=='material' and output.binding.objectRef==doc.data.export
-        asset=next(a for a in snapshot.assets if a.id==doc.data.export.assetId)
-        assert asset.provenance.sourceItemId==owner.id and asset.provenance.editorDocumentId==eid
-        assert (output.width,output.height)==(352,211)
+        timeline_item=next(i for i in snapshot.canvasItems if i.kind=='timeline')
+        timeline=next(d for d in snapshot.editorDocuments if d.id==timeline_item.binding.objectRef.id)
+        visual,audio=timeline.data.tracks
+        assert visual.kind=='visual' and audio.kind=='audio'
+        assert len(visual.clips)==1 and visual.clips[0].resource.asset.assetId==row.result.assetId
+        assert visual.clips[0].outPoint==pytest.approx(doc.data.segments[0].end-doc.data.segments[0].start,abs=.01)
+        assert audio.clips[0].resource.asset.kind=='audio' and audio.clips[0].start==0
+        assert timeline_item.position.x>owner.position.x+owner.width
         assert await service.action(pid,eid,export_request,project[2])==doc
-        assert len([i for i in service.projects.snapshot(pid).canvasItems if i.kind=='video' and i.binding.objectRef==doc.data.export])==1
+        assert len([i for i in service.projects.snapshot(pid).canvasItems if i.kind=='timeline'])==1
         restarted=CharacterWorkshop(service.projects,generation)
         assert restarted.get(pid,eid)==doc
         from opendirector.infrastructure.creation_projects import CreationProjects
@@ -2074,6 +2087,83 @@ async def test_agent_service_shares_revisions_and_locks(project,tmp_path):
         await service.close();await generation.close()
 
 
+@pytest.mark.anyio
+async def test_agent_tool_runs_generation_adoption_and_timeline_return(project,tmp_path,monkeypatch):
+    from opendirector.agent.tools import AgentTools
+    from opendirector.integrations.model_adapters import OpenAIChat
+    service,generation,provider,doc,cid=setup(project,tmp_path)
+    generation.character_workshop=service
+    agent=AgentTools(service.projects,generation,generation.configs)
+    pid=doc.projectId
+    async def call(value):
+        return await agent.execute(pid,uuid4(),project[2],str(uuid4()),'workshop',
+                                   dict(editorId=str(doc.id),request=value),[],None,'codex')
+    async def chat(self,config,request):
+        if response:=writer_response(request):
+            return response
+        text=request.messages[0]['content'][0]['text']
+        mappings=json.loads(text.split('User mapping: ',1)[1])
+        return json.dumps(dict(objects=[dict(
+            sourceObjectId=m['sourceObjectId'],targetCharacterId=m['targetCharacterId'],
+            anchorIds=[a['id'] for a in m['anchors']],sourceDescription='Source person',
+            targetDescription='Target person',temporalObservations=[]) for m in mappings],
+            preservationRules=[],unresolvedIssues=[]))
+    monkeypatch.setattr(OpenAIChat,'chat',chat)
+    try:
+        detected=await call(dict(action='detect',operationId=str(uuid4()),revision=doc.revision))
+        sid=str(detected['data']['segments'][0]['id'])
+        anchored=await call(dict(action='anchor',operationId=str(uuid4()),revision=detected['revision'],
+            segmentId=sid,characterId=str(cid),time=.2,box=dict(x=.1,y=.1,width=.5,height=.5)))
+        await call(dict(action='generate',operationId=str(uuid4()),revision=anchored['revision'],segmentId=sid))
+        await asyncio.wait_for(asyncio.gather(*list(service.workers.values())),30)
+        current=service.get(pid,doc.id)
+        run=current.data.runs[-1]
+        assert run.status=='succeeded',run.error
+        adopted=await call(dict(action='adopt',operationId=str(uuid4()),revision=current.revision,
+            segmentId=sid,runId=str(run.id)))
+        exported=await call(dict(action='exportTimeline',operationId=str(uuid4()),revision=adopted['revision']))
+        assert exported['revision']==adopted['revision']+1
+        state=service.projects.snapshot(pid)
+        node=next(i for i in state.canvasItems if i.kind=='timeline')
+        timeline=next(d for d in state.editorDocuments if d.id==node.binding.objectRef.id)
+        assert timeline.data.tracks[0].clips[0].resource.asset.assetId==run.result.assetId
+        assert timeline.data.tracks[1].kind=='audio'
+        assert len(provider.calls)==1
+    finally:
+        await service.close();await generation.close()
+
+
+@pytest.mark.anyio
+async def test_locked_manual_prompt_generates_without_an_analysis_model(project,tmp_path,monkeypatch):
+    from opendirector.integrations.model_adapters import OpenAIChat
+    service,generation,provider,doc,cid=setup(project,tmp_path)
+    pid=doc.projectId
+    try:
+        async def unexpected(*args,**kwargs):
+            pytest.fail('No chat model is configured')
+        monkeypatch.setattr(OpenAIChat,'chat',unexpected)
+        data=doc.data.model_dump(mode='json')
+        data['analysisModelId']=None
+        data.update(duration=.8,fps=25,width=160,height=96)
+        data['segments']=[dict(id=uuid4(),start=0,end=.8,intent='replace',bindings=[dict(
+            id=uuid4(),label='A',characterId=str(cid),anchors=[dict(
+                id=uuid4(),time=0,decodedTime=0,frame=data['characters'][0]['images'][0],
+                x=.1,y=.1,width=.5,height=.5)])],promptLocked=True,
+            promptOverride='Manual prompt for <Subject 1>.')]
+        doc=service.save(doc,data,session=project[2])
+        sid=str(doc.data.segments[0].id)
+        await service.action(pid,doc.id,dict(action='generate',operationId=str(uuid4()),revision=doc.revision,
+            segmentId=sid),project[2])
+        await asyncio.wait_for(asyncio.gather(*list(service.workers.values())),30)
+        result=service.get(pid,doc.id).data.runs[-1]
+        assert result.status=='succeeded',result.error
+        assert result.prompt=='Manual prompt for <Subject 1>.' and not result.analysis
+        assert not result.analysisModelId and not result.analysisHarness
+        assert len(provider.calls)==1
+    finally:
+        await service.close();await generation.close()
+
+
 @pytest.mark.parametrize('language', ['zh', 'en'])
 @pytest.mark.parametrize('h3', [True, False])
 def test_view_directions_are_independent_and_keep_scope(language, h3):
@@ -2683,39 +2773,15 @@ async def test_prompt_drafts_languages_and_separate_clip_publication(project,tmp
         assert doc.data.segments[0].selectedRunId==first.id
         assert not doc.data.segments[0].adoptedRunId
         before={i.id for i in service.projects.snapshot(doc.projectId).canvasItems}
-        operation=dict(action='exportSegments',operationId=str(uuid4()),revision=doc.revision)
-        doc=await service.action(doc.projectId,doc.id,operation,project[2])
+        doc=await action('exportTimeline')
         state=service.projects.snapshot(doc.projectId)
-        outputs=[i for i in state.canvasItems if i.kind=='video' and i.id not in before]
-        assert len(outputs)==3 and not doc.data.export
-        assert outputs[0].position.y+outputs[0].height < outputs[1].position.y
-        owner=next(i for i in state.canvasItems if i.kind=='character_workshop')
-        from opendirector.media.probe import probe_file
-        import subprocess,numpy as np
-        for i,node in enumerate(outputs):
-            asset=next(a for a in state.assets if a.id==node.binding.objectRef.assetId)
-            assert asset.provenance.sourceItemId==owner.id
-            assert node.title.startswith(owner.title)
-            file=tmp_path/f'export-{i}.mp4';service.copy(doc.projectId,node.binding.objectRef,file)
-            assert media.facts(file)['duration']==pytest.approx(.8,abs=.001)
-            assert probe_file(file,'video')['hasAudio']
-            pcm=subprocess.check_output(['ffmpeg','-v','error','-i',str(file),'-vn','-ac','1','-ar','16000','-f','f32le','-'])
-            signal=np.frombuffer(pcm,dtype='<f4')[1600:10000]
-            peak=np.fft.rfftfreq(len(signal),1/16000)[np.argmax(abs(np.fft.rfft(signal)))]
-            assert peak==pytest.approx(440 if i==0 else 880,abs=5)
-            if i<2:
-                frame=tmp_path/f'candidate-{i}.png';media.frame(file,.4,frame)
-                assert center_color(frame)==(0,2)[i]
-            else:
-                assert asset.provenance.sources==(doc.data.source,)
-        assert await service.action(doc.projectId,doc.id,operation,project[2])==doc
-        assert len([i for i in service.projects.snapshot(doc.projectId).canvasItems
-                    if i.kind=='video' and i.id not in before])==3
-        doc=await action('export')
-        joined=tmp_path/'joined-edits.mp4';service.copy(doc.projectId,doc.data.export,joined)
-        frame=tmp_path/'edited-frame.png'
-        media.frame(joined,.4,frame);assert center_color(frame)==0
-        media.frame(joined,1.2,frame);assert center_color(frame)==2
+        nodes=[i for i in state.canvasItems if i.kind=='timeline' and i.id not in before]
+        assert len(nodes)==1
+        timeline=next(d for d in state.editorDocuments if d.id==nodes[0].binding.objectRef.id)
+        visual,audio=timeline.data.tracks
+        assert [c.resource.asset.assetId for c in visual.clips]==[
+            first.result.assetId, second.result.assetId, doc.data.source.assetId]
+        assert audio.kind=='audio' and audio.clips[0].start==0
         other = [str(r.id) for r in doc.data.runs if r.segmentId == first.segmentId and r.kind != 'prompt' and r.id != first.id]
         with pytest.raises(ProjectError) as confirmation:
             await action('adopt',segmentId=str(segments[0]['id']),runId=str(first.id))
@@ -2729,11 +2795,12 @@ async def test_prompt_drafts_languages_and_separate_clip_publication(project,tmp
         assert doc.data.segments[0].end==pytest.approx(1.6) and doc.data.runs==history
         with pytest.raises(ProjectError):
             await action('adopt',segmentId=str(doc.data.segments[0].id),runId=str(first.id))
-        doc=await action('export')
-        joined=tmp_path/'joined-edits.mp4';service.copy(doc.projectId,doc.data.export,joined)
-        frame=tmp_path/'edited-frame.png'
-        media.frame(joined,.4,frame);assert center_color(frame)==0
-        media.frame(joined,1.2,frame);assert center_color(frame)==2
+        doc=await action('exportTimeline')
+        state=service.projects.snapshot(doc.projectId)
+        node=next(i for i in reversed(state.canvasItems) if i.kind=='timeline')
+        timeline=next(d for d in state.editorDocuments if d.id==node.binding.objectRef.id)
+        assert [c.resource.asset.assetId for c in timeline.data.tracks[0].clips]==[
+            first.result.assetId, second.result.assetId, doc.data.source.assetId]
         sid=str(doc.data.segments[0].id)
         with pytest.raises(ProjectError) as at_edge:
             await action('split',segmentId=sid,time=.001)
@@ -2750,25 +2817,21 @@ async def test_prompt_drafts_languages_and_separate_clip_publication(project,tmp
         assert doc.data.segments[0].intent=='keep' and doc.data.segments[0].resultClips is None
         doc=await action('deleteResult',segmentIds=[sid])
         assert doc.data.segments[0].intent=='replace' and doc.data.segments[0].resultClips==()
-        doc=await action('export')
-        assert doc.data.export
         forged=doc.data.model_dump(mode='json')
         forged['segments'][0]['resultClips']=[dict(start=0,end=.8,runId=str(first.id))]
         with pytest.raises(ProjectError) as restricted: await action('save',data=forged)
         assert restricted.value.code=='workshop_conflict'
         doc=await action('merge',segmentIds=[sid,str(doc.data.segments[1].id)])
         assert doc.data.segments[0].resultClips[0].start==pytest.approx(.8)
-        doc=await action('export')
-        gap_fill=tmp_path/'joined-with-gap.mp4';service.copy(doc.projectId,doc.data.export,gap_fill)
-        media.frame(gap_fill,1.2,frame);assert center_color(frame)==2
-        from PIL import Image
-        source_frame=tmp_path/'source-frame.png';media.frame(source,.4,source_frame)
-        media.frame(gap_fill,.4,frame)
-        source_image=Image.open(source_frame).convert('RGB')
-        result_image=Image.open(frame).convert('RGB')
-        expected=source_image.getpixel((source_image.width//2,source_image.height//2))
-        actual=result_image.getpixel((result_image.width//2,result_image.height//2))
-        assert actual==pytest.approx(expected,abs=12)
+        doc=await action('exportTimeline')
+        state=service.projects.snapshot(doc.projectId)
+        node=next(i for i in reversed(state.canvasItems) if i.kind=='timeline')
+        timeline=next(d for d in state.editorDocuments if d.id==node.binding.objectRef.id)
+        clips=timeline.data.tracks[0].clips
+        assert [c.resource.asset.assetId for c in clips]==[
+            doc.data.source.assetId, second.result.assetId, doc.data.source.assetId]
+        assert (clips[0].inPoint,clips[0].outPoint)==pytest.approx((0,.8))
+        assert (clips[1].inPoint,clips[1].outPoint)==pytest.approx((0,.8))
         doc=await action('split',segmentId=sid,time=.8)
         assert doc.data.segments[0].resultClips==() and doc.data.segments[1].resultClips[0].runId==second.id
         doc=await action('keep',segmentIds=[sid])
@@ -2781,7 +2844,7 @@ async def test_prompt_drafts_languages_and_separate_clip_publication(project,tmp
     finally:
         await service.close();await generation.close()
 
-def export_fixture(project, tmp_path, monkeypatch):
+def export_fixture(project, tmp_path):
     service,generation,provider,doc,cid=setup(project,tmp_path)
     pid=doc.projectId
     source=tmp_path/'cuts.mp4'
@@ -2791,52 +2854,54 @@ def export_fixture(project, tmp_path, monkeypatch):
     segments=[dict(id=uuid4(),start=0,end=.8,intent='keep'),dict(id=uuid4(),start=.8,end=1.6,intent='keep')]
     doc=service.save(doc,{**doc.data.model_dump(),'source':ref,'duration':1.6,'fps':25,'width':160,'height':96,'segments':segments},session=project[2])
     before={i.id for i in service.projects.snapshot(pid).canvasItems}
-    import shutil as _shutil
-    monkeypatch.setattr(CharacterWorkshop,'output_pieces',lambda self,doc,segment,source,folder:(
-        [(segment.start,segment.end,source,True)],[doc.data.source]))
-    monkeypatch.setattr(media,'compose',lambda source,pieces,fps,width,height,output,folder:_shutil.copyfile(source,output))
     return service, doc, segments, before
 
 
 @pytest.mark.anyio
-@pytest.mark.parametrize('action, suffix', [('exportTimeline', 'Timeline'), ('exportClips', 'Clip 1')])
-async def test_repeat_export_respects_layout_and_locks(project, tmp_path, monkeypatch, action, suffix):
-    service, doc, segments, before = export_fixture(project, tmp_path, monkeypatch)
+async def test_repeat_export_creates_a_new_timeline_without_overwriting_edits(project, tmp_path):
+    service, doc, segments, before = export_fixture(project, tmp_path)
     store, pid, session = project
 
     async def export():
         current = service.get(pid, doc.id)
-        fields = {'segmentIds': [str(segments[0]['id'])]} if action == 'exportClips' else {}
-        return await service.action(pid, doc.id, dict(action=action, operationId=str(uuid4()),
-            revision=current.revision, language='en', **fields), session)
+        return await service.action(pid, doc.id, dict(action='exportTimeline', operationId=str(uuid4()),
+            revision=current.revision, language='en'), session)
 
-    def output():
-        return next(item for item in store.snapshot(pid).canvasItems if item.id not in before)
+    def outputs():
+        return [item for item in store.snapshot(pid).canvasItems if item.id not in before]
 
     await export()
-    node = output()
-    assert node.title.endswith(' · ' + suffix)
+    node, = outputs()
+    assert node.kind == 'timeline' and node.title.endswith(' · Timeline')
+    timeline = next(d for d in store.snapshot(pid).editorDocuments if d.id == node.binding.objectRef.id)
+    edited = timeline.model_dump(mode='json')
+    edited['data']['tracks'][0]['title'] = 'My edit'
+    assert send(store, pid, 'editor.save', session=session, versions=[ver('editor_document', timeline)],
+                document=edited).status == 'applied'
     assert send(store, pid, 'canvas.update', session=session, versions=[ver('canvas_item', node)],
                 itemId=node.id, title='My edit').status == 'applied'
-    assert send(store, pid, 'canvas.move', session=session, versions=[ver('canvas_item', output())],
+    assert send(store, pid, 'canvas.move', session=session, versions=[ver('canvas_item', outputs()[0])],
                 items=[dict(itemId=node.id, position=dict(x=240, y=420))]).status == 'applied'
+    assert send(store, pid, 'canvas.update', session=session, versions=[ver('canvas_item', outputs()[0])],
+                itemId=node.id, locked=True).status == 'applied'
     await export()
-    moved = output()
-    assert moved.id == node.id and moved.title == 'My edit'
-    assert (moved.position.x, moved.position.y) == (240, 420)
-    assert send(store, pid, 'canvas.update', session=session, versions=[ver('canvas_item', moved)],
-                itemId=moved.id, locked=True).status == 'applied'
-    prior = store.snapshot(pid)
-    with pytest.raises(ProjectError) as denied:
-        await export()
-    assert denied.value.code == 'role_restricted'
-    assert store.snapshot(pid).editorDocuments == prior.editorDocuments
-    assert store.snapshot(pid).canvasItems == prior.canvasItems
+    nodes = outputs()
+    assert len(nodes) == 2
+    original = next(item for item in nodes if item.id == node.id)
+    assert original.title == 'My edit' and original.locked
+    assert (original.position.x, original.position.y) == (240, 420)
+    second = next(item for item in nodes if item.id != node.id)
+    assert second.kind == 'timeline' and (second.position.x, second.position.y) != (240, 420)
+    snapshot = store.snapshot(pid)
+    kept = next(d for d in snapshot.editorDocuments if d.id == node.binding.objectRef.id)
+    assert kept.data.tracks[0].title == 'My edit' and len(kept.data.tracks[0].clips) == 2
+    newer = next(d for d in snapshot.editorDocuments if d.id == second.binding.objectRef.id)
+    assert newer.id != timeline.id and len(newer.data.tracks[0].clips) == 2
 
 
 @pytest.mark.anyio
-async def test_export_to_timeline_preserves_segment_split(project,tmp_path,monkeypatch):
-    service, doc, segments, before = export_fixture(project, tmp_path, monkeypatch)
+async def test_export_to_timeline_keeps_editable_source_spans_and_audio(project,tmp_path):
+    service, doc, segments, before = export_fixture(project, tmp_path)
     pid = doc.projectId
     doc=await service.action(pid,doc.id,dict(action='exportTimeline',operationId=str(uuid4()),revision=doc.revision),project[2])
     state=service.projects.snapshot(pid)
@@ -2848,71 +2913,33 @@ async def test_export_to_timeline_preserves_segment_split(project,tmp_path,monke
     assert node.binding.role=='editor' and node.binding.objectRef.id is not None
     timeline=next(d for d in state.editorDocuments if d.id==node.binding.objectRef.id)
     assert timeline.kind=='timeline'
-    track=timeline.data.tracks[0]
+    track, audio = timeline.data.tracks
     assert track.kind=='visual' and len(track.clips)==2
-    assert all(abs(clip.outPoint-.8)<.05 for clip in track.clips)
+    assert [clip.resource.asset.assetId for clip in track.clips]==[doc.data.source.assetId]*2
+    assert [(clip.inPoint,clip.outPoint) for clip in track.clips]==[(0,.8),(.8,1.6)]
+    assert all(clip.muted for clip in track.clips)
+    assert audio.kind=='audio' and len(audio.clips)==1
+    assert audio.clips[0].resource.asset.kind=='audio' and audio.clips[0].resource.asset.assetId!=doc.data.source.assetId
+    assert audio.clips[0].start==0 and audio.clips[0].outPoint==pytest.approx(1.6)
     assert timeline.data.fps==25 and timeline.data.width==160 and timeline.data.height==96
     assert len(timeline.inputConnections)==1
     assert timeline.inputConnections[0].sourceId==owner.id
     assert timeline.inputConnections[0].slotId==track.clips[0].id
     assert timeline.inputConnections[0].asset==track.clips[0].resource.asset
-    doc=await service.action(pid,doc.id,dict(action='exportTimeline',operationId=str(uuid4()),revision=doc.revision),project[2])
-    after=service.projects.snapshot(pid)
-    assert len([i for i in after.canvasItems if i.id not in before])==1
-    refreshed=next(d for d in after.editorDocuments if d.id==node.binding.objectRef.id)
-    assert len(refreshed.data.tracks[0].clips)==2
 
 @pytest.mark.anyio
-async def test_export_selected_clips_publishes_detached_canvas_videos(project,tmp_path,monkeypatch):
-    service, doc, segments, before = export_fixture(project, tmp_path, monkeypatch)
+async def test_download_builds_result_timeline_without_a_canvas_node(project,tmp_path):
+    service, doc, segments, before = export_fixture(project, tmp_path)
     pid = doc.projectId
-    doc=await service.action(pid,doc.id,dict(action='exportClips',operationId=str(uuid4()),revision=doc.revision,
-        segmentIds=[str(segments[1]['id'])]),project[2])
+    operation=dict(action='download',operationId=str(uuid4()),revision=doc.revision,language='zh')
+    exported=await service.action(pid,doc.id,operation,project[2])
     state=service.projects.snapshot(pid)
-    nodes=[i for i in state.canvasItems if i.id not in before]
-    assert len(nodes)==1 and nodes[0].kind=='video',nodes
-    node=nodes[0]
-    asset=next(a for a in state.assets if a.id==node.binding.objectRef.assetId)
-    assert asset.provenance.sourceItemId is None
-    assert node.binding.role=='material'
-    owner=next(i for i in state.canvasItems if i.kind=='character_workshop')
-    assert node.position.y>owner.position.y+owner.height
-    doc=await service.action(pid,doc.id,dict(action='exportClips',operationId=str(uuid4()),revision=doc.revision,
-        segmentIds=[str(segments[1]['id'])]),project[2])
-    after=service.projects.snapshot(pid)
-    assert len([i for i in after.canvasItems if i.id not in before])==1
-
-@pytest.mark.anyio
-async def test_export_source_clip_keeps_exact_original_picture_and_audio(project,tmp_path):
-    from opendirector.media.probe import probe_file
-    service,generation,provider,doc,_=setup(project,tmp_path)
-    pid=doc.projectId
-    try:
-        source=tmp_path/'shots.mp4';scene_colors(source,audio=True)
-        ref=service.stage(pid,doc,source,uuid4())
-        segments=[dict(id=uuid4(),start=i*.5,end=(i+1)*.5) for i in range(3)]
-        doc=service.save(doc,{**doc.data.model_dump(),'source':ref,'duration':1.5,'fps':30,'width':160,'height':96,'segments':segments},session=project[2])
-        assert not doc.data.segments[1].bindings and not doc.data.runs
-        before={i.id for i in service.projects.snapshot(pid).canvasItems}
-        operation=dict(action='exportSourceClip',operationId=str(uuid4()),revision=doc.revision,segmentId=str(segments[1]['id']))
-        exported=await service.action(pid,doc.id,operation,project[2])
-        state=service.projects.snapshot(pid)
-        node, = [i for i in state.canvasItems if i.id not in before]
-        assert node.kind=='video' and node.binding.role=='material' and node.title.endswith(' · 02')
-        asset=next(a for a in state.assets if a.id==node.binding.objectRef.assetId)
-        assert asset.provenance.sources==(ref,) and asset.provenance.sourceItemId is None
-        output=tmp_path/'source-export.mp4';service.copy(pid,node.binding.objectRef,output)
-        assert probe_file(output,'video')['hasAudio']
-        assert media.facts(output)['duration']==pytest.approx(.5,abs=1/30)
-        frame=tmp_path/'source-export.png'
-        for at in (0,.49):
-            media.frame(output,at,frame)
-            assert center_color(frame)==2
-        assert exported.data.segments==doc.data.segments and not exported.data.runs
-        assert not exported.data.export and not provider.calls
-        assert (await service.action(pid,doc.id,operation,project[2])).revision==exported.revision
-    finally:
-        await service.close();await generation.close()
+    assert [i for i in state.canvasItems if i.id not in before]==[]
+    timeline=next(d for d in state.editorDocuments if d.kind=='timeline')
+    assert timeline.data.tracks[1].title=='原声'
+    assert [(clip.inPoint,clip.outPoint) for clip in timeline.data.tracks[0].clips]==[(0,.8),(.8,1.6)]
+    assert await service.action(pid,doc.id,operation,project[2])==exported
+    assert len([d for d in service.projects.snapshot(pid).editorDocuments if d.kind=='timeline'])==1
 
 
 @pytest.mark.anyio

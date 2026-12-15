@@ -365,7 +365,7 @@ class CreationCanvas:
                     raise ContractError('role_restricted', 'Create video anchors through the workshop service.', doc.id)
                 if doc.data.operations != (old.data.operations if old else {}):
                     raise ContractError('role_restricted', 'Workshop receipts are written by the service.', doc.id)
-                if doc.data.runs != (old.data.runs if old else ()) or doc.data.export is not None and (old is None or doc.data.export != old.data.export):
+                if doc.data.runs != (old.data.runs if old else ()):
                     raise ContractError('role_restricted', 'Execution evidence is written by the workshop service.', doc.id)
                 retained={s.id:s.resultClips for s in old.data.segments} if old else {}
                 if any(s.resultClips and s.resultClips!=retained.get(s.id) for s in doc.data.segments):

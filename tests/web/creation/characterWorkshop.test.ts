@@ -76,7 +76,7 @@ test("workshop playback keeps selected and retained runs independent of later at
   const data: CharacterWorkshopData = {
     source, runs, segments: [segment], operations: {}, characters: [], duration: 2, fps: 25,
     width: 832, height: 480, analysisModelId: null, videoModelId: null, imageModelId: null,
-    resolution: "480p", rules: "", export: null,
+    resolution: "480p", rules: "",
   };
   const index = workshopRunIndex(runs);
   assert.equal(index.latestVideo.get("s")?.id, "failed");

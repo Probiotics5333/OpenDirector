@@ -64,7 +64,7 @@ def edit(data, name, request, identity):
     if not indices or len(indices) != len(ids):
         invalid()
     selected = [data.segments[i] for i in indices]
-    value = {**dict(data), 'segments': list(data.segments), 'export': None}
+    value = {**dict(data), 'segments': list(data.segments)}
     if name=='split':
         segment=selected[0]
         frame=math.floor(request['time']*data.fps+.5)

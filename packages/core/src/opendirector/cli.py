@@ -2350,7 +2350,7 @@ for command_type, command_model in COMMAND_MODELS.items():
         register_command(command_type, command_model)
 
 
-@group('workshop').command('run', help='Read a workshop, or submit an action JSON file. Actions: save, detect, anchor, split, merge, keep, deleteResult, prompt, generate, generateBatch, frame, resume, cancel, adopt, export, exportSegments, exportSourceClip. generateBatch admits the selected segmentIds together. split/merge edit both tracks; keep requires replaceConfirmed for occupied results. prompt compiles without video submission. Include revision and a stable operationId. Use editor create and canvas show to create a character_workshop document/node.')
+@group('workshop').command('run', help='Read a workshop, or submit an action JSON file. Actions: save, detect, anchor, split, merge, keep, deleteResult, prompt, generate, generateBatch, frame, resume, cancel, adopt, exportTimeline, download. exportTimeline creates a new editable timeline node; download creates the same timeline document for browser rendering without a canvas node. generateBatch admits the selected segmentIds together. split/merge edit both tracks; keep requires replaceConfirmed for occupied results. prompt compiles without video submission. Include revision and a stable operationId. Use editor create and canvas show to create a character_workshop document/node.')
 def workshop_run(ctx: typer.Context, editor_id: UUID, file: Annotated[Path | None, typer.Option(help='JSON action request, or omit for read.')] = None):
     client = ctx.obj
     value = json.loads(file.read_text(encoding='utf-8')) if file else None

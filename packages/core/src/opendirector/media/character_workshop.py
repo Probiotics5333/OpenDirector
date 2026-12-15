@@ -328,6 +328,18 @@ def reference_audio(source, info, start, end, *, speed=1, output_seconds=None):
     return ['-map', '0:a:0', '-af', ','.join(filters), '-c:a', 'aac', '-b:a', '128k']
 
 
+def audio_only(source, output):
+    try:
+        audio = subprocess.check_output(['ffprobe', '-v', 'error', '-select_streams', 'a:0',
+            '-show_entries', 'stream=index', '-of', 'csv=p=0', str(source)], timeout=30).strip()
+    except (OSError, subprocess.SubprocessError):
+        fail('workshop_media')
+    if not audio:
+        return False
+    ffmpeg('-i', source, '-map', '0:a:0', '-vn', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', output)
+    return True
+
+
 def extract_segment(source, start, end, output, *, info=None, include_audio=False):
     if info is None:
         info = facts(source)
@@ -364,22 +376,3 @@ def restore(raw, duration, fps, output):
         '-t', duration, '-c:v', 'libx264', '-preset', 'fast', '-pix_fmt', 'yuv420p', output)
     if abs(facts(output)['duration'] - duration) > 1 / fps + .002:
         fail('workshop_duration')
-
-
-def compose(source, segments, fps, width, height, output, folder):
-    offset = round(segments[0][0]*fps)
-    entries = []
-    for index, (start, end, path, keep) in enumerate(segments):
-        stop = round(end * fps)
-        count = stop - offset
-        part = folder / f'part-{index}.mp4'
-        vf = (f'setpts=PTS-STARTPTS,trim=start={start:.10f}:end={end:.10f},' if keep else '')
-        vf += f'setpts=PTS-STARTPTS,fps={fps},scale={width // 2 * 2}:{height // 2 * 2},setsar=1,tpad=stop_mode=clone:stop_duration=1'
-        ffmpeg('-i', path, '-an', '-vf', vf, '-frames:v', count, '-c:v', 'libx264', '-preset', 'fast', '-pix_fmt', 'yuv420p', part)
-        entries.append(f"file '{part.as_posix()}'")
-        offset = stop
-    listing = folder / 'parts.txt'
-    listing.write_text('\n'.join(entries), encoding='utf-8')
-    duration=(round(segments[-1][1]*fps)-round(segments[0][0]*fps))/fps
-    ffmpeg('-f', 'concat', '-safe', 0, '-i', listing, '-ss',round(segments[0][0]*fps)/fps,'-i', source, '-map', '0:v:0', '-map', '1:a:0?',
-           '-c:v', 'copy', '-c:a', 'aac', '-t', duration, '-movflags', '+faststart', output)
