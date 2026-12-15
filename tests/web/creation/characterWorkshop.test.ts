@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { CharacterWorkshopData, WorkshopRun, WorkshopSegment } from "../../../apps/web/src/contracts/generated";
 import {
-  isWorkshopVideoCandidate, isWorkshopVideoPreview, workshopCurrentCandidate,
+  isWorkshopVideoCandidate, isWorkshopVideoPreview, matchingPrompt, workshopCurrentCandidate,
   workshopGenerationDiscards, workshopResultAt, workshopRunIndex,
 } from "../../../apps/web/src/features/canvas/workshopResults.ts";
 import {
@@ -113,6 +113,12 @@ test("candidate validity follows the current character reference images", () => 
     prepared: null, raw: null, rules: "", modelFingerprint: "", analysisFingerprint: "",
     requestFingerprint: "", analysisFrames: [], analysis: "", prompt: "", error: null,
   };
+  const written = { ...run, prompt: "First reference" };
+  const data = { source, characters: [character], runs: [written] };
+  assert.equal(matchingPrompt(data, segment), written);
+  assert.equal(matchingPrompt({ ...data, characters: [{ ...character, images: [replacement] }] }, segment), undefined);
+  assert.equal(matchingPrompt({ ...data, source: { ...source, revision: 2 } }, segment), undefined);
+  assert.equal(matchingPrompt({ ...data, characters: [character, { ...character, id: "unbound" }] }, segment), written);
   assert.equal(isWorkshopVideoCandidate(run, segment, source, [character]), true);
   assert.equal(isWorkshopVideoPreview(run, segment, source, [character]), true);
   assert.equal(isWorkshopVideoCandidate(run, segment, source, [

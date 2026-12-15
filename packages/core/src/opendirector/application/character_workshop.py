@@ -40,7 +40,7 @@ from opendirector.domain.creation.editors import (
 )
 from opendirector.domain.creation.character_workshop import (
     CharacterWorkshopData, WorkshopRun, WorkshopRequest, WorkshopSegment, binding_identity,
-    keyframe_bindings, matches_video_candidate, preview_bindings_match,
+    character_reference_identity, keyframe_bindings, matches_video_candidate, preview_bindings_match,
 )
 from opendirector.domain.providers.capabilities import ChatRequest
 from opendirector.domain.agent_runtime import AssistantModel, IMAGE_PROMPT_HARNESSES
@@ -1390,8 +1390,12 @@ class CharacterWorkshop:
             if any(anchors.get(a.id) != a for s in incoming.segments for b in s.bindings for a in b.anchors):
                 error('workshop_conflict')
             previous = {s.id: s for s in doc.data.segments}
-            if any(s.resultClips and (s.id not in previous or s.resultClips != previous[s.id].resultClips) for s in incoming.segments):
-                error('workshop_conflict')
+            for segment in incoming.segments:
+                prior = previous.get(segment.id)
+                if (segment.adoptedRunId and (not prior or segment.adoptedRunId != prior.adoptedRunId)
+                        or segment.selectedRunId and (not prior or segment.selectedRunId != prior.selectedRunId)
+                        or segment.resultClips and (not prior or segment.resultClips != prior.resultClips)):
+                    error('workshop_conflict')
             def stale(segment):
                 prior = previous.get(segment.id)
                 return bool(prior) and (segment.bindings, segment.start, segment.end, segment.intent) != (
@@ -1660,13 +1664,15 @@ class CharacterWorkshop:
 
     @staticmethod
     def matching_prompt(data, segment):
+        references = character_reference_identity(data.characters, segment.bindings)
         return next((run for run in reversed(data.runs)
             if run.segmentId == segment.id and run.kind != 'frame' and run.prompt
             and (run.kind != 'prompt' or run.status == 'succeeded')
-            and run.source.assetId == data.source.assetId
+            and run.source == data.source
             and run.replacementScope == data.replacementScope and run.rules == segment.rules
             and (run.segment.start, run.segment.end) == (segment.start, segment.end)
-            and binding_identity(run.segment.bindings) == binding_identity(segment.bindings)), None)
+            and binding_identity(run.segment.bindings) == binding_identity(segment.bindings)
+            and character_reference_identity(run.characters, segment.bindings) == references), None)
 
     async def prepare_run(self, doc, segment, value, kind, run_id, *, follow_model=None, keyframe_reuse=None):
         pid = doc.projectId

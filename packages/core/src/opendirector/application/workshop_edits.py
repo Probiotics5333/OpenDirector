@@ -21,7 +21,7 @@ def current_candidate(data, segment):
     if segment.intent == 'keep' or segment.adoptedRunId or segment.resultClips is not None:
         return None
     return next((run for run in reversed(data.runs)
-                 if (not segment.selectedRunId or run.id == segment.selectedRunId)
+                 if (run.id == segment.selectedRunId if segment.selectedRunId else not run.candidateHidden)
                  and matches_video_candidate(run, segment, data.source, data.characters, bindings=True)), None)
 
 
@@ -99,11 +99,21 @@ def edit(data, name, request, identity):
         merged['end']=selected[-1].end
         merged['internalCuts']=sorted({c for s in selected for c in s.internalCuts}
                                      | {s.start for s in selected[1:] if not s.continuesShot})
-        bindings={}
-        for s in selected:
-            for b in s.bindings:
-                retained=bindings.setdefault(str(b.id),b.model_dump(mode='json'))
-                retained['anchors']=sorted({a['id']:a for a in [*retained['anchors'],*[a.model_dump(mode='json') for a in b.anchors]]}.values(),key=lambda a:a['time'])
+        bindings = {}
+        used_ids = set()
+        for segment in selected:
+            for binding in segment.bindings:
+                key = (binding.id, binding.characterId)
+                if key not in bindings:
+                    retained = binding.model_dump(mode='json')
+                    if binding.id in used_ids:
+                        retained['id'] = str(uuid5(identity, f'{binding.id}:{binding.characterId}'))
+                    used_ids.add(binding.id)
+                    bindings[key] = retained
+                else:
+                    bindings[key]['anchors'].extend(a.model_dump(mode='json') for a in binding.anchors)
+        for retained in bindings.values():
+            retained['anchors'].sort(key=lambda a: a['time'])
         if len(bindings)>26:
             invalid()
         merged['bindings']=[{**b,'label':chr(65+i)} for i,b in enumerate(bindings.values())]

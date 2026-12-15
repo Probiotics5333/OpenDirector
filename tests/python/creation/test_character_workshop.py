@@ -262,6 +262,45 @@ def test_single_frame_split_and_merge(fps):
     assert merged.segments[0].end == round(2/fps, 6)
 
 
+def test_hidden_candidate_is_not_a_fallback_for_export():
+    from types import SimpleNamespace
+    from opendirector.application.workshop_edits import export_clips
+    from opendirector.domain.creation.character_workshop import WorkshopSegment
+
+    segment = WorkshopSegment(id=uuid4(), start=0, end=1, intent='replace')
+    run = SimpleNamespace(id=uuid4(), segmentId=segment.id, segment=segment, kind='video', status='succeeded',
+                          result=SimpleNamespace(kind='video'), source='source', characters=(), candidateHidden=True)
+    data = SimpleNamespace(source=run.source, characters=(), runs=[run])
+    assert export_clips(data, segment) == [dict(start=0, end=1, runId=None)]
+    selected = segment.model_copy(update={'selectedRunId': run.id})
+    assert export_clips(data, selected) == [dict(start=0, end=1, runId=str(run.id))]
+
+
+def test_merge_rebound_split_preserves_both_targets():
+    from opendirector.application.workshop_edits import edit
+    from opendirector.domain.creation.character_workshop import CharacterWorkshopData
+
+    sid, first, second, binding_id = (uuid4() for _ in range(4))
+    frame = dict(assetId=uuid4(), revision=1, fingerprint='sha256:' + '0' * 64, kind='image')
+    anchors = [dict(id=uuid4(), time=t, decodedTime=t, frame=frame, x=.1, y=.1, width=.5, height=.5)
+               for t in (.2, .8)]
+    binding = dict(id=binding_id, label='A', characterId=first, anchors=anchors)
+    data = CharacterWorkshopData(duration=1, fps=24,
+        characters=[dict(id=cid, name=str(cid), images=[frame], mainImageId=frame['assetId']) for cid in (first, second)],
+        segments=[dict(id=sid, start=0, end=1, bindings=[binding])])
+    split = CharacterWorkshopData.model_validate(edit(data, 'split', dict(segmentId=sid, time=.5), uuid4()))
+    left, right = split.segments
+    request = dict(segmentIds=[left.id, right.id])
+    original = CharacterWorkshopData.model_validate(edit(split, 'merge', request, uuid4()))
+    assert original.segments[0].bindings == data.segments[0].bindings
+    updated = split.model_dump()
+    updated['segments'][1]['bindings'][0]['characterId'] = second
+    rebound = CharacterWorkshopData.model_validate(updated)
+    merged = CharacterWorkshopData.model_validate(edit(rebound, 'merge', request, uuid4()))
+    assert [(b.characterId, [a.time for a in b.anchors]) for b in merged.segments[0].bindings] == [
+        (first, [.2]), (second, [.8])]
+
+
 def test_single_frame_tail_keeps_anchor_with_its_decoded_frame():
     from opendirector.application.workshop_edits import edit
     from opendirector.domain.creation.character_workshop import CharacterWorkshopData
@@ -2184,7 +2223,15 @@ async def test_character_reference_change_invalidates_candidates(project,tmp_pat
         picture=service.stage(pid,doc,picture_path,uuid4())
         data=current.data.model_dump(mode='json')
         data['characters'][0]['images'].append(picture.model_dump(mode='json'))
+        assert service.matching_prompt(current.data,current.data.segments[0]) == run
         changed=await action('save',data=data)
+        assert service.matching_prompt(changed.data,changed.data.segments[0]) is None
+        for key in ('adoptedRunId', 'selectedRunId'):
+            stale = changed.data.segments[0].model_dump(mode='json')
+            stale[key] = str(run.id)
+            with pytest.raises(ProjectError) as saved:
+                await action('save',segment=stale)
+            assert saved.value.code=='workshop_conflict'
         assert not changed.data.segments[0].selectedRunId
         assert not changed.data.segments[0].adoptedRunId
         with pytest.raises(ProjectError) as selected:

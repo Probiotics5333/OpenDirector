@@ -29,6 +29,7 @@ import {
   workshopCurrentCandidate,
   workshopCandidates,
   workshopGenerationDiscards,
+  matchingPrompt,
   sameWorkshopBindings,
   workshopRunIndex,
   workshopLastFrame,
@@ -145,20 +146,6 @@ function displayableKeyframe(run: WorkshopRun, data: CharacterWorkshopData, segm
     JSON.stringify(run.characters.filter((character) => ids.has(character.id))) ===
     JSON.stringify(data.characters.filter((character) => ids.has(character.id)));
 }
-function matchingPrompt(data: CharacterWorkshopData, segment?: WorkshopSegment, runs = data.runs) {
-  if (!segment) return;
-  for (let i = runs.length - 1; i >= 0; i--) {
-    const r = runs[i]!;
-    if (r.segmentId === segment.id && r.kind !== "frame" &&
-        (r.kind !== "prompt" || r.status === "succeeded") &&
-        (r.replacementScope ?? "whole") === (data.replacementScope ?? "whole") &&
-        r.prompt && r.rules === (segment.rules ?? "") &&
-        r.source.assetId === data.source?.assetId &&
-        r.segment.start === segment.start && r.segment.end === segment.end &&
-        sameWorkshopBindings(r.segment, segment)) return r;
-  }
-}
-
 const clock = (n: number) =>
   `${Math.floor(n / 60)
     .toString()

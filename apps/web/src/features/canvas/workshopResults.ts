@@ -73,6 +73,28 @@ function characterReferenceIdentity(
   );
 }
 
+export function matchingPrompt(
+  data: Pick<CharacterWorkshopData, "source" | "characters" | "replacementScope" | "runs">,
+  segment?: WorkshopSegment,
+  runs = data.runs,
+) {
+  if (!segment || !data.source) return;
+  const references = characterReferenceIdentity(data.characters, segment.bindings);
+  for (let i = runs.length - 1; i >= 0; i--) {
+    const r = runs[i]!;
+    if (r.segmentId === segment.id && r.kind !== "frame" &&
+        (r.kind !== "prompt" || r.status === "succeeded") &&
+        (r.replacementScope ?? "whole") === (data.replacementScope ?? "whole") &&
+        r.prompt && r.rules === (segment.rules ?? "") &&
+        r.source.assetId === data.source.assetId &&
+        r.source.revision === data.source.revision &&
+        r.source.fingerprint === data.source.fingerprint &&
+        r.segment.start === segment.start && r.segment.end === segment.end &&
+        sameWorkshopBindings(r.segment, segment) &&
+        characterReferenceIdentity(r.characters, segment.bindings) === references) return r;
+  }
+}
+
 export function workshopResultClips(segment: WorkshopSegment) {
   if (segment.intent === "keep")
     return [{ start: segment.start, end: segment.end, runId: null }];
