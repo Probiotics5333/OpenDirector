@@ -156,7 +156,7 @@ export const workshop = {
   "workshop.tip.download":
     "Render the current result timeline in this browser with the source audio and download it. Keep the browser open until rendering finishes.",
   "workshop.browserRenderHint":
-    "Video export renders in this browser. Keep it open until the render finishes.",
+    "Browser render · keep open",
   "workshop.prompt": "Video generation prompt",
   "workshop.generateEnglishPrompt": "Generate English prompt",
   "workshop.generateChinesePrompt": "Generate Chinese prompt",

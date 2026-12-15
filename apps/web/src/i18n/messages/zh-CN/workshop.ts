@@ -151,7 +151,7 @@ export const workshop = {
   "workshop.tip.exportTimeline":
     "新建时间线节点，按源顺序包含可编辑的原片和结果片段、原有切分以及原音轨。不会替换已有时间线。",
   "workshop.tip.download": "在本浏览器中按原音轨渲染当前结果时间线并下载。渲染完成前请保持浏览器打开。",
-  "workshop.browserRenderHint": "成片在本浏览器中渲染，渲染完成前请保持浏览器打开。",
+  "workshop.browserRenderHint": "浏览器渲染 · 保持打开",
   "workshop.prompt": "视频生成提示词",
   "workshop.generateEnglishPrompt": "生成英文提示词",
   "workshop.generateChinesePrompt": "生成中文提示词",
