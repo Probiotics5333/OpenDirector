@@ -1,5 +1,6 @@
 import type {
   CharacterWorkshopData,
+  WorkshopCharacter,
   WorkshopRun,
   WorkshopSegment,
 } from "../../contracts/generated";
@@ -50,6 +51,28 @@ export function sameWorkshopBindings(a: WorkshopSegment, b: WorkshopSegment) {
   return JSON.stringify(identity(a)) === JSON.stringify(identity(b));
 }
 
+function characterReferenceIdentity(
+  characters: readonly WorkshopCharacter[],
+  bindings: WorkshopSegment["bindings"],
+) {
+  const selected = new Set(bindings.map((binding) => binding.characterId));
+  return JSON.stringify(
+    characters
+      .filter((character) => selected.has(character.id))
+      .sort((a, b) => a.id.localeCompare(b.id))
+      .map(({ id, images, mainImageId }) => ({
+        id,
+        mainImageId,
+        images: images.map(({ assetId, revision, fingerprint, kind }) => ({
+          assetId,
+          revision,
+          fingerprint,
+          kind,
+        })),
+      })),
+  );
+}
+
 export function workshopResultClips(segment: WorkshopSegment) {
   if (segment.intent === "keep")
     return [{ start: segment.start, end: segment.end, runId: null }];
@@ -71,6 +94,7 @@ export function isWorkshopVideoCandidate(
   run: WorkshopRun,
   segment: WorkshopSegment,
   source: CharacterWorkshopData["source"],
+  characters: CharacterWorkshopData["characters"],
 ) {
   return (
     !!source &&
@@ -82,7 +106,9 @@ export function isWorkshopVideoCandidate(
     run.source.revision === source.revision &&
     run.source.fingerprint === source.fingerprint &&
     run.segment.start === segment.start &&
-    run.segment.end === segment.end
+    run.segment.end === segment.end &&
+    characterReferenceIdentity(run.characters, segment.bindings) ===
+      characterReferenceIdentity(characters, segment.bindings)
   );
 }
 
@@ -96,7 +122,7 @@ export function workshopCurrentCandidate(
   for (let i = runs.length - 1; i >= 0; i--) {
     const run = runs[i]!;
     if ((segment.selectedRunId ? run.id === segment.selectedRunId : !run.candidateHidden) &&
-        isWorkshopVideoCandidate(run, segment, data.source)) return run;
+        isWorkshopVideoCandidate(run, segment, data.source, data.characters)) return run;
   }
 }
 

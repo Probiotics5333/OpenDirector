@@ -12,7 +12,7 @@ Set `WORKSHOP_TEST_OUTPUT` to an empty output folder. The workflow creates a por
 
 The workflow downloads a video through the shared browser timeline renderer, checks that the export contains a video stream, an audio stream and audible source audio, reuses the render-only timeline document on repeat downloads, and checks that **Export video** creates a new editable timeline node and publishes its rendered MP4 through the timeline publication command. Set `WORKSHOP_RECORD=1` to also save the browser recording, then keep the recorded section from the result track through the export and reload for review.
 
-The Python workshop suite measures hand-annotated cut boundaries against the detected segments (one-frame tolerance on synthetic cuts), verifies that manual split and merge stay available, exercises manual prompt input with no configured analysis model, and runs the `workshop` Agent tool through detection, binding, generation, adoption and timeline return.
+The Python workshop suite measures hand-annotated cut boundaries against the detected segments (one-frame tolerance on synthetic cuts), verifies that manual split and merge stay available, exercises manual prompt input with no configured analysis model, checks that changing a character reference clears stale result placements and rejects selection or adoption of the old candidate, and runs the `workshop` Agent tool through detection, binding, generation, adoption and timeline return.
 
 Keep the browser open while the workshop renders an export. The workbench creates and publishes the editable timeline; the shared timeline renderer performs the final MP4 encoding in this browser.
 

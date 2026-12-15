@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { CharacterWorkshopData, WorkshopRun, WorkshopSegment } from "../../../apps/web/src/contracts/generated";
 import {
-  workshopCurrentCandidate, workshopGenerationDiscards, workshopResultAt, workshopRunIndex,
+  isWorkshopVideoCandidate, workshopCurrentCandidate, workshopGenerationDiscards, workshopResultAt,
+  workshopRunIndex,
 } from "../../../apps/web/src/features/canvas/workshopResults.ts";
 import {
   createDocument,
@@ -85,4 +86,38 @@ test("workshop playback keeps selected and retained runs independent of later at
   assert.deepEqual(workshopGenerationDiscards(data, "s").map(({ run }) => run.id), ["1"]);
   const split = { ...segment, id: "new", start: 1, resultClips: [{ start: 1, end: 2, runId: "hidden" }] };
   assert.equal(workshopResultAt(data, split, 1.5, index)?.asset.assetId, "hidden");
+});
+
+test("candidate validity follows the current character reference images", () => {
+  const source = { assetId: "src", revision: 1, fingerprint: "source", kind: "video" } as const;
+  const first = { assetId: "img-a", revision: 1, fingerprint: "a", kind: "image" } as const;
+  const replacement = { ...first, assetId: "img-b", fingerprint: "b" };
+  const character = {
+    id: "character", name: "Target", images: [first], mainImageId: "img-a",
+  } as const;
+  const binding = {
+    id: "binding", label: "A", characterId: "character",
+    anchors: [{
+      id: "anchor", time: 0, decodedTime: 0, frame: first,
+      x: 0.1, y: 0.1, width: 0.5, height: 0.8,
+    }],
+  };
+  const segment: WorkshopSegment = {
+    id: "segment", start: 0, end: 2, intent: "replace", internalCuts: [],
+    bindings: [binding], adoptedRunId: null,
+  };
+  const run: WorkshopRun = {
+    id: "run", segment, segmentId: segment.id, source, kind: "video", status: "succeeded",
+    result: { ...source, assetId: "result" }, characters: [character], modelConfigId: "model",
+    resolution: "480p", generationSeconds: 4, previewTime: null, jobId: null, specId: null,
+    prepared: null, raw: null, rules: "", modelFingerprint: "", analysisFingerprint: "",
+    requestFingerprint: "", analysisFrames: [], analysis: "", prompt: "", error: null,
+  };
+  assert.equal(isWorkshopVideoCandidate(run, segment, source, [character]), true);
+  assert.equal(isWorkshopVideoCandidate(run, segment, source, [
+    { ...character, images: [replacement], mainImageId: "img-b" },
+  ]), false);
+  assert.equal(isWorkshopVideoCandidate(run, {
+    ...segment, bindings: [binding, { ...binding, id: "second", label: "B" }],
+  }, source, [character]), true);
 });

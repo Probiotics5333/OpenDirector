@@ -54,6 +54,13 @@ def binding_identity(bindings):
     return [(b.id, b.label, b.characterId, b.anchors) for b in bindings]
 
 
+def character_reference_identity(characters, bindings):
+    selected = {binding.characterId for binding in bindings}
+    return tuple((str(character.id), character.images, character.mainImageId)
+                 for character in sorted(characters, key=lambda item: str(item.id))
+                 if character.id in selected)
+
+
 class WorkshopResultClip(Contract):
     start: NonNegative = Field(description='Original source start time.')
     end: Positive = Field(description='Original source exclusive end time.')
@@ -164,10 +171,16 @@ class WorkshopRun(Contract):
         return self
 
 
-def matches_video_candidate(run: WorkshopRun, segment: WorkshopSegment, source: AssetRef | None) -> bool:
-    return (run.segmentId == segment.id and run.kind == 'video' and run.status == 'succeeded'
+def matches_video_candidate(run: WorkshopRun, segment: WorkshopSegment, source: AssetRef | None,
+                            characters=None) -> bool:
+    if not (run.segmentId == segment.id and run.kind == 'video' and run.status == 'succeeded'
             and run.result is not None and run.result.kind == 'video' and run.source == source
-            and run.segment.start == segment.start and run.segment.end == segment.end)
+            and run.segment.start == segment.start and run.segment.end == segment.end):
+        return False
+    if characters is None:
+        return True
+    return (character_reference_identity(run.characters, segment.bindings)
+            == character_reference_identity(characters, segment.bindings))
 
 
 def keyframe_bindings(segment, time):
@@ -258,7 +271,7 @@ class CharacterWorkshopData(Contract):
             if segment.selectedRunId:
                 run = runs.get(segment.selectedRunId)
                 if (segment.intent != 'replace' or segment.adoptedRunId or segment.resultClips is not None
-                        or not run or not matches_video_candidate(run, segment, self.source)):
+                        or not run or not matches_video_candidate(run, segment, self.source, self.characters)):
                     raise ValueError('Result selection requires a completed video candidate of this segment')
             if segment.resultClips is not None:
                 if segment.adoptedRunId or segment.intent == 'keep':

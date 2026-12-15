@@ -444,7 +444,7 @@ export function CharacterWorkshopEditor({
   }, [segment?.bindings, bindingId]);
   const rememberedId = segment && previewIds[segment.id];
   const previewSelection = candidates.find((r) => r.id === rememberedId &&
-    (!r.result || !data || !segment || isWorkshopVideoCandidate(r, segment, data.source)));
+    (!r.result || !data || !segment || isWorkshopVideoCandidate(r, segment, data.source, data.characters)));
   const activeVideo = inFlight.find((run) => run.kind === "video" && run.segmentId === segment?.id);
   const candidate =
     previewSelection ??
@@ -1322,7 +1322,7 @@ export function CharacterWorkshopEditor({
       rememberPreviews({ [segment.id]: id });
       return;
     }
-    if (!generating && data && isWorkshopVideoCandidate(run, segment, data.source) &&
+    if (!generating && data && isWorkshopVideoCandidate(run, segment, data.source, data.characters) &&
         (segment.adoptedRunId ?? workshopCurrentCandidate(data, segment)?.id) !== id)
       placeCandidate("selectCandidate", segment.id, id);
     else

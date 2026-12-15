@@ -217,7 +217,7 @@ export function CharacterWorkshopTimeline({
   const menuSegment = menu?.track === "result" ? byId.get(menu.ids[0]) : undefined;
   const menuCandidates = menuSegment
     ? workshopCandidates(data, menuSegment.id)
-        .filter(({ run }) => isWorkshopVideoCandidate(run, menuSegment, data.source))
+      .filter(({ run }) => isWorkshopVideoCandidate(run, menuSegment, data.source, data.characters))
     : [];
   const currentCandidate = menuSegment && placed.get(menuSegment.id);
   const currentId = menuSegment?.adoptedRunId ?? currentCandidate?.id;

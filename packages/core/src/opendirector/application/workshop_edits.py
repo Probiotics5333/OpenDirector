@@ -22,7 +22,7 @@ def current_candidate(data, segment):
         return None
     return next((run for run in reversed(data.runs)
                  if (not segment.selectedRunId or run.id == segment.selectedRunId)
-                 and matches_video_candidate(run, segment, data.source)), None)
+                 and matches_video_candidate(run, segment, data.source, data.characters)), None)
 
 
 def placed_clips(data, segment):

@@ -628,6 +628,18 @@ class CharacterWorkshop:
         request = _REQUEST.get()
         if request and identity == request[0]:
             validated = validated.model_copy(update={'operations': {**validated.operations, str(identity): request[1]}})
+        previous_characters = {character.id: (character.images, character.mainImageId)
+                               for character in doc.data.characters}
+        changed_characters = {character.id for character in validated.characters
+                              if previous_characters.get(character.id) != (character.images, character.mainImageId)}
+        changed_characters |= set(previous_characters) - {character.id for character in validated.characters}
+        if changed_characters:
+            validated = validated.model_copy(update={'segments': tuple(
+                segment.model_copy(update={
+                    'adoptedRunId': None, 'selectedRunId': None,
+                    'resultClips': () if segment.resultClips is not None else None,
+                }) if any(binding.characterId in changed_characters for binding in segment.bindings) else segment
+                for segment in validated.segments)})
         slots = {str(a.assetId): a for c in validated.characters for a in c.images}
         slots.update({str(a.assetId): a for a in validated.publishedPreviews})
         if validated.source:
@@ -1609,7 +1621,8 @@ class CharacterWorkshop:
         if name in {'selectCandidate', 'adopt'}:
             segment = next((s for s in doc.data.segments if str(s.id) == value['segmentId']), None)
             run = next((r for r in doc.data.runs if str(r.id) == value['runId']), None)
-            if not segment or not run or run.candidateHidden or not matches_video_candidate(run, segment, doc.data.source):
+            if (not segment or not run or run.candidateHidden
+                    or not matches_video_candidate(run, segment, doc.data.source, doc.data.characters)):
                 error('workshop_conflict')
             if name == 'adopt' and binding_identity(run.segment.bindings) != binding_identity(segment.bindings):
                 error('workshop_conflict')
@@ -1794,7 +1807,8 @@ class CharacterWorkshop:
                 if clips and abs(clips[-1]['end'] - previous.end) < 1e-7 and clips[-1]['runId']:
                     candidate = saved[UUID(clips[-1]['runId'])]
                     placed = previous.adoptedRunId or previous.selectedRunId or previous.resultClips
-                    if (placed or not candidate.candidateHidden) and matches_video_candidate(candidate, previous, row.source):
+                    if ((placed or not candidate.candidateHidden)
+                            and matches_video_candidate(candidate, previous, row.source, data.characters)):
                         upstream = candidate
                 if upstream is None and not clips:
                     upstream = next((candidate for candidate in reversed(data.runs)

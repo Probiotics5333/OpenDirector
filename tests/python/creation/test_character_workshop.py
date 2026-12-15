@@ -2134,6 +2134,60 @@ async def test_agent_tool_runs_generation_adoption_and_timeline_return(project,t
 
 
 @pytest.mark.anyio
+async def test_character_reference_change_invalidates_candidates(project,tmp_path,monkeypatch):
+    from opendirector.integrations.model_adapters import OpenAIChat
+    from PIL import Image
+    service,generation,provider,doc,cid=setup(project,tmp_path)
+    pid=doc.projectId
+    async def action(name,**extra):
+        current=service.get(pid,doc.id)
+        return await service.action(pid,doc.id,dict(action=name,operationId=str(uuid4()),
+            revision=current.revision,**extra),project[2])
+    async def chat(self,config,request):
+        if response:=writer_response(request):
+            return response
+        text=request.messages[0]['content'][0]['text']
+        mappings=json.loads(text.split('User mapping: ',1)[1])
+        return json.dumps(dict(objects=[dict(
+            sourceObjectId=m['sourceObjectId'],targetCharacterId=m['targetCharacterId'],
+            anchorIds=[a['id'] for a in m['anchors']],sourceDescription='Source person',
+            targetDescription='Target person',temporalObservations=[]) for m in mappings],
+            preservationRules=[],unresolvedIssues=[]))
+    monkeypatch.setattr(OpenAIChat,'chat',chat)
+    try:
+        detected=await action('detect')
+        sid=str(detected.data.segments[0].id)
+        await action('anchor',segmentId=sid,characterId=str(cid),time=.2,
+            box=dict(x=.1,y=.1,width=.5,height=.5))
+        await action('generate',segmentId=sid)
+        await asyncio.wait_for(asyncio.gather(*list(service.workers.values())),30)
+        current=service.get(pid,doc.id)
+        run=current.data.runs[-1]
+        assert run.status=='succeeded',run.error
+        picture_path=tmp_path/'new-reference.png'
+        Image.new('RGB',(64,64),'blue').save(picture_path)
+        picture=service.stage(pid,doc,picture_path,uuid4())
+        data=current.data.model_dump(mode='json')
+        data['characters'][0]['images'].append(picture.model_dump(mode='json'))
+        changed=await action('save',data=data)
+        assert not changed.data.segments[0].selectedRunId
+        assert not changed.data.segments[0].adoptedRunId
+        with pytest.raises(ProjectError) as selected:
+            await action('selectCandidate',segmentId=sid,runId=str(run.id))
+        assert selected.value.code=='workshop_conflict'
+        with pytest.raises(ProjectError) as adopted:
+            await action('adopt',segmentId=sid,runId=str(run.id))
+        assert adopted.value.code=='workshop_conflict'
+        await action('exportTimeline')
+        state=service.projects.snapshot(pid)
+        node=next(item for item in reversed(state.canvasItems) if item.kind=='timeline')
+        timeline=next(doc for doc in state.editorDocuments if doc.id==node.binding.objectRef.id)
+        assert timeline.data.tracks[0].clips[0].resource.asset.assetId==changed.data.source.assetId
+    finally:
+        await service.close();await generation.close()
+
+
+@pytest.mark.anyio
 async def test_locked_manual_prompt_generates_without_an_analysis_model(project,tmp_path,monkeypatch):
     from opendirector.integrations.model_adapters import OpenAIChat
     service,generation,provider,doc,cid=setup(project,tmp_path)
