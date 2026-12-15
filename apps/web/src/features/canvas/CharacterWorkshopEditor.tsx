@@ -30,6 +30,7 @@ import {
   workshopCandidates,
   workshopGenerationDiscards,
   matchingPrompt,
+  workshopTimelineDocumentId,
   sameWorkshopBindings,
   workshopRunIndex,
   workshopLastFrame,
@@ -1406,15 +1407,11 @@ export function CharacterWorkshopEditor({
     if (batchStop.current || !ids.length) return;
     await admitGeneration("batch", ids);
   };
-  const renderResultTimeline = async (before: ReadonlySet<string>, mode: "export" | "download") => {
+  const renderResultTimeline = async (mode: "export" | "download", identity: string) => {
     const snapshot = await client.refresh();
-    const hidden = (entry: (typeof snapshot.editorDocuments)[number]) =>
-      !snapshot.canvasItems.some((item) =>
-        item.binding.role === "editor" && item.binding.objectRef.id === entry.id);
-    const timelineDoc = snapshot.editorDocuments
-      .filter((entry) => entry.kind === "timeline" &&
-        (mode === "download" ? hidden(entry) : !before.has(entry.id)))
-      .at(-1);
+    const timelineId = await workshopTimelineDocumentId(mode, identity);
+    const timelineDoc = snapshot.editorDocuments.find((entry) =>
+      entry.kind === "timeline" && entry.id === timelineId);
     if (!timelineDoc) throw new Error(t("workshop.error.workshop_conflict"));
     const timeline = await new CreationProjection(client).timelineData(timelineDoc);
     const controller = new AbortController();
@@ -1444,14 +1441,13 @@ export function CharacterWorkshopEditor({
     await client.refresh();
   };
   const exportVideo = async () => {
-    const before = new Set(client.snapshot?.editorDocuments.map((entry) => entry.id) ?? []);
-    await action("exportTimeline");
-    await renderResultTimeline(before, "export");
+    const operationId = crypto.randomUUID();
+    await action("exportTimeline", {}, operationId);
+    await renderResultTimeline("export", operationId);
   };
   const download = async () => {
-    const before = new Set(client.snapshot?.editorDocuments.map((entry) => entry.id) ?? []);
     await action("download");
-    await renderResultTimeline(before, "download");
+    await renderResultTimeline("download", latest.current!.id);
   };
   const compiled = useMemo(() => data && segmentRuns && matchingPrompt(data, segment, segmentRuns),
     [data, segment, segmentRuns]);

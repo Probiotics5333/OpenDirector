@@ -162,6 +162,35 @@ export function workshopLastFrame(segment: WorkshopSegment, fps: number) {
   return Math.max(segment.start, (Math.ceil(segment.end * fps - 1e-6) - 1) / fps);
 }
 
+function uuidBytes(value: string) {
+  const hex = value.replaceAll("-", "");
+  if (!/^[0-9a-f]{32}$/i.test(hex)) throw new TypeError("Invalid UUID");
+  return Uint8Array.from({ length: 16 }, (_, index) =>
+    Number.parseInt(hex.slice(index * 2, index * 2 + 2), 16));
+}
+
+async function uuid5(namespace: string, name: string) {
+  const prefix = uuidBytes(namespace);
+  const suffix = new TextEncoder().encode(name);
+  const input = new Uint8Array(prefix.length + suffix.length);
+  input.set(prefix);
+  input.set(suffix, prefix.length);
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-1", input));
+  digest[6] = (digest[6]! & 0x0f) | 0x50;
+  digest[8] = (digest[8]! & 0x3f) | 0x80;
+  const value = [...digest.slice(0, 16)]
+    .map((byte) => byte.toString(16).padStart(2, "0")).join("");
+  return `${value.slice(0, 8)}-${value.slice(8, 12)}-${value.slice(12, 16)}-${value.slice(16, 20)}-${value.slice(20)}`;
+}
+
+export async function workshopTimelineDocumentId(
+  mode: "export" | "download",
+  identity: string,
+) {
+  return uuid5(mode === "download" ? await uuid5(identity, "workshop-render-timeline") : identity,
+    "timeline-document");
+}
+
 export function workshopResultAt(
   data: CharacterWorkshopData,
   segment: WorkshopSegment,

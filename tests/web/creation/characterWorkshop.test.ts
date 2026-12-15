@@ -3,7 +3,7 @@ import test from "node:test";
 import type { CharacterWorkshopData, WorkshopRun, WorkshopSegment } from "../../../apps/web/src/contracts/generated";
 import {
   isWorkshopVideoCandidate, isWorkshopVideoPreview, matchingPrompt, workshopCurrentCandidate,
-  workshopGenerationDiscards, workshopResultAt, workshopRunIndex,
+  workshopGenerationDiscards, workshopResultAt, workshopRunIndex, workshopTimelineDocumentId,
 } from "../../../apps/web/src/features/canvas/workshopResults.ts";
 import {
   createDocument,
@@ -133,4 +133,11 @@ test("candidate validity follows the current character reference images", () => 
   assert.equal(isWorkshopVideoCandidate(run, {
     ...segment, bindings: [binding, { ...binding, id: "second", label: "B" }],
   }, source, [character]), false);
+});
+
+test("workshop timeline identities derive from the exact operation and download namespace", async () => {
+  assert.equal(await workshopTimelineDocumentId("export", "00000000-0000-0000-0000-000000000001"),
+    "7c856086-2fdd-5937-ab03-be4e19d35aae");
+  assert.equal(await workshopTimelineDocumentId("download", "00000000-0000-0000-0000-000000000002"),
+    "5e18f2f2-5b45-5370-a05a-6d8a412dd1e6");
 });

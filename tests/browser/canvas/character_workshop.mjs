@@ -1130,6 +1130,41 @@ try {
     (await state()).canvasItems.filter((item) => item.kind === "video").map((item) => item.id),
   );
   const timelinesBeforeExport = new Set((await timelineDocuments()).map((d) => d.id));
+  const workshopBeforeExport = await workshop();
+  let interleavedExport = false;
+  const interleaveExport = async (route) => {
+    const request = route.request();
+    if (interleavedExport || request.method() !== "POST" ||
+        request.postDataJSON()?.action !== "exportTimeline") {
+      await route.continue();
+      return;
+    }
+    interleavedExport = true;
+    const response = await route.fetch();
+    const session = request.headers()["x-opendirector-session"];
+    assert.ok(session, "Workshop request carries its edit session");
+    const projectState = await (await page.request.get(
+      `${base}/api/creation/projects/${fixture.project}`,
+      { headers: { "X-OpenDirector-Request": "1" }, maxRetries: 2 },
+    )).json();
+    const currentWorkshop = projectState.editorDocuments.find(
+      (entry) => entry.id === workshopBeforeExport.id,
+    );
+    const other = await page.request.post(
+      `${base}/api/creation/projects/${fixture.project}/workshops/${workshopBeforeExport.id}`,
+      {
+        headers: { "X-OpenDirector-Request": "1", "X-OpenDirector-Session": session },
+        data: {
+          action: "exportTimeline",
+          operationId: crypto.randomUUID(),
+          revision: currentWorkshop.revision,
+        },
+      },
+    );
+    assert.ok(other.ok(), await other.text());
+    await route.fulfill({ response });
+  };
+  await page.route("**/api/creation/projects/*/workshops/*", interleaveExport);
   let exportDownloaded = false;
   const observeDownload = () => { exportDownloaded = true; };
   page.on("download", observeDownload);
@@ -1137,6 +1172,8 @@ try {
   mark("export-clicked");
   let snapshot = await waitState((value) =>
     value.canvasItems.some((item) => item.kind === "video" && !videoBeforeExport.has(item.id)));
+  await page.unroute("**/api/creation/projects/*/workshops/*", interleaveExport);
+  assert.equal(interleavedExport, true, "The export action was interleaved with another timeline creation");
   assert.equal(exportDownloaded, false);
   page.off("download", observeDownload);
   const workshopDoc = await workshop();
@@ -1155,6 +1192,12 @@ try {
   const exportedTimeline = snapshot.canvasItems.find((item) =>
     item.kind === "timeline" && !timelinesBeforeExport.has(item.id));
   assert.ok(exportedTimeline);
+  assert.equal(
+    snapshot.canvasItems.filter((item) => item.kind === "timeline" &&
+      !timelinesBeforeExport.has(item.id)).length,
+    2,
+    "Interleaving creates a second timeline that must not be selected for this export",
+  );
   const exportedAsset = snapshot.assets.find(
     (a) => a.id === output.binding.objectRef.assetId,
   );
