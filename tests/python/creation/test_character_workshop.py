@@ -2232,6 +2232,11 @@ async def test_character_reference_change_invalidates_candidates(project,tmp_pat
             with pytest.raises(ProjectError) as saved:
                 await action('save',segment=stale)
             assert saved.value.code=='workshop_conflict'
+            full = changed.data.model_dump(mode='json')
+            full['segments'][0][key] = str(run.id)
+            with pytest.raises(ProjectError) as saved:
+                await action('save',data=full)
+            assert saved.value.code=='workshop_conflict'
         assert not changed.data.segments[0].selectedRunId
         assert not changed.data.segments[0].adoptedRunId
         with pytest.raises(ProjectError) as selected:
@@ -2311,6 +2316,12 @@ async def test_binding_change_clears_and_rejects_stale_candidates(project,tmp_pa
             binding['characterId']=str(other_cid)
         changed=await action('save',segment=segment)
         assert not changed.data.segments[0].selectedRunId
+        for key in ('adoptedRunId', 'selectedRunId'):
+            full=changed.data.model_dump(mode='json')
+            full['segments'][0][key]=str(run.id)
+            with pytest.raises(ProjectError) as saved:
+                await action('save',data=full)
+            assert saved.value.code=='workshop_conflict'
         with pytest.raises(ProjectError) as selected:
             await action('selectCandidate',segmentId=sid,runId=str(run.id))
         assert selected.value.code=='workshop_conflict'
