@@ -285,7 +285,7 @@ class PromptOptimization:
                     size += len(text)
                     if size > PROMPT_MAX_LENGTH:
                         raise ProjectError('优化结果过长，原提示词已保留。', 502, code='prompt_optimization_result')
-                chunks.append(text)
+                    chunks.append(text)
         return ''.join(chunks)
 
     @staticmethod

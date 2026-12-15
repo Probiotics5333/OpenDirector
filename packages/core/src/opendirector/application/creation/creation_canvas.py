@@ -371,6 +371,8 @@ class CreationCanvas:
                     raise ContractError('role_restricted', 'Character references are edited by the workshop service.', doc.id)
                 if old and doc.data.source != old.data.source:
                     raise ContractError('role_restricted', 'Workshop sources are edited by the service.', doc.id)
+                if old and {segment.id for segment in doc.data.segments} != {segment.id for segment in old.data.segments}:
+                    raise ContractError('role_restricted', 'Workshop segment structure is edited by the workshop service.', doc.id)
                 previous_segments = {segment.id: segment for segment in old.data.segments} if old else {}
                 if any(prior and (
                     segment.bindings != prior.bindings

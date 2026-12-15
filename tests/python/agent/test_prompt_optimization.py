@@ -68,6 +68,24 @@ from opendirector_api.main import create_app
 
 
 @pytest.mark.anyio
+@pytest.mark.parametrize('events,expected', [
+    ([{'type': 'thinking'}, {'type': 'delta', 'text': 'Hello'}], 'Hello'),
+    ([{'type': 'delta', 'text': 'Hello'}, {'type': 'thinking'}], 'Hello'),
+])
+async def test_configured_reply_ignores_non_delta_stream_events(events, expected):
+    from opendirector.application.prompt_optimization import PromptOptimization
+
+    class Chat:
+        async def stream(self, config, payload):
+            for event in events:
+                yield event
+
+    optimization = PromptOptimization(None, None, Chat())
+    assert await optimization._configured_reply(
+        {'url': 'http://127.0.0.1:12345/v1', 'modelId': 'fixture'}, [], 'auto') == expected
+
+
+@pytest.mark.anyio
 async def test_codex_reports_account_model_rejection(monkeypatch):
     monkeypatch.setattr(prompt_rewrite, 'cli_args', lambda _: ['fixture-cli'])
     monkeypatch.setattr(prompt_rewrite.native, 'codex_isolation_flags', lambda _: ())
