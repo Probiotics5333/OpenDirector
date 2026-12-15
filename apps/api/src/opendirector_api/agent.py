@@ -24,7 +24,7 @@ from opendirector.agent.catalog import model_choices
 from opendirector.agent.context import RunContext, RuntimeId
 from opendirector.agent.references import TurnReference, resolve_turn_references
 from opendirector.agent.citations import referenced_sources, with_trace_sources
-from opendirector.agent.runtime import AgentRuntimes, configured_runtimes, runtime_spec, runtime_catalog_cached, runtime_status, installation_cached
+from opendirector.agent.runtime import AgentRuntimes, runtime_available, configured_runtimes, runtime_spec, runtime_catalog_cached, runtime_status
 from opendirector.agent.skills import skills
 from opendirector.agent import native, timing as agent_timing
 from opendirector.application.providers.model_availability import requests_for
@@ -900,7 +900,7 @@ def agent_routes(projects, generation, configs, provider=None, *, active=None, e
         user has already moved on.
         """
         directory = await asyncio.to_thread(conversations.path, project_id, session)
-        if await installation_cached(value.runtime) is None:
+        if not runtime_available(value.runtime):
             raise ProjectError(f'{value.runtime} 未安装，请安装 CLI 并登录。', 503)
         spec = runtime_spec(value.runtime)
         if not spec.supportsSkills and value.skills:

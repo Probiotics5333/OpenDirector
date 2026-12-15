@@ -83,7 +83,9 @@ _install_flights: dict[tuple, asyncio.Task] = {}
 
 
 async def installation_cached(name: str) -> str | None:
-    key = (name, installation)
+    spec = runtime_spec(name)
+    target = jiuwenswarm.executable if spec.engine == 'jiuwenswarm' else native.executable
+    key = (name, installation, target)
     now = time.monotonic()
     hit = _install_cache.get(key)
     if hit and now - hit[0] < _INSTALL_TTL:
