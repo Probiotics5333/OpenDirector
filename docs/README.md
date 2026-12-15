@@ -6,8 +6,7 @@ This directory is the entry point for the repository's shared documentation. The
 
 | Document | What it covers | When to update it |
 | --- | --- | --- |
-| [Development guidance](../AGENTS.md) | Default repository instructions and topic-specific references | Architecture principles or product boundaries change |
-| [Full guidance fallback](../AGENTS.full.md) | Original development guidance for temporarily restoring the previous Codex instructions | Keep as the rollback copy for the concise guidance |
+| [Development guidance](../AGENTS.md) | Product direction and enduring principles | Architecture principles or product boundaries change |
 | [Contributing](../CONTRIBUTING.md) | Label taxonomy, how to pick labels, and what a PR must satisfy | Process, labels, or submission requirements change |
 | [Unified project architecture](architecture/unified-project.md) | Business objects, shared entry points, and interaction rules | Object responsibilities, commands, persistence, or interaction rules change |
 | [Workspace modes RFC (中文)](architecture/workspace-modes-rfc.zh-CN.md) | Chat and canvas creation, first-run selection, docked and floating chat, result editing, and acceptance criteria | The mode design or its acceptance criteria change |
@@ -50,18 +49,6 @@ This directory is the entry point for the repository's shared documentation. The
 | [Agent runtime](architecture/agent-runtime.md) | Agent runtime architecture and Job origin tracing | Runtime architecture or Job origin semantics change |
 
 The root [README](../README.md) introduces the product and examples and links to quick-start and documentation. See [installation and updates](guides/installation.md) ([中文](guides/installation.zh-CN.md)) for installation, and the [user guide](guides/user-guide.md) ([中文](guides/user-guide.zh-CN.md)) for configuration, creation, and troubleshooting. The README does not contain the full manual, implementation architecture, development tests, research sources, or iteration history. Source code and generated contracts describe the implementation; architecture and roadmap documents describe goals and do not establish that a capability is already available.
-
-## Switch Codex guidance
-
-The concise [AGENTS.md](../AGENTS.md) is the default for a new Codex chat in this checkout. Run these commands from the repository root.
-
-```sh
-node scripts/agent-guidance.mjs status
-node scripts/agent-guidance.mjs full
-node scripts/agent-guidance.mjs lean
-```
-
-`status` reports the checkout's local override state. `full` copies the [original guidance](../AGENTS.full.md) to the local `AGENTS.override.md`, which Codex reads in preference to the root `AGENTS.md`. `lean` removes that override when it matches the original guidance. If the script reports `custom`, move the custom override aside before switching. Start a new Codex chat after switching.
 
 ## Directory conventions
 

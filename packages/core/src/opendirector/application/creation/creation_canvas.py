@@ -369,14 +369,19 @@ class CreationCanvas:
                     raise ContractError('role_restricted', 'Execution evidence is written by the workshop service.', doc.id)
                 if old and doc.data.characters != old.data.characters:
                     raise ContractError('role_restricted', 'Character references are edited by the workshop service.', doc.id)
+                if old and doc.data.source != old.data.source:
+                    raise ContractError('role_restricted', 'Workshop sources are edited by the service.', doc.id)
                 previous_segments = {segment.id: segment for segment in old.data.segments} if old else {}
                 if any(prior and (
                     segment.bindings != prior.bindings
+                    or segment.start != prior.start
+                    or segment.end != prior.end
+                    or segment.intent != prior.intent
                     or segment.selectedRunId != prior.selectedRunId
                     or segment.adoptedRunId != prior.adoptedRunId
                     or segment.resultClips != prior.resultClips
                 ) for segment in doc.data.segments for prior in [previous_segments.get(segment.id)]):
-                    raise ContractError('role_restricted', 'Bindings and candidate placements are edited by the workshop service.', doc.id)
+                    raise ContractError('role_restricted', 'Bindings, timing and candidate placements are edited by the workshop service.', doc.id)
                 retained={s.id:s.resultClips for s in old.data.segments} if old else {}
                 if any(s.resultClips and s.resultClips!=retained.get(s.id) for s in doc.data.segments):
                     raise ContractError('role_restricted', 'Retained results are edited by the workshop service.', doc.id)

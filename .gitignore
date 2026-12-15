@@ -42,8 +42,6 @@ $RECYCLE.BIN/
 *.iml
 .vscode/
 
-/AGENTS.override.md
-
 # Local alignment/audit notes kept for manual testing.
 /docs/ALIGNMENT-AUDIT.md
 

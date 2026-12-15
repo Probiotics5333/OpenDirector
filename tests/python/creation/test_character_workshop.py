@@ -2334,6 +2334,51 @@ async def test_delete_anchor_clears_adopted_result(project,tmp_path,monkeypatch)
 
 
 @pytest.mark.anyio
+async def test_source_change_clears_adopted_result(project,tmp_path,monkeypatch):
+    from opendirector.integrations.model_adapters import OpenAIChat
+    service,generation,provider,doc,cid=setup(project,tmp_path)
+    pid=doc.projectId
+    async def action(name,**extra):
+        current=service.get(pid,doc.id)
+        return await service.action(pid,doc.id,dict(action=name,operationId=str(uuid4()),
+            revision=current.revision,**extra),project[2])
+    monkeypatch.setattr(OpenAIChat,'chat',workshop_chat)
+    try:
+        detected=await action('detect')
+        sid=str(detected.data.segments[0].id)
+        await action('anchor',segmentId=sid,characterId=str(cid),time=.2,
+            box=dict(x=.1,y=.1,width=.5,height=.5))
+        await action('generate',segmentId=sid)
+        await asyncio.wait_for(asyncio.gather(*list(service.workers.values())),30)
+        current=service.get(pid,doc.id)
+        run=current.data.runs[-1]
+        assert run.status=='succeeded',run.error
+        adopted=await action('adopt',segmentId=sid,runId=str(run.id))
+        assert adopted.data.segments[0].adoptedRunId==run.id
+        source_path=tmp_path/'new-source.mp4'
+        fixture_media(source_path)
+        source=service.stage(pid,doc,source_path,uuid4())
+        data=adopted.data.model_dump(mode='json')
+        data['source']=source.model_dump(mode='json')
+        changed=await action('save',data=data)
+        assert not changed.data.segments[0].adoptedRunId
+        assert not changed.data.segments[0].selectedRunId
+        with pytest.raises(ProjectError) as selected:
+            await action('selectCandidate',segmentId=sid,runId=str(run.id))
+        assert selected.value.code=='workshop_conflict'
+        with pytest.raises(ProjectError) as adopted_again:
+            await action('adopt',segmentId=sid,runId=str(run.id))
+        assert adopted_again.value.code=='workshop_conflict'
+        await action('exportTimeline')
+        state=service.projects.snapshot(pid)
+        node=next(item for item in reversed(state.canvasItems) if item.kind=='timeline')
+        timeline=next(doc for doc in state.editorDocuments if doc.id==node.binding.objectRef.id)
+        assert timeline.data.tracks[0].clips[0].resource.asset.assetId==source.assetId
+    finally:
+        await service.close();await generation.close()
+
+
+@pytest.mark.anyio
 async def test_generic_editor_save_cannot_change_workshop_state(project,tmp_path,monkeypatch):
     from opendirector.integrations.model_adapters import OpenAIChat
     service,generation,provider,doc,cid=setup(project,tmp_path)
@@ -2344,6 +2389,9 @@ async def test_generic_editor_save_cannot_change_workshop_state(project,tmp_path
             revision=current.revision,**extra),project[2])
     monkeypatch.setattr(OpenAIChat,'chat',workshop_chat)
     try:
+        source_path=tmp_path/'new-source.mp4'
+        fixture_media(source_path)
+        source=service.stage(pid,doc,source_path,uuid4())
         detected=await action('detect')
         sid=str(detected.data.segments[0].id)
         await action('anchor',segmentId=sid,characterId=str(cid),time=.2,
@@ -2365,6 +2413,26 @@ async def test_generic_editor_save_cannot_change_workshop_state(project,tmp_path
         rejected(lambda data:data['segments'][0].update(selectedRunId=str(run.id)))
         rejected(lambda data:data['segments'][0].update(adoptedRunId=str(run.id)))
         rejected(lambda data:data['segments'][0].update(resultClips=[]))
+        changed=current.model_dump(mode='json')
+        changed['data']['source']=source.model_dump(mode='json')
+        for connection in changed['inputConnections']:
+            if connection['slotId']=='source':
+                connection['asset']=source.model_dump(mode='json')
+        receipt=send(store,pid,'editor.save',session=session,
+            versions=[ver('editor_document',current)],document=changed)
+        assert receipt.status=='rejected'
+        assert receipt.issues[0].code=='role_restricted'
+        rejected(lambda data:data['segments'][0].update(intent='keep'))
+        def boundary(data):
+            segments=data['segments']
+            if len(segments)>1:
+                edge=(segments[0]['start']+segments[1]['end'])/2
+                segments[0]['end']=edge
+                segments[1]['start']=edge
+            else:
+                data['duration']=segments[0]['end']/2
+                segments[0]['end']=data['duration']
+        rejected(boundary)
     finally:
         await service.close();await generation.close()
 

@@ -633,12 +633,14 @@ class CharacterWorkshop:
         changed_characters = {character.id for character in validated.characters
                               if previous_characters.get(character.id) != (character.images, character.mainImageId)}
         changed_characters |= set(previous_characters) - {character.id for character in validated.characters}
-        if changed_characters:
+        source_changed = validated.source != doc.data.source
+        if changed_characters or source_changed:
             validated = validated.model_copy(update={'segments': tuple(
                 segment.model_copy(update={
                     'adoptedRunId': None, 'selectedRunId': None,
                     'resultClips': () if segment.resultClips is not None else None,
-                }) if any(binding.characterId in changed_characters for binding in segment.bindings) else segment
+                }) if source_changed or any(binding.characterId in changed_characters
+                                             for binding in segment.bindings) else segment
                 for segment in validated.segments)})
         slots = {str(a.assetId): a for c in validated.characters for a in c.images}
         slots.update({str(a.assetId): a for a in validated.publishedPreviews})
@@ -1392,8 +1394,8 @@ class CharacterWorkshop:
                 error('workshop_conflict')
             def stale(segment):
                 prior = previous.get(segment.id)
-                return bool(prior) and (segment.bindings, segment.start, segment.end) != (
-                    prior.bindings, prior.start, prior.end)
+                return bool(prior) and (segment.bindings, segment.start, segment.end, segment.intent) != (
+                    prior.bindings, prior.start, prior.end, prior.intent)
             incoming = incoming.model_copy(update={'segments': tuple(
                 s.model_copy(update={'adoptedRunId': None, 'selectedRunId': None,
                                      'resultClips': () if s.resultClips is not None else None})
