@@ -1131,15 +1131,14 @@ try {
   );
   const timelinesBeforeExport = new Set((await timelineDocuments()).map((d) => d.id));
   const workshopBeforeExport = await workshop();
-  let interleavedExport = false;
+  let requestedTimelineId;
   const interleaveExport = async (route) => {
     const request = route.request();
-    if (interleavedExport || request.method() !== "POST" ||
+    if (requestedTimelineId || request.method() !== "POST" ||
         request.postDataJSON()?.action !== "exportTimeline") {
       await route.continue();
       return;
     }
-    interleavedExport = true;
     const response = await route.fetch();
     const session = request.headers()["x-opendirector-session"];
     assert.ok(session, "Workshop request carries its edit session");
@@ -1147,6 +1146,10 @@ try {
       `${base}/api/creation/projects/${fixture.project}`,
       { headers: { "X-OpenDirector-Request": "1" }, maxRetries: 2 },
     )).json();
+    const created = projectState.editorDocuments.filter((doc) =>
+      doc.kind === "timeline" && !timelinesBeforeExport.has(doc.id));
+    assert.equal(created.length, 1);
+    requestedTimelineId = created[0].id;
     const currentWorkshop = projectState.editorDocuments.find(
       (entry) => entry.id === workshopBeforeExport.id,
     );
@@ -1173,7 +1176,7 @@ try {
   let snapshot = await waitState((value) =>
     value.canvasItems.some((item) => item.kind === "video" && !videoBeforeExport.has(item.id)));
   await page.unroute("**/api/creation/projects/*/workshops/*", interleaveExport);
-  assert.equal(interleavedExport, true, "The export action was interleaved with another timeline creation");
+  assert.ok(requestedTimelineId, "The export action was interleaved with another timeline creation");
   assert.equal(exportDownloaded, false);
   page.off("download", observeDownload);
   const workshopDoc = await workshop();
@@ -1190,11 +1193,11 @@ try {
   assert.equal(output.binding.role, "material");
   assert.ok(output.title.includes(snapshot.canvasItems.find((i) => i.id === fixture.node).title));
   const exportedTimeline = snapshot.canvasItems.find((item) =>
-    item.kind === "timeline" && !timelinesBeforeExport.has(item.id));
+    item.kind === "timeline" && item.binding.objectRef.id === requestedTimelineId);
   assert.ok(exportedTimeline);
   assert.equal(
     snapshot.canvasItems.filter((item) => item.kind === "timeline" &&
-      !timelinesBeforeExport.has(item.id)).length,
+      !timelinesBeforeExport.has(item.binding.objectRef.id)).length,
     2,
     "Interleaving creates a second timeline that must not be selected for this export",
   );

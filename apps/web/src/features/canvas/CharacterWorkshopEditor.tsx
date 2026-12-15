@@ -1446,8 +1446,8 @@ export function CharacterWorkshopEditor({
     await renderResultTimeline("export", operationId);
   };
   const download = async () => {
-    await action("download");
-    await renderResultTimeline("download", latest.current!.id);
+    const workshop = await action("download");
+    await renderResultTimeline("download", workshop.id);
   };
   const compiled = useMemo(() => data && segmentRuns && matchingPrompt(data, segment, segmentRuns),
     [data, segment, segmentRuns]);
