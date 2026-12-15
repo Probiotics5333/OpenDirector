@@ -1,7 +1,7 @@
 """Real media and durable project contracts; generation/analysis are explicit doubles."""
 import asyncio
 import json
-from uuid import uuid4, UUID
+from uuid import uuid5, uuid4, UUID
 from unittest.mock import AsyncMock
 
 import pytest
@@ -2179,6 +2179,30 @@ async def test_agent_tool_runs_generation_adoption_and_timeline_return(project,t
         timeline=next(d for d in state.editorDocuments if d.id==node.binding.objectRef.id)
         assert timeline.data.tracks[0].clips[0].resource.asset.assetId==run.result.assetId
         assert timeline.data.tracks[1].kind=='audio'
+        from PIL import Image
+        from opendirector.infrastructure.creation_projects import CreationProjects
+        from opendirector.infrastructure.local_projects import LocalProjects
+
+        path = tmp_path / 'replacement.png'
+        Image.new('RGB', (64, 64), 'blue').save(path)
+        picture = service.stage(pid, doc, path, uuid4())
+        data = exported['data']
+        data['characters'][0]['images'].append(picture.model_dump(mode='json'))
+        changed = await call(dict(action='save', operationId=str(uuid4()), revision=exported['revision'], data=data))
+        assert not changed['data']['segments'][0].get('adoptedRunId')
+        with pytest.raises(ProjectError) as rejected:
+            await call(dict(action='adopt', operationId=str(uuid4()), revision=changed['revision'],
+                            segmentId=sid, runId=str(run.id)))
+        assert rejected.value.code == 'workshop_conflict'
+        operation = uuid4()
+        await call(dict(action='exportTimeline', operationId=str(operation), revision=changed['revision']))
+        reopened = CreationProjects(LocalProjects(service.projects.local.repository)).snapshot(pid)
+        documents = {item.id: item for item in reopened.editorDocuments}
+        assert not documents[doc.id].data.segments[0].adoptedRunId
+        assert documents[timeline.id] == timeline
+        latest = documents[uuid5(operation, 'timeline-document')]
+        assert latest.data.tracks[0].clips[0].resource.asset == current.data.source
+        assert latest.data.tracks[1].kind == 'audio'
         assert len(provider.calls)==1
     finally:
         await service.close();await generation.close()
