@@ -1312,6 +1312,7 @@ class CharacterWorkshop:
             binding['anchors'].remove(anchor)
             if not binding['anchors']:
                 bindings.remove(binding)
+            invalidate_placement(segment)
         elif name == 'anchorBox':
             box = value['box']
             x = min(max(float(box['x']), 0.0), 0.99)
