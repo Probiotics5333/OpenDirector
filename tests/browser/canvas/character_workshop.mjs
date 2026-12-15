@@ -1077,7 +1077,7 @@ try {
   const replacementExport = await workshop();
   assert.equal(replacementExport.data.segments[0].adoptedRunId, null);
   const secondDownloadTimeline = (await timelineDocuments()).at(-1);
-  assert.notEqual(secondDownloadTimeline.id, firstDownloadTimeline.id);
+  assert.equal(secondDownloadTimeline.id, firstDownloadTimeline.id);
   assert.ok(secondDownloadTimeline.data.tracks[0].clips.some((clip) =>
     clip.resource.asset.assetId === generatedVideo.result.assetId),
     "Download timeline includes the current unadopted candidate even after an earlier export");

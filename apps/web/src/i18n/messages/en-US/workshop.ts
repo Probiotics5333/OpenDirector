@@ -325,4 +325,20 @@ export const workshop = {
     "Processing was interrupted (for example the page closed or the service restarted). The submitted job may still be running; continue the task to finish it.",
   "workshop.error.workshop_cancelled":
     "This task was cancelled. Continue the task to keep working on the part already submitted.",
+  "workshop.error.workshop_ark_source_required":
+    "Seedance requires this segment’s registered Ark asset ID. Download the prepared reference clip under Authorized Ark assets, register it, and enter its ID.",
+  "workshop.error.workshop_discard_confirmation":
+    "The candidate list changed. Review the candidates to remove and try again.",
+  "workshop.error.workshop_harness_selection":
+    "Select an image-capable model in the Agent panel or choose a configured multimodal model in the workshop.",
+  "workshop.error.workshop_harness_unsupported":
+    "This harness does not support standalone image analysis in the workshop. Select Codex or Claude Code in the Agent panel, or choose a configured multimodal model.",
+  "workshop.error.workshop_image_model":
+    "Select an image editing model that accepts reference images and a multimodal analysis model.",
+  "workshop.error.workshop_prompt_missing":
+    "The prompt is locked for this segment. Enter a video generation prompt or unlock it before generating.",
+  "workshop.error.workshop_prompt_too_long":
+    "The prompt is too long after adding the replacement boundary. Shorten the prompt and try again.",
+  "workshop.error.workshop_run_missing":
+    "This candidate no longer exists. Refresh and retry.",
 } as const;

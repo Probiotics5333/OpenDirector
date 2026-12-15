@@ -2940,6 +2940,11 @@ async def test_download_builds_result_timeline_without_a_canvas_node(project,tmp
     assert [(clip.inPoint,clip.outPoint) for clip in timeline.data.tracks[0].clips]==[(0,.8),(.8,1.6)]
     assert await service.action(pid,doc.id,operation,project[2])==exported
     assert len([d for d in service.projects.snapshot(pid).editorDocuments if d.kind=='timeline'])==1
+    repeated=await service.action(pid,doc.id,dict(action='download',operationId=str(uuid4()),
+        revision=exported.revision,language='zh'),project[2])
+    assert repeated.revision==exported.revision+1
+    timelines=[d for d in service.projects.snapshot(pid).editorDocuments if d.kind=='timeline']
+    assert len(timelines)==1 and timelines[0].id==timeline.id
 
 
 @pytest.mark.anyio

@@ -302,4 +302,20 @@ export const workshop = {
     "等待本地工程保存超时。点「继续此任务」可从已保存的进度接着处理。",
   "workshop.error.workshop_cancelled":
     "这次任务已取消。点「继续此任务」可以接着处理已经提交的部分。",
+  "workshop.error.workshop_ark_source_required":
+    "Seedance 需要当前片段在方舟入库后的 Asset ID。请在「方舟授权素材」中下载送模片段，入库后填写 ID。",
+  "workshop.error.workshop_discard_confirmation":
+    "候选列表已变化，请确认将删除的候选后重试。",
+  "workshop.error.workshop_harness_selection":
+    "请在右侧 Agent 中选定支持图片输入的模型，或在工坊选择已配置的多模态模型。",
+  "workshop.error.workshop_harness_unsupported":
+    "当前 Harness 暂不支持工坊的独立图像分析。请在右侧选择 Codex 或 Claude Code，或在工坊选择已配置的多模态模型。",
+  "workshop.error.workshop_image_model":
+    "请选择支持参考图的图片编辑模型和多模态理解模型。",
+  "workshop.error.workshop_prompt_missing":
+    "当前片段已锁定提示词。请填写视频生成提示词，或解锁后重新生成。",
+  "workshop.error.workshop_prompt_too_long":
+    "提示词加上替换范围说明后超出长度限制，请缩短提示词。",
+  "workshop.error.workshop_run_missing":
+    "这个候选已经不存在，请刷新后重试。",
 } as const;

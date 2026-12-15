@@ -1419,8 +1419,12 @@ export function CharacterWorkshopEditor({
   };
   const renderResultTimeline = async (before: ReadonlySet<string>, mode: "export" | "download") => {
     const snapshot = await client.refresh();
+    const hidden = (entry: (typeof snapshot.editorDocuments)[number]) =>
+      !snapshot.canvasItems.some((item) =>
+        item.binding.role === "editor" && item.binding.objectRef.id === entry.id);
     const timelineDoc = snapshot.editorDocuments
-      .filter((entry) => entry.kind === "timeline" && !before.has(entry.id))
+      .filter((entry) => entry.kind === "timeline" &&
+        (mode === "download" ? hidden(entry) : !before.has(entry.id)))
       .at(-1);
     if (!timelineDoc) throw new Error(t("workshop.error.workshop_conflict"));
     const timeline = await new CreationProjection(client).timelineData(timelineDoc);

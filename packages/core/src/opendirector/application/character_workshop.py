@@ -3248,7 +3248,8 @@ class CharacterWorkshop:
         from opendirector.domain.creation.canvas import TimelineCanvasItem
         snapshot = self.projects.snapshot(doc.projectId)
         owner = workshop_owner(snapshot, doc.id)
-        timeline = self.result_timeline(doc, identity, language=language, owner=owner)
+        timeline_key = identity if node else uuid5(doc.id, 'workshop-render-timeline')
+        timeline = self.result_timeline(doc, timeline_key, language=language, owner=owner)
         if not node:
             return self.save(doc, doc.data, identity=identity, session=session, extra_documents=(timeline,))
         width, height = 352, 198

@@ -97,7 +97,7 @@ async def installation_cached(name: str) -> str | None:
         flight = asyncio.create_task(compute())
         _install_flights[key] = flight
     if hit:
-        return hit[1]  # stale-while-revalidate
+        return hit[1]
     try:
         return await asyncio.wait_for(asyncio.shield(flight), 5)
     except TimeoutError:
