@@ -9,6 +9,7 @@ import tempfile
 from bisect import bisect_left
 from contextlib import contextmanager
 from io import BytesIO
+from itertools import pairwise
 from opendirector.domain.projects import ProjectError
 from opendirector.media.processing import _frame_sync_option
 
@@ -192,7 +193,7 @@ def facts(path):
             raise ValueError()
         return dict(duration=duration, fps=num / den if den and num else 25,
                     width=stream['width'], height=stream['height'], video_start=times[0],
-                    times=[t - times[0] for t in times])
+                    ordered=all(a <= b for a, b in pairwise(times)), times=[t - times[0] for t in times])
     except (OSError, subprocess.SubprocessError, ValueError, KeyError, IndexError):
         fail('workshop_media')
 
@@ -278,7 +279,11 @@ def filter_flashes(path, cuts, fps):
 
 
 def interval_frames(info, start=0, end=None):
-    indices = [i for i, time in enumerate(info['times']) if start <= time and (end is None or time < end)]
+    times = info['times']
+    if info.get('ordered', True):
+        indices = range(bisect_left(times, start), len(times) if end is None else bisect_left(times, end))
+    else:
+        indices = [i for i, t in enumerate(times) if start <= t and (end is None or t < end)]
     if not indices:
         fail('workshop_media')
     return indices
@@ -378,13 +383,3 @@ def compose(source, segments, fps, width, height, output, folder):
     duration=(round(segments[-1][1]*fps)-round(segments[0][0]*fps))/fps
     ffmpeg('-f', 'concat', '-safe', 0, '-i', listing, '-ss',round(segments[0][0]*fps)/fps,'-i', source, '-map', '0:v:0', '-map', '1:a:0?',
            '-c:v', 'copy', '-c:a', 'aac', '-t', duration, '-movflags', '+faststart', output)
-
-
-def export_segment(source, clip, start, end, fps, width, height, output):
-    count = round(end*fps)-round(start*fps)
-    duration = count/fps
-    ffmpeg('-i',clip,'-ss',round(start*fps)/fps,'-i',source,
-        '-map','0:v:0','-map','1:a:0?',
-        '-vf',f'setpts=PTS-STARTPTS,fps={fps},scale={width//2*2}:{height//2*2},setsar=1,tpad=stop_mode=clone:stop_duration=1',
-        '-t',duration,'-frames:v',count,'-c:v','libx264','-preset','fast','-pix_fmt','yuv420p',
-        '-c:a','aac','-movflags','+faststart',output)

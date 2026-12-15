@@ -2,6 +2,7 @@ import {
   useEffect,
   useImperativeHandle,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type CSSProperties,
@@ -19,6 +20,7 @@ import { CanvasContextMenu } from "./CanvasContextMenu";
 import { TooltipButton } from "./TooltipButton";
 import { timelineRulerStep } from "../timeline/timeline";
 import {
+  type WorkshopRunIndex,
   isWorkshopVideoCandidate,
   sameWorkshopBindings,
   workshopCurrentCandidate,
@@ -45,6 +47,7 @@ const SCRUB_PREVIEW_INTERVAL = 50;
 
 export function CharacterWorkshopTimeline({
   data,
+  runIndex,
   mediaDuration,
   clockRef,
   onSelect,
@@ -63,8 +66,8 @@ export function CharacterWorkshopTimeline({
   activeAnchorId,
 }: {
   data: CharacterWorkshopData;
+  runIndex: WorkshopRunIndex;
   mediaDuration: number;
-  selectedId?: string;
   clockRef: Ref<WorkshopTimelineClock>;
   busy?: boolean;
   toolbarHost: HTMLElement | null;
@@ -142,14 +145,12 @@ export function CharacterWorkshopTimeline({
     observer.observe(el);
     return () => observer.disconnect();
   }, []);
+  const byId = useMemo(() => new Map(data.segments.map((s) => [s.id, s])), [data.segments]);
+  const placed = useMemo(() => new Map(data.segments.map((s) =>
+    [s.id, workshopCurrentCandidate(data, s, runIndex.bySegment.get(s.id) ?? [])])), [data, runIndex]);
   useEffect(() => {
-    setSelection((s) => ({
-      ...s,
-      ids: s.ids.filter((id) =>
-        data.segments.some((segment) => segment.id === id),
-      ),
-    }));
-  }, [data.segments]);
+    setSelection((s) => ({ ...s, ids: s.ids.filter((id) => byId.has(id)) }));
+  }, [byId]);
   useEffect(() => {
     const el = scroll.current;
     if (!el) return;
@@ -216,36 +217,33 @@ export function CharacterWorkshopTimeline({
     { length: Math.ceil(duration / step) },
     (_, i) => i * step,
   );
-  const ids = selection.ids.filter((id) =>
-    data.segments.some((s) => s.id === id),
-  );
-  const menuSegment =
-    menu?.track === "result"
-      ? data.segments.find((s) => s.id === menu.ids[0])
-      : undefined;
+  const ids = selection.ids.filter((id) => byId.has(id));
+  const selectedIds = new Set(ids);
+  const menuSegment = menu?.track === "result" ? byId.get(menu.ids[0]) : undefined;
   const menuCandidates = menuSegment
     ? workshopCandidates(data, menuSegment.id)
-        .map(({ run, number }) => ({ run, index: number }))
         .filter(({ run }) => isWorkshopVideoCandidate(run, menuSegment, data.source))
     : [];
-  const currentCandidate = menuSegment && workshopCurrentCandidate(data, menuSegment);
+  const currentCandidate = menuSegment && placed.get(menuSegment.id);
   const currentId = menuSegment?.adoptedRunId ?? currentCandidate?.id;
   const menuSegments =
     menu?.track === "result"
       ? menu.ids
-          .map((id) => data.segments.find((s) => s.id === id))
+          .map((id) => byId.get(id))
           .filter((s): s is (typeof data.segments)[number] => !!s)
       : [];
   const adoptable = (segment: (typeof data.segments)[number]) => {
-    const candidate = workshopCurrentCandidate(data, segment);
+    const candidate = placed.get(segment.id);
     return !!candidate && sameWorkshopBindings(candidate.segment, segment);
   };
   const canAdoptAll = menuSegments.length > 0 && menuSegments.every(adoptable);
   const splitId = (selected: string[]) =>
     splittable && selected.includes(splittable) ? splittable : undefined;
   const canMerge = (selected: string[]) => {
+    if (selected.length < 2) return false;
+    const selection = new Set(selected);
     const indices = data.segments.flatMap((s, i) =>
-      selected.includes(s.id) ? [i] : [],
+      selection.has(s.id) ? [i] : [],
     );
     return (
       indices.length > 1 && indices.at(-1)! - indices[0] + 1 === indices.length
@@ -511,12 +509,10 @@ export function CharacterWorkshopTimeline({
                   </button>
                 )}
                 {data.segments.map((s, index) => {
-                  const run = track === "result" ? data.runs
-                    .filter((r) => r.segmentId === s.id && r.kind === "video" && !r.candidateHidden)
-                    .at(-1) : undefined;
-                  const placedCandidate = track === "result" && workshopCurrentCandidate(data, s);
+                  const run = runIndex.latestVideo.get(s.id);
+                  const placedCandidate = track === "result" && placed.get(s.id);
                   const clips = track === "result" ? workshopResultClips(s) : [],
-                    ready = track === "result" && workshopResultReady(s);
+                    ready = track === "result" && workshopResultReady(s, clips);
                   const label =
                     track === "source"
                       ? clock(s.start)
@@ -536,7 +532,7 @@ export function CharacterWorkshopTimeline({
                       key={s.id}
                       className={`cw-ws-clip${track === "result" && !ready && !placedCandidate ? " is-pending" : ""}`}
                       aria-pressed={
-                        selection.track === track && ids.includes(s.id)
+                        selection.track === track && selectedIds.has(s.id)
                       }
                       data-segment-id={s.id}
                       title={`${index + 1} · ${clock(s.start)}–${clock(s.end)} · ${label}`}
@@ -548,7 +544,7 @@ export function CharacterWorkshopTimeline({
                         const multi = e.ctrlKey || e.metaKey;
                         const selected =
                           multi && selection.track === track
-                            ? ids.includes(s.id)
+                            ? selectedIds.has(s.id)
                               ? ids.filter((id) => id !== s.id)
                               : [...ids, s.id]
                             : [s.id];
@@ -561,7 +557,7 @@ export function CharacterWorkshopTimeline({
                         e.preventDefault();
                         e.stopPropagation();
                         const selected =
-                          selection.track === track && ids.includes(s.id)
+                          selection.track === track && selectedIds.has(s.id)
                             ? ids
                             : [s.id];
                         setSelection({ track, ids: selected });
@@ -740,7 +736,7 @@ export function CharacterWorkshopTimeline({
                     }
                   }}
                 >
-                  {menuCandidates.map(({ run, index }) => (
+                  {menuCandidates.map(({ run, number: index }) => (
                     <button
                       key={run.id}
                       role="menuitemradio"

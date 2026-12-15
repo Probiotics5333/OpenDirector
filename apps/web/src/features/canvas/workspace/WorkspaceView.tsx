@@ -3037,20 +3037,22 @@ export function WorkspaceView({ rt, editingState, editSession }: {
           onDownloadNode={downloadNode} onClose={() => setPreview(null)} />
       )}
       {editing && editorMode === "default" && editing.type === "character_workshop" && (
-        <CharacterWorkshopEditor
-          key={editing.id}
-          projectId={doc.id}
-          nodeId={editing.id}
-          canvasSources={liveCanvas.sources}
-          models={backendCatalog.models}
-          modelsLoading={backendCatalog.loading}
-          preferredModels={assistantModels}
-          getAssistantModel={() => {
-            const active = assistantModel.current;
-            return active?.projectId === doc.id ? active.selection : null;
-          }}
-          onClose={closeEditor}
-        />
+        <EditorModeSwitchContext.Provider value={null}>
+          <CharacterWorkshopEditor
+            key={editing.id}
+            projectId={doc.id}
+            nodeId={editing.id}
+            canvasSources={liveCanvas.sources}
+            models={backendCatalog.models}
+            modelsLoading={backendCatalog.loading}
+            preferredModels={assistantModels}
+            getAssistantModel={() => {
+              const active = assistantModel.current;
+              return active?.projectId === doc.id ? active.selection : null;
+            }}
+            onClose={closeEditor}
+          />
+        </EditorModeSwitchContext.Provider>
       )}
       {timelineOpen && (
         <TimelineEditor

@@ -4,6 +4,22 @@ import type {
   WorkshopSegment,
 } from "../../contracts/generated";
 
+export function workshopRunIndex(runs: readonly WorkshopRun[] = []) {
+  const byId = new Map<string, WorkshopRun>();
+  const bySegment = new Map<string, WorkshopRun[]>();
+  const latestVideo = new Map<string, WorkshopRun>();
+  for (const run of runs) {
+    byId.set(run.id, run);
+    const group = bySegment.get(run.segmentId);
+    if (group) group.push(run);
+    else bySegment.set(run.segmentId, [run]);
+    if (run.kind === "video" && !run.candidateHidden) latestVideo.set(run.segmentId, run);
+  }
+  return { byId, bySegment, latestVideo };
+}
+
+export type WorkshopRunIndex = ReturnType<typeof workshopRunIndex>;
+
 export function workshopCandidates(data: CharacterWorkshopData, segmentId: string, videoOnly = false) {
   return data.runs
     .filter((run) => run.segmentId === segmentId && !run.keyframeOnly && run.kind !== "prompt")
@@ -19,17 +35,12 @@ export function workshopGenerationDiscards(
   videoOnly = false,
   excluded?: ReadonlySet<string>,
 ) {
-  const candidates = workshopCandidates(data, segmentId, videoOnly)
-    .filter(({ run }) => run.id !== consumedId && !excluded?.has(run.id));
-  const failed = candidates.filter(({ run }) =>
-    !run.result && ["failed", "cancelled"].includes(run.status) &&
-    run.error !== "workshop_binding_conflict",
-  );
-  const removed = new Set(failed.map(({ run }) => run.id));
-  const remaining = candidates.filter(({ run }) => !removed.has(run.id));
+  const remaining = workshopCandidates(data, segmentId, videoOnly)
+    .filter(({ run }) => run.id !== consumedId && !excluded?.has(run.id))
+    .filter(({ run }) => run.result || !["failed", "cancelled"].includes(run.status) ||
+      run.error === "workshop_binding_conflict");
   remaining.sort((a, b) => Number(!!a.run.result) - Number(!!b.run.result) || a.number - b.number);
-  return [...failed, ...remaining.slice(0, Math.max(0, remaining.length + 1 - 5))]
-    .filter(({ run }) => run.result);
+  return remaining.slice(0, Math.max(0, remaining.length + 1 - 5)).filter(({ run }) => run.result);
 }
 
 export function sameWorkshopBindings(a: WorkshopSegment, b: WorkshopSegment) {
@@ -48,9 +59,9 @@ export function workshopResultClips(segment: WorkshopSegment) {
     ];
   return segment.resultClips ?? [];
 }
-export function workshopResultReady(segment: WorkshopSegment) {
+export function workshopResultReady(segment: WorkshopSegment, clips = workshopResultClips(segment)) {
   let end = segment.start;
-  for (const clip of workshopResultClips(segment)) {
+  for (const clip of clips) {
     if (Math.abs(clip.start - end) > 1e-6) return false;
     end = clip.end;
   }
@@ -78,19 +89,15 @@ export function isWorkshopVideoCandidate(
 export function workshopCurrentCandidate(
   data: CharacterWorkshopData,
   segment: WorkshopSegment,
+  runs = data.runs,
 ) {
   if (segment.intent === "keep" || segment.adoptedRunId || segment.resultClips != null)
     return undefined;
-  for (let i = data.runs.length - 1; i >= 0; i--) {
-    const run = data.runs[i]!;
+  for (let i = runs.length - 1; i >= 0; i--) {
+    const run = runs[i]!;
     if ((segment.selectedRunId ? run.id === segment.selectedRunId : !run.candidateHidden) &&
         isWorkshopVideoCandidate(run, segment, data.source)) return run;
   }
-}
-
-export function workshopPlaybackResult(data: CharacterWorkshopData, segment: WorkshopSegment) {
-  const retained = workshopResultAt(data, segment, segment.start);
-  return retained?.asset ?? workshopCurrentCandidate(data, segment)?.result;
 }
 
 export function workshopLastFrame(segment: WorkshopSegment, fps: number) {
@@ -101,15 +108,14 @@ export function workshopResultAt(
   data: CharacterWorkshopData,
   segment: WorkshopSegment,
   time: number,
+  index: WorkshopRunIndex,
 ) {
   const local = Math.max(segment.start, Math.min(segment.end - 1e-7, time));
   const clip = workshopResultClips(segment).find(
     (c) => local >= c.start && local < c.end,
   );
   if (!clip) return undefined;
-  const run = clip.runId
-    ? data.runs.find((r) => r.id === clip.runId)
-    : undefined;
+  const run = clip.runId ? index.byId.get(clip.runId) : undefined;
   const asset = clip.runId ? run?.result : data.source;
   return asset
     ? {

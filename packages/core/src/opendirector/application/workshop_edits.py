@@ -58,19 +58,20 @@ def normalized(value, clips):
 
 
 def edit(data, name, request, identity):
-    value=data.model_dump(mode='json')
-    by_id={str(s.id):s for s in data.segments}
-    ids=request.get('segmentIds') or ([request['segmentId']] if request.get('segmentId') else [])
-    ids=[str(i) for i in ids]
-    if not ids or len(set(ids))!=len(ids) or any(i not in by_id for i in ids):
+    ids = request.get('segmentIds') or ([request['segmentId']] if request.get('segmentId') else [])
+    requested = set(map(str, ids))
+    indices = [i for i, segment in enumerate(data.segments) if str(segment.id) in requested]
+    if not indices or len(indices) != len(ids):
         invalid()
-    selected=[s for s in data.segments if str(s.id) in ids]
+    selected = [data.segments[i] for i in indices]
+    value = {**dict(data), 'segments': list(data.segments), 'export': None}
     if name=='split':
         segment=selected[0]
         frame=math.floor(request['time']*data.fps+.5)
         if not math.floor(segment.start*data.fps+.5) < frame < math.floor(segment.end*data.fps+.5):
             invalid()
         time=round(frame/data.fps, 6)
+        placed = placed_clips(data, segment)
         pieces=[]
         for start,end,sid in ((segment.start,time,str(segment.id)),(time,segment.end,str(uuid5(identity,'right')))):
             part=segment.model_dump(mode='json')
@@ -84,12 +85,11 @@ def edit(data, name, request, identity):
                            for a in binding.anchors if start <= a.decodedTime < end]
                 if anchors:
                     part['bindings'].append({**binding.model_dump(mode='json'),'anchors':anchors})
-            clips=[{**c,'start':max(start,c['start']),'end':min(end,c['end'])} for c in placed_clips(data, segment) if c['start']<end-1e-7 and c['end']>start+1e-7]
+            clips=[{**c,'start':max(start,c['start']),'end':min(end,c['end'])} for c in placed if c['start']<end-1e-7 and c['end']>start+1e-7]
             pieces.append(normalized(part,clips))
-        index=next(i for i,s in enumerate(data.segments) if s.id==segment.id)
+        index = indices[0]
         value['segments'][index:index+1]=pieces
     elif name=='merge':
-        indices=[i for i,s in enumerate(data.segments) if str(s.id) in ids]
         if len(indices)<2 or indices!=list(range(indices[0],indices[-1]+1)):
             invalid()
         merged=selected[0].model_dump(mode='json')
@@ -112,10 +112,9 @@ def edit(data, name, request, identity):
     elif name in {'keep','deleteResult'}:
         if name=='keep' and not request.get('replaceConfirmed') and any(placed_clips(data, s) for s in selected):
             invalid('workshop_replace_confirmation')
-        for segment in value['segments']:
-            if segment['id'] in ids:
-                segment.update(intent='keep' if name=='keep' else 'replace',adoptedRunId=None,selectedRunId=None,resultClips=None if name=='keep' else [])
+        for index in indices:
+            value['segments'][index] = dict(data.segments[index], intent='keep' if name == 'keep' else 'replace',
+                                            adoptedRunId=None, selectedRunId=None, resultClips=None if name == 'keep' else [])
     else:
         invalid()
-    value['export']=None
     return value

@@ -106,6 +106,13 @@ try {
     .getByRole("button", { name: "Open workshop", exact: true })
     .click();
   const dialog = page.getByRole("dialog");
+  const assertCanvasOnly = async (modal) => {
+    await modal.waitFor();
+    assert.equal(await modal.locator(".cw-workspace-mode-switch").count(), 0);
+  };
+  await assertCanvasOnly(dialog);
+  await dialog.getByRole("button", { name: "Maximize", exact: true }).click();
+  await dialog.getByRole("button", { name: "Restore", exact: true }).click();
   const interactive = () =>
     page.waitForFunction(
       () => !document.querySelector(".cw-ws-select-icon")?.disabled,
@@ -367,6 +374,7 @@ try {
   const detect = dialog.getByRole("button", { name: "Detect scenes", exact: true });
   const detectReminder = page.getByRole("dialog", { name: "Confirm automatic shot detection" });
   await detect.click();
+  await assertCanvasOnly(detectReminder);
   await detectReminder.getByText(/up to 15 seconds per clip with FastH3-workshop-fixture/).waitFor();
   await page.keyboard.press("Escape");
   await detectReminder.waitFor({ state: "hidden" });
@@ -1317,7 +1325,14 @@ try {
     assert.ok(Math.abs(position * (await workshop()).data.duration - expected) < 0.015);
   };
   await assertClipPlayback(sourceTrack, 0, 0);
+  const playerBounds = () => dialog.locator(".cw-ws-player .cw-ws-surface").evaluateAll((players) =>
+    players.map((player) => {
+      const { x, y, width, height } = player.getBoundingClientRect();
+      return { x, y, width, height };
+    }));
+  const boundPlayerBounds = await playerBounds();
   await assertClipPlayback(resultTrack, 1, 1.6);
+  assert.deepEqual(await playerBounds(), boundPlayerBounds, "Switching clips keeps both players the same size");
   await assertClipPlayback(sourceTrack, 0, 0);
   await dialog.getByLabel("Source playhead", { exact: true }).fill("1.2");
   await sourcePlayer.evaluate((v) => v.play());
@@ -1610,6 +1625,7 @@ try {
     .getByRole("button", { name: "展开视频生成提示词", exact: true })
     .click();
   const expandedPrompt = page.getByRole("dialog").last();
+  await assertCanvasOnly(expandedPrompt);
   const promptButtonBox = await expandedPrompt.getByRole("button", { name: "生成英文提示词", exact: true }).boundingBox();
   const promptTextBox = await expandedPrompt.getByRole("textbox", { name: "视频生成提示词", exact: true }).boundingBox();
   assert.ok(promptButtonBox.height <= 24 && promptTextBox.y - promptButtonBox.y - promptButtonBox.height >= 6);
@@ -1823,7 +1839,7 @@ try {
       const ids = latestVideo(before).frameReferenceRunIds;
       for (const name of ["生成当前片段", /生成全部片段/]) {
         await dialog.getByRole("button", { name }).click();
-        await reuseDialog.waitFor();
+        await assertCanvasOnly(reuseDialog);
         assert.equal(await reuseCards.count(), ids.length);
         assert.match(await reuseCards.first().innerText(), /片段 1 · \d\d:\d\d\.\d\d/);
         await reuseCards.first().locator("img").waitFor();

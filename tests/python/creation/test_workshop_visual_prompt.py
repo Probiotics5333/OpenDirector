@@ -20,6 +20,18 @@ def source(language='en', *, rules='Keep the door red.', **options):
                           shot_cuts=[dict(time=5, description='[A] hides behind the door.')])
 
 
+@pytest.mark.parametrize('diffuse', [False, True])
+@pytest.mark.parametrize('language,coverage,reveal,obsolete', [
+    ('zh', '垂到颈部、肩背或衣物上的发束', '补全露出的原颈部、衣领和背景', ('脖子以上', '颈部以上', '颈部及以下')),
+    ('en', 'strands over the neck, shoulders', 'revealing the original neck, collar and background',
+     ('above the neck', 'from the neck down')),
+])
+def test_head_edit_covers_hair_beyond_the_neck(language, coverage, reveal, obsolete, diffuse):
+    prompt = source(language, rules='', diffuse_figures=diffuse)
+    assert coverage in prompt and reveal in prompt
+    assert not any(term in prompt for term in obsolete)
+
+
 def writing():
     return dict(traits=['Short hair'], composition='The doorway is in shade.',
                 beats=['<Subject 1> is in shadow.', '<Subject 1> lets go.', '<Subject 1> steps behind the door.'])
@@ -63,6 +75,7 @@ async def run_writer(responses, trace, *, views=()):
         assert ('Within an extreme facial crop' in parts[0]['text']) == ('closeUpEdits' in views)
         assert ('inside the face (eyes, nose, mouth)' in parts[0]['text']) == ('opticalMatch' in views)
         assert ('Inspect just below each chin' in parts[0]['text']) == ('headBoundary' in views)
+        assert ("where that subject's target hair ends" in parts[0]['text']) == ('headBoundary' in views)
         assert ('The very first frame contains an active gesture' in parts[0]['text']) == ('openingGesture' in views)
         assert ('Hold the haze at rest' in parts[0]['text']) == ('persistentDiffusion' in views)
         assert ('Unmarked passers occupy' in parts[0]['text']) == ('foregroundCrossing' in views)

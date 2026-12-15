@@ -22,7 +22,7 @@ from test_creation_canvas_service import project, send, ver
      ('closely match each assigned card’s physique', 'shoulder width, torso volume', 'source posture, joint positions and points of support')),
     ('en', 'face', 'Each edited surface reads under the same on-set light as <Picture 1>',
      'finger grips', ('Replace only the selected person’s face',)),
-    ('zh', 'head', '替换范围内的表面承接 <Picture 1>', '手指握姿', ('只替换选中人物脖子以上的头部',)),
+    ('zh', 'head', '替换范围内的表面承接 <Picture 1>', '手指握姿', ('从发根到发尾的全部头发',)),
 ])
 def test_guided_keyframe_relights_changed_surfaces_in_the_source_pose(language, scope, light, grip, shape):
     from opendirector.integrations.character_replacement_prompt import compile_prompt
@@ -48,8 +48,8 @@ def test_guided_keyframe_relights_changed_surfaces_in_the_source_pose(language, 
 
 
 @pytest.mark.parametrize(('language', 'first', 'last', 'boundary'), [
-    ('zh', 'B 框', 'A 框', '只替换选中人物脖子以上的头部'),
-    ('en', 'box B', 'box A', 'Replace only the selected person’s head above the neck'),
+    ('zh', 'B 框', 'A 框', '从发根到发尾的全部头发'),
+    ('en', 'box B', 'box A', 'all hair from roots to tips'),
 ])
 def test_compact_keyframe_places_unselected_people_between_their_neighbors(language, first, last, boundary):
     from opendirector.integrations.character_replacement_prompt import compact_keyframe
@@ -306,6 +306,16 @@ def center_color(path):
     with Image.open(path) as image:
         rgb=image.convert('RGB').getpixel((image.width//2,image.height//2))
     return max(range(3),key=lambda channel:rgb[channel])
+
+
+@pytest.mark.parametrize('times', [(0, .1, .1, .2, .3), (0, .2, .1, .3)])
+def test_frame_ranges_keep_duplicate_and_out_of_order_timestamps(monkeypatch, times):
+    probe = dict(streams=[dict(width=160, height=96, avg_frame_rate='10/1')],
+                 frames=[dict(best_effort_timestamp_time=t, duration_time=.1) for t in times])
+    monkeypatch.setattr(media.subprocess, 'check_output', lambda *args, **kwargs: json.dumps(probe))
+    info = media.facts('clip.mp4')
+    assert list(media.interval_frames(info, .1, .2)) == [i for i, t in enumerate(times) if t == .1]
+    assert list(media.interval_frames(info, .3)) == [len(times) - 1]
 
 
 def test_frame_sampling_and_reference_exclude_the_next_shot(tmp_path):
@@ -760,7 +770,14 @@ async def test_analysis_groups_same_person_into_one_subject(project,tmp_path,mon
                 doc.data.characters[0].model_copy(update={'id':target_id,'name':'Other target'})]},session=project[2])
         box=dict(x=.1,y=.1,width=.5,height=.8)
         await action('anchor',segmentId=sid,characterId=str(cid),time=.2,box=box,sourceName='First')
-        doc=await action('anchor',segmentId=sid,characterId=str(target_id),time=.6,box=box,sourceName='Second')
+        doc=await action('anchor',segmentId=sid,characterId=str(target_id),time=.6 if same_person else .2,
+                         box=box if same_person else dict(x=.65, y=.1, width=.3, height=.8),sourceName='Second')
+        decoded = []
+        frame = media.frame
+        def capture(path, time, output, **options):
+            decoded.append(time)
+            return frame(path, time, output, **options)
+        monkeypatch.setattr(media, 'frame', capture)
         first,second=doc.data.segments[0].bindings
         if different_targets:
             with pytest.raises(ProjectError) as conflict:
@@ -787,6 +804,10 @@ async def test_analysis_groups_same_person_into_one_subject(project,tmp_path,mon
             assert fresh.id!=warning_id and fresh.status=='binding_warning'
             assert not fresh.continueBindingConflict and not fresh.jobId and len(provider.calls)==1
         elif not same_person:
+            assert decoded == [.2]
+            images = [part['image_url']['url'] for part in analysis_calls[0].messages[0]['content']
+                      if part['type'] == 'image_url']
+            assert images[0] != images[1]
             assert result.status=='succeeded' and not provider.calls
             assert len(json.loads(result.analysis)['objects'])==2
         else:
@@ -2160,7 +2181,7 @@ def test_h3_prompt_has_explicit_target_source_mappings_and_converted_times():
 
 @pytest.mark.parametrize(('scope','language','h3','frame','instruction','boundary','contradiction'), [
     ('face','zh',True,False,'仅用 <Subject 1> 的脸部替换 <Subject 2> 的脸部','保留原发型、发际线、耳朵和头部外轮廓','不要将原人物的脸、头发和衣服转移'),
-    ('head','zh',False,True,'仅用 <Subject 1> 的头部替换 <Subject 2> 的头部','只替换选中人物脖子以上的头部','保持参考图中的脸、发型、体型与服装'),
+    ('head','zh',False,True,'仅用 <Subject 1> 的头部替换 <Subject 2> 的头部','从发根到发尾的全部头发','保持参考图中的脸、发型、体型与服装'),
     ('face','en',False,True,'replace only the face of <Subject 2>','Preserve the original hair, hairline, ears and outer head silhouette','Keep the target face, hair, physique and clothing'),
     ('head','en',False,False,'replace only the head of <Subject 2>','Preserve the original neck, body, clothing','Do not transfer the source face, hair or clothing'),
 ])
@@ -2229,8 +2250,8 @@ async def test_optional_middle_frame_uses_image_references_without_becoming_firs
         assert row.prepared.fingerprint==binding.anchors[0].frame.fingerprint
         job=generation.get_job(doc.projectId,row.jobId)
         assert job.inputSnapshot.spec.kind=='image'
-        assert row.replacementScope=='head' and 'head above the neck' in job.inputSnapshot.spec.prompt
-        assert 'only the head above the neck' in analysis_requests[-1]
+        assert row.replacementScope=='head' and 'all hair from roots to tips' in job.inputSnapshot.spec.prompt
+        assert 'Compare visible source and target hair endpoints' in analysis_requests[-1]
         assert [r.asset.kind for r in job.inputSnapshot.references]==['image','image','image']
         assert job.adapterParameters['size'] == '1920x1080'
         assert '<Picture 2> is a selection diagram' in row.prompt
@@ -2286,7 +2307,7 @@ async def test_optional_middle_frame_uses_image_references_without_becoming_firs
         note = '<Picture 2> is a reference for the target identity and relative placement of people A at '
         assert f'{note}2.000s in the video.' in video.prompt
         assert 'Keep the original speed, blocking, poses, contact, camera, lighting' in video.prompt
-        assert 'head above the neck' in job.inputSnapshot.spec.prompt
+        assert 'all hair from roots to tips' in job.inputSnapshot.spec.prompt
         current=service.get(doc.projectId,doc.id)
         current=service.save(current,{**current.data.model_dump(),'replacementScope':'head'},session=project[2])
         later=current.data.segments[0].bindings[0].anchors[-1]

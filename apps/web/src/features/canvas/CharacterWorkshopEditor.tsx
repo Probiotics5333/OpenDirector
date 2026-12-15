@@ -27,7 +27,7 @@ import {
   workshopCandidates,
   workshopGenerationDiscards,
   sameWorkshopBindings,
-  workshopPlaybackResult,
+  workshopRunIndex,
   workshopLastFrame,
 } from "./workshopResults";
 import {
@@ -86,6 +86,8 @@ const keyframePaused = (run?: WorkshopRun) =>
 const bindingWarning = (run?: WorkshopRun) =>
   run?.error === "workshop_binding_conflict" &&
   (run.status === "binding_warning" || run.status === "failed");
+const batchEligible = (s: WorkshopSegment) =>
+  s.intent === "replace" && s.bindings.length > 0 && !s.adoptedRunId;
 const keyframeEpsilon = 1e-7;
 const keyframePreference = "opendirector.workshop.useKeyframePreviews";
 const arkImageCopyrightCode = "InputImageSensitiveContentDetected.PolicyViolation";
@@ -138,26 +140,20 @@ function displayableKeyframe(run: WorkshopRun, data: CharacterWorkshopData, segm
     JSON.stringify(run.characters.filter((character) => ids.has(character.id))) ===
     JSON.stringify(data.characters.filter((character) => ids.has(character.id)));
 }
-const matchingPrompt = (
-  data: CharacterWorkshopData | undefined,
-  segment: CharacterWorkshopData["segments"][number] | undefined,
-) =>
-  data?.runs
-    .filter(
-      (r) =>
-        segment &&
-        r.kind !== "frame" &&
+function matchingPrompt(data: CharacterWorkshopData, segment?: WorkshopSegment, runs = data.runs) {
+  if (!segment) return;
+  for (let i = runs.length - 1; i >= 0; i--) {
+    const r = runs[i]!;
+    if (r.segmentId === segment.id && r.kind !== "frame" &&
         (r.kind !== "prompt" || r.status === "succeeded") &&
         (r.replacementScope ?? "whole") === (data.replacementScope ?? "whole") &&
-        r.segmentId === segment.id &&
-        r.prompt &&
-        r.rules === (segment.rules ?? "") &&
+        r.prompt && r.rules === (segment.rules ?? "") &&
         r.source.assetId === data.source?.assetId &&
-        r.segment.start === segment.start &&
-        r.segment.end === segment.end &&
-        sameWorkshopBindings(r.segment, segment),
-    )
-    .at(-1);
+        r.segment.start === segment.start && r.segment.end === segment.end &&
+        sameWorkshopBindings(r.segment, segment)) return r;
+  }
+}
+
 const clock = (n: number) =>
   `${Math.floor(n / 60)
     .toString()
@@ -354,9 +350,11 @@ export function CharacterWorkshopEditor({
     width: 1,
     height: 1,
   });
-  const data = doc?.data,
-    segment =
-      data?.segments.find((s) => s.id === segmentId) ?? data?.segments[0];
+  const data = doc?.data;
+  const runIndex = useMemo(() => workshopRunIndex(data?.runs), [data?.runs]);
+  const segmentIndex = Math.max(0, data?.segments.findIndex((s) => s.id === segmentId) ?? -1);
+  const segment = data?.segments[segmentIndex];
+  const segmentRuns = segment && runIndex.bySegment.get(segment.id);
   const displayedEdit = pendingSegment?.id === segment?.id ? pendingSegment?.patch : undefined;
   const displayedBindings = displayedEdit?.bindings ?? segment?.bindings;
   const sourceAssetId = data?.source?.assetId;
@@ -396,8 +394,8 @@ export function CharacterWorkshopEditor({
       )),
     }));
   const drawingColor = selectionColor(bindingColorIndex(nextLabel ?? "A"));
-  const inFlight =
-    data?.runs.filter((r) => r.kind !== "prompt" && !r.keyframeParentId && active(r)) ?? [];
+  const inFlight = useMemo(() => data?.runs.filter((r) =>
+    r.kind !== "prompt" && !r.keyframeParentId && active(r)) ?? [], [data?.runs]);
   const runningMode =
     generationMode ??
     (inFlight.length ? (inFlight.length > 1 ? "batch" : "current") : undefined);
@@ -419,20 +417,19 @@ export function CharacterWorkshopEditor({
     binding.anchors.map((anchor) => ({ anchor, binding })),
   ) ?? [], [segment]);
   const latestVideo = candidates.at(-1);
-  const keyframes = useMemo(() => {
-    const byTime = new Map<number, WorkshopRun>();
-    if (!data || !segment) return byTime;
-    for (const run of data.runs) {
-      if (run.segmentId === segment.id && run.keyframeOnly && !run.candidateHidden && displayableKeyframe(run, data, segment))
-        byTime.set(run.previewTime!, run);
+  const { keyframes, frameTask, lastFrameTask, promptTask, latestPromptTask } = useMemo(() => {
+    const keyframes = new Map<number, WorkshopRun>();
+    const frames = segmentRuns?.filter((r) => r.kind === "frame" && r.keyframeOnly) ?? [];
+    const prompts = segmentRuns?.filter((r) => r.kind === "prompt") ?? [];
+    if (data && segment) {
+      for (const run of frames) {
+        if (!run.candidateHidden && displayableKeyframe(run, data, segment))
+          keyframes.set(run.previewTime!, run);
+      }
     }
-    return byTime;
-  }, [data, segment]);
-  const frameTasks = data?.runs.filter((run) =>
-    run.kind === "frame" && run.keyframeOnly && run.segmentId === segment?.id,
-  ) ?? [];
-  const frameTask = frameTasks.find(active);
-  const lastFrameTask = frameTasks.at(-1);
+    return { keyframes, frameTask: frames.find(active), lastFrameTask: frames.at(-1),
+      promptTask: prompts.find(active), latestPromptTask: prompts.at(-1) };
+  }, [data, segment, segmentRuns]);
   const failedFrame = lastFrameTask && !lastFrameTask.keyframeParentId &&
     lastFrameTask.status === "failed" ? lastFrameTask : undefined;
   useEffect(() => {
@@ -449,8 +446,8 @@ export function CharacterWorkshopEditor({
     previewSelection ??
     activeVideo ??
     (bindingWarning(latestVideo) || keyframePaused(latestVideo) ? latestVideo : undefined) ??
-    (data && segment && workshopCurrentCandidate(data, segment)) ??
-    data?.runs.find((r) => r.id === segment?.adoptedRunId) ??
+    (data && segment && segmentRuns && workshopCurrentCandidate(data, segment, segmentRuns)) ??
+    (segment?.adoptedRunId ? runIndex.byId.get(segment.adoptedRunId) : undefined) ??
     (segment?.resultClips == null && segment?.intent !== "keep"
       ? latestVideo
       : undefined);
@@ -473,7 +470,7 @@ export function CharacterWorkshopEditor({
     ? [...keyframes].filter(([at, run]) => Math.abs(at - time) <= 0.5 / data.fps && !deletingKeyframes.includes(run.id))
     : [];
   const retained =
-    data && segment ? workshopResultAt(data, segment, time) : undefined;
+    data && segment ? workshopResultAt(data, segment, time, runIndex) : undefined;
   useEffect(() => {
     if (!segment || pendingVideo || previewSelection) return;
     const available = candidate && !candidate.candidateHidden &&
@@ -487,7 +484,7 @@ export function CharacterWorkshopEditor({
     const frame = Math.round(value * data.fps);
     const marked = anchors.some(({ anchor }) => Math.abs(anchor.decodedTime - value) <= 0.5 / data.fps) ||
       pendingSelections.some((pending) => Math.abs(pending.time - value) <= 0.5 / data.fps);
-    const retainedKey = workshopResultAt(data, segment, value)?.key ?? "";
+    const retainedKey = workshopResultAt(data, segment, value, runIndex)?.key ?? "";
     return `${segment.id}:${retainedKey}:${marked ? frame : ""}`;
   };
   const useCandidate =
@@ -520,10 +517,11 @@ export function CharacterWorkshopEditor({
   };
   const chosen =
     data?.characters.find((c) => c.id === characterId) ?? data?.characters[0];
-  const segmentIndex = data?.segments.findIndex((s) => s.id === segment?.id) ?? -1;
-  const nextSegment = segmentIndex >= 0 ? data?.segments[segmentIndex + 1] : undefined;
+  const nextSegment = data?.segments[segmentIndex + 1];
   const nextPlaybackAsset = data && nextSegment
-    ? workshopPlaybackResult(data, nextSegment)?.assetId : undefined;
+    ? (workshopResultAt(data, nextSegment, nextSegment.start, runIndex)?.asset ??
+      workshopCurrentCandidate(data, nextSegment, runIndex.bySegment.get(nextSegment.id) ?? [])?.result)?.assetId
+    : undefined;
   useEffect(() => {
     if (nextPlaybackAsset) void client.mediaUrl(nextPlaybackAsset).catch(() => {});
   }, [client, nextPlaybackAsset]);
@@ -1414,11 +1412,7 @@ export function CharacterWorkshopEditor({
   };
   const batch = async () => {
     await autosave.flush();
-    const ids = latest
-      .current!.data.segments.filter(
-        (s) => s.intent === "replace" && s.bindings.length && !s.adoptedRunId,
-      )
-      .map((s) => s.id);
+    const ids = latest.current!.data.segments.filter(batchEligible).map((s) => s.id);
     if (batchStop.current || !ids.length) return;
     await admitGeneration("batch", ids);
   };
@@ -1427,7 +1421,8 @@ export function CharacterWorkshopEditor({
     if (!output) return;
     downloadWorkshopBlob(await client.blob(output.assetId), "character-replacement.mp4");
   };
-  const compiled = matchingPrompt(data, segment);
+  const compiled = useMemo(() => data && segmentRuns && matchingPrompt(data, segment, segmentRuns),
+    [data, segment, segmentRuns]);
   const promptLocked = displayedEdit?.promptLocked ?? !!segment?.promptLocked;
   const rulesValue = segment ? (autosave.drafts.rules[segment.id] ?? segment.rules ?? "") : "";
   const promptValue = segment
@@ -1443,12 +1438,6 @@ export function CharacterWorkshopEditor({
     if (status === "preserve_source") return t("workshop.dialoguePreserveSource");
     return t("workshop.dialogueUnassigned");
   }), [analysis, t]);
-  const promptTask = data?.runs.find(
-    (r) => r.segmentId === segment?.id && r.kind === "prompt" && active(r),
-  );
-  const latestPromptTask = data?.runs
-    .filter((r) => r.segmentId === segment?.id && r.kind === "prompt")
-    .at(-1);
   const savePromptDraft = autosave.flush;
   const deleteKeyframe = (run: WorkshopRun) => {
     setDeletingKeyframes((pending) => [...pending, run.id]);
@@ -1703,17 +1692,45 @@ export function CharacterWorkshopEditor({
       setDetecting(false);
     }
   });
-  const batchCount =
-    data?.segments.filter(
-      (s) => s.intent === "replace" && s.bindings.length && !s.adoptedRunId,
-    ).length ?? 0;
+  const batchCount = useMemo(() => data?.segments.filter(batchEligible).length ?? 0, [data?.segments]);
+  const generationButton = (mode: "current" | "batch") => {
+    const current = mode === "current";
+    const running = runningMode === mode;
+    const enabled = current ? segment?.bindings.length && segment.intent !== "keep" : batchCount;
+    const label = running
+      ? t(current ? "workshop.cancelCurrent" : "workshop.cancelBatch")
+      : current ? t("workshop.generate") : t("workshop.generateAll", { count: batchCount });
+    return (
+      <TooltipButton
+        aria-label={label}
+        label={running ? label : t(current ? "workshop.tip.generate" : "workshop.tip.generateAll")}
+        className="cw-domain-primary"
+        disabled={running ? cancelling : busy || generating || !!promptTask || !enabled}
+        onClick={() => running ? void cancelGeneration() : startGeneration(mode)}
+      >
+        {running && cancelling ? t("workshop.cancelling") : label}
+      </TooltipButton>
+    );
+  };
+  const expandButton = (panel: "rules" | "analysis" | "prompt", label: string) => (
+    <TooltipButton
+      className="cw-ws-expand"
+      aria-label={label}
+      label={label}
+      disabled={panel === "rules" && !segment}
+      onClick={(event) => {
+        if (panel !== "rules") event.preventDefault();
+        setExpanded(panel);
+      }}
+    >
+      <CanvasIcon name="expand" size={14} />
+    </TooltipButton>
+  );
 
   const replacementScope = data?.replacementScope ?? "whole";
   const promptKey = `${segment?.id}:${locale}:${replacementScope}`;
   const attempt = promptAttempts[promptKey];
-  const attemptSucceeded = data?.runs.some(
-    (r) => r.id === attempt?.id && r.status === "succeeded",
-  );
+  const attemptSucceeded = attempt && runIndex.byId.get(attempt.id)?.status === "succeeded";
   const nextPromptLanguage = attempt
     ? attemptSucceeded
       ? attempt.language === "en"
@@ -2510,102 +2527,25 @@ export function CharacterWorkshopEditor({
                     {t("workshop.useKeyframePreviews")}
                   </label>
                 </TooltipRegion>
-                <TooltipButton
-                  aria-label={t(
-                    runningMode === "current"
-                      ? "workshop.cancelCurrent"
-                      : "workshop.generate",
-                  )}
-                  label={t(
-                    runningMode === "current"
-                      ? "workshop.cancelCurrent"
-                      : "workshop.tip.generate",
-                  )}
-                  className="cw-domain-primary"
-                  disabled={
-                    runningMode === "current"
-                      ? cancelling
-                      : busy ||
-                        generating ||
-                        !!promptTask ||
-                        !segment?.bindings.length ||
-                        segment.intent === "keep"
-                  }
-                  onClick={() =>
-                    runningMode === "current"
-                      ? void cancelGeneration()
-                      : startGeneration("current")
-                  }
-                >
-                  {t(
-                    runningMode === "current"
-                      ? cancelling
-                        ? "workshop.cancelling"
-                        : "workshop.cancelCurrent"
-                      : "workshop.generate",
-                  )}
-                </TooltipButton>
-                <TooltipButton
-                  aria-label={
-                    runningMode === "batch"
-                      ? t("workshop.cancelBatch")
-                      : t("workshop.generateAll", { count: batchCount })
-                  }
-                  label={t(
-                    runningMode === "batch"
-                      ? "workshop.cancelBatch"
-                      : "workshop.tip.generateAll",
-                  )}
-                  className="cw-domain-primary"
-                  disabled={
-                    runningMode === "batch"
-                      ? cancelling
-                      : busy || generating || !!promptTask || !batchCount
-                  }
-                  onClick={() =>
-                    runningMode === "batch"
-                      ? void cancelGeneration()
-                      : startGeneration("batch")
-                  }
-                >
-                  {runningMode === "batch"
-                    ? t(
-                        cancelling
-                          ? "workshop.cancelling"
-                          : "workshop.cancelBatch",
-                      )
-                    : t("workshop.generateAll", { count: batchCount })}
-                </TooltipButton>
-                <TooltipButton
-                  aria-label={t("workshop.export")}
-                  label={t("workshop.tip.export")}
-                  disabled={busy || generating || !data.segments.length}
-                  onClick={() => void execute(() => action("export"))}
-                >
-                  {t("workshop.export")}
-                </TooltipButton>
-                <TooltipButton
-                  aria-label={t("workshop.download")}
-                  label={t("workshop.tip.download")}
-                  disabled={busy || generating || !data.segments.length}
-                  onClick={() => void execute(download)}
-                >
-                  {t("workshop.download")}
-                </TooltipButton>
-                <TooltipButton
-                  aria-label={t("workshop.exportTimeline")}
-                  label={t("workshop.tip.exportTimeline")}
-                  disabled={busy || generating || !data.segments.length}
-                  onClick={() => void execute(() => action("exportTimeline"))}
-                >
-                  {t("workshop.exportTimeline")}
-                </TooltipButton>
+                {generationButton("current")}
+                {generationButton("batch")}
+                {(["export", "download", "exportTimeline"] as const).map((name) => (
+                  <TooltipButton
+                    key={name}
+                    aria-label={t(`workshop.${name}`)}
+                    label={t(`workshop.tip.${name}`)}
+                    disabled={busy || generating || !data.segments.length}
+                    onClick={() => void execute(name === "download" ? download : () => action(name))}
+                  >
+                    {t(`workshop.${name}`)}
+                  </TooltipButton>
+                ))}
               </div>
             </div>
             <CharacterWorkshopTimeline
               data={data}
+              runIndex={runIndex}
               mediaDuration={timelineDuration}
-              selectedId={segment?.id}
               clockRef={timelineClock}
               onSelect={chooseSegment}
               onSeek={(value) => {
@@ -2803,15 +2743,7 @@ export function CharacterWorkshopEditor({
                       onChange={(e) => segment && autosave.rules(segment.id, e.target.value)}
                       onBlur={() => void autosave.flush().catch(() => {})}
                     />
-                    <TooltipButton
-                      className="cw-ws-expand"
-                      aria-label={t("workshop.expandRules")}
-                      label={t("workshop.expandRules")}
-                      disabled={!segment}
-                      onClick={() => setExpanded("rules")}
-                    >
-                      <CanvasIcon name="expand" size={14} />
-                    </TooltipButton>
+                    {expandButton("rules", t("workshop.expandRules"))}
                   </span>
                 </label>
               </div>
@@ -2872,17 +2804,7 @@ export function CharacterWorkshopEditor({
                     <small className="cw-ws-summary-help">
                       {t("workshop.analysisHelp")}
                     </small>
-                    <TooltipButton
-                      className="cw-ws-expand"
-                      aria-label={t("workshop.expandAnalysis")}
-                      label={t("workshop.expandAnalysis")}
-                      onClick={(e) => {
-                        e.preventDefault();
-                        setExpanded("analysis");
-                      }}
-                    >
-                      <CanvasIcon name="expand" size={14} />
-                    </TooltipButton>
+                    {expandButton("analysis", t("workshop.expandAnalysis"))}
                   </summary>
                   <textarea
                     readOnly
@@ -2901,17 +2823,7 @@ export function CharacterWorkshopEditor({
                     </small>
                     {promptLanguageButton}
                     {promptLockButton}
-                    <TooltipButton
-                      className="cw-ws-expand"
-                      aria-label={t("workshop.expandPrompt")}
-                      label={t("workshop.expandPrompt")}
-                      onClick={(e) => {
-                        e.preventDefault();
-                        setExpanded("prompt");
-                      }}
-                    >
-                      <CanvasIcon name="expand" size={14} />
-                    </TooltipButton>
+                    {expandButton("prompt", t("workshop.expandPrompt"))}
                   </summary>
                   {latestPromptTask?.error && (
                     bindingWarning(latestPromptTask) ? (

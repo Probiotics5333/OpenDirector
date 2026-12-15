@@ -70,85 +70,34 @@ ANALYSIS_VERSION = 'character-workshop-segment-frames-v7'
 VIDEO_ANALYSIS_VERSION = 'character-workshop-segment-video-v4'
 SHARED_VIDEO_ANALYSIS = 'character-workshop-shared-video-v1'
 SHARED_IMAGE_ANALYSIS = 'character-workshop-shared-samples-v1'
-REFERENCE_VIDEO_ANALYSIS = 'character-workshop-reference-video-v19'
-SHARED_REFERENCE_VIDEO_ANALYSIS = 'character-workshop-shared-reference-video-v19'
-SAMPLED_REFERENCE_ANALYSIS = 'character-workshop-sampled-reference-v15'
-SHARED_SAMPLED_REFERENCE_ANALYSIS = 'character-workshop-shared-sampled-reference-v15'
+VIDEO_VERSION = 19
+SAMPLED_VERSION = 15
+REFERENCE_VIDEO_ANALYSIS = f'character-workshop-reference-video-v{VIDEO_VERSION}'
+SHARED_REFERENCE_VIDEO_ANALYSIS = f'character-workshop-shared-reference-video-v{VIDEO_VERSION}'
+SAMPLED_REFERENCE_ANALYSIS = f'character-workshop-sampled-reference-v{SAMPLED_VERSION}'
+SHARED_SAMPLED_REFERENCE_ANALYSIS = f'character-workshop-shared-sampled-reference-v{SAMPLED_VERSION}'
+
+
+def analysis_versions(video=None, sampled=1, *, shared=False):
+    return {f'character-workshop-{prefix}{kind}-v{version}'
+            for prefix in (('shared-',) if shared else ('', 'shared-'))
+            for kind, first, latest in (('reference-video', video, VIDEO_VERSION), ('sampled-reference', sampled, SAMPLED_VERSION))
+            if first is not None for version in range(first, latest + 1)}
+
+
 VISUAL_TRACK_ANALYSIS = {REFERENCE_VIDEO_ANALYSIS, SHARED_REFERENCE_VIDEO_ANALYSIS}
-WIDE_SHOT_ANALYSIS = VISUAL_TRACK_ANALYSIS | {
-    'character-workshop-reference-video-v18', 'character-workshop-shared-reference-video-v18',
-    SAMPLED_REFERENCE_ANALYSIS, SHARED_SAMPLED_REFERENCE_ANALYSIS}
-SHOT_APPEARANCE_ANALYSIS = WIDE_SHOT_ANALYSIS | {
-    'character-workshop-reference-video-v17', 'character-workshop-shared-reference-video-v17',
-    'character-workshop-sampled-reference-v14', 'character-workshop-shared-sampled-reference-v14'}
-CLOSE_UP_ANALYSIS = SHOT_APPEARANCE_ANALYSIS | {
-    'character-workshop-reference-video-v16', 'character-workshop-shared-reference-video-v16',
-    'character-workshop-sampled-reference-v13', 'character-workshop-shared-sampled-reference-v13'}
-CANDIDATE_FRAME_ANALYSIS = CLOSE_UP_ANALYSIS | {
-                            'character-workshop-reference-video-v15', 'character-workshop-shared-reference-video-v15',
-                            'character-workshop-sampled-reference-v12', 'character-workshop-shared-sampled-reference-v12',
-                            'character-workshop-reference-video-v14', 'character-workshop-shared-reference-video-v14',
-                            'character-workshop-sampled-reference-v11', 'character-workshop-shared-sampled-reference-v11',
-                            'character-workshop-reference-video-v13', 'character-workshop-shared-reference-video-v13',
-                            'character-workshop-sampled-reference-v10', 'character-workshop-shared-sampled-reference-v10',
-                            'character-workshop-reference-video-v12', 'character-workshop-shared-reference-video-v12',
-                            'character-workshop-sampled-reference-v9', 'character-workshop-shared-sampled-reference-v9',
-                            'character-workshop-reference-video-v10', 'character-workshop-shared-reference-video-v10',
-                            'character-workshop-reference-video-v11', 'character-workshop-shared-reference-video-v11',
-                            'character-workshop-sampled-reference-v7', 'character-workshop-shared-sampled-reference-v7',
-                            'character-workshop-sampled-reference-v8', 'character-workshop-shared-sampled-reference-v8'}
-OVERLAP_DIALOGUE_ANALYSIS = CANDIDATE_FRAME_ANALYSIS | {
-    'character-workshop-reference-video-v9', 'character-workshop-shared-reference-video-v9',
-    'character-workshop-sampled-reference-v6', 'character-workshop-shared-sampled-reference-v6'}
-CHECKED_DIALOGUE_ANALYSIS = OVERLAP_DIALOGUE_ANALYSIS | {
-    'character-workshop-reference-video-v8', 'character-workshop-shared-reference-video-v8',
-    'character-workshop-sampled-reference-v5', 'character-workshop-shared-sampled-reference-v5'}
-DIALOGUE_ANALYSIS = CHECKED_DIALOGUE_ANALYSIS | {
-    'character-workshop-reference-video-v7', 'character-workshop-shared-reference-video-v7',
-    'character-workshop-sampled-reference-v4', 'character-workshop-shared-sampled-reference-v4'}
-SHARED_SAMPLED_ANALYSIS = {SHARED_SAMPLED_REFERENCE_ANALYSIS, 'character-workshop-shared-sampled-reference-v14',
-                           'character-workshop-shared-sampled-reference-v1',
-                           'character-workshop-shared-sampled-reference-v2', 'character-workshop-shared-sampled-reference-v3',
-                           'character-workshop-shared-sampled-reference-v4', 'character-workshop-shared-sampled-reference-v5',
-                           'character-workshop-shared-sampled-reference-v6', 'character-workshop-shared-sampled-reference-v7',
-                           'character-workshop-shared-sampled-reference-v8', 'character-workshop-shared-sampled-reference-v9',
-                           'character-workshop-shared-sampled-reference-v10', 'character-workshop-shared-sampled-reference-v11',
-                           'character-workshop-shared-sampled-reference-v12', 'character-workshop-shared-sampled-reference-v13'}
-SAMPLED_SEQUENCE_ANALYSIS = SHARED_SAMPLED_ANALYSIS | {SAMPLED_REFERENCE_ANALYSIS, 'character-workshop-sampled-reference-v14',
-                                                     'character-workshop-sampled-reference-v1',
-                                                     'character-workshop-sampled-reference-v2', 'character-workshop-sampled-reference-v3',
-                                                     'character-workshop-sampled-reference-v4',
-                                                     'character-workshop-sampled-reference-v5',
-                                                     'character-workshop-sampled-reference-v6', 'character-workshop-sampled-reference-v7',
-                                                     'character-workshop-sampled-reference-v8', 'character-workshop-sampled-reference-v9',
-                                                     'character-workshop-sampled-reference-v10', 'character-workshop-sampled-reference-v11',
-                                                     'character-workshop-sampled-reference-v12', 'character-workshop-sampled-reference-v13'}
-SHARED_VISIBILITY_ANALYSIS = {SHARED_REFERENCE_VIDEO_ANALYSIS, 'character-workshop-shared-reference-video-v18',
-                              'character-workshop-shared-reference-video-v17',
-                              'character-workshop-shared-reference-video-v4',
-                              'character-workshop-shared-reference-video-v5', 'character-workshop-shared-reference-video-v6',
-                              'character-workshop-shared-reference-video-v7',
-                              'character-workshop-shared-reference-video-v8',
-                              'character-workshop-shared-reference-video-v9',
-                              'character-workshop-shared-reference-video-v10',
-                              'character-workshop-shared-reference-video-v11', 'character-workshop-shared-reference-video-v12',
-                              'character-workshop-shared-reference-video-v13', 'character-workshop-shared-reference-video-v14',
-                              'character-workshop-shared-reference-video-v15', 'character-workshop-shared-reference-video-v16'} | SHARED_SAMPLED_ANALYSIS
-VISIBILITY_ANALYSIS = SHARED_VISIBILITY_ANALYSIS | SAMPLED_SEQUENCE_ANALYSIS | {
-    REFERENCE_VIDEO_ANALYSIS, 'character-workshop-reference-video-v18', 'character-workshop-reference-video-v17',
-    'character-workshop-reference-video-v4', 'character-workshop-reference-video-v5',
-    'character-workshop-reference-video-v6', 'character-workshop-reference-video-v7', 'character-workshop-reference-video-v8',
-    'character-workshop-reference-video-v9', 'character-workshop-reference-video-v10', 'character-workshop-reference-video-v11',
-    'character-workshop-reference-video-v12', 'character-workshop-reference-video-v13', 'character-workshop-reference-video-v14',
-    'character-workshop-reference-video-v15', 'character-workshop-reference-video-v16'}
-SCENE_CONTINUITY_ANALYSIS = VISIBILITY_ANALYSIS | {'character-workshop-reference-video-v3',
-                                                'character-workshop-shared-reference-video-v3'}
-LEGACY_SHARED_REFERENCE_ANALYSIS = {'character-workshop-shared-reference-video-v1',
-                                    'character-workshop-shared-reference-video-v2'}
-REFERENCE_ANALYSIS = SCENE_CONTINUITY_ANALYSIS | LEGACY_SHARED_REFERENCE_ANALYSIS | {
-    'character-workshop-reference-video-v1', 'character-workshop-reference-video-v2'}
-SHARED_ANALYSIS = {SHARED_VIDEO_ANALYSIS, SHARED_IMAGE_ANALYSIS, 'character-workshop-shared-reference-video-v3'
-                   } | SHARED_VISIBILITY_ANALYSIS | LEGACY_SHARED_REFERENCE_ANALYSIS
+WIDE_SHOT_ANALYSIS = analysis_versions(18, 15)
+SHOT_APPEARANCE_ANALYSIS = analysis_versions(17, 14)
+CLOSE_UP_ANALYSIS = analysis_versions(16, 13)
+CANDIDATE_FRAME_ANALYSIS = analysis_versions(10, 7)
+OVERLAP_DIALOGUE_ANALYSIS = analysis_versions(9, 6)
+CHECKED_DIALOGUE_ANALYSIS = analysis_versions(8, 5)
+DIALOGUE_ANALYSIS = analysis_versions(7, 4)
+SAMPLED_SEQUENCE_ANALYSIS = analysis_versions()
+VISIBILITY_ANALYSIS = analysis_versions(4, 1)
+SCENE_CONTINUITY_ANALYSIS = analysis_versions(3, 1)
+REFERENCE_ANALYSIS = analysis_versions(1, 1)
+SHARED_ANALYSIS = analysis_versions(1, 1, shared=True) | {SHARED_VIDEO_ANALYSIS, SHARED_IMAGE_ANALYSIS}
 SCENE_CONTINUITY_MAX_LENGTH = 1000
 SCENE_MILESTONE_LIMIT = 6
 MOTION_ONSET_LIMIT = 8
@@ -648,12 +597,12 @@ class CharacterWorkshop:
                                or current.fingerprint == reference.fingerprint)), None)
             source_id = match.id if match else self.material_node(snapshot, doc, asset, reference, owner, index, created)
             connections.append(EditorInputConnection(
-                id=uuid5(UUID(str(doc.id)), f'material-connection:{slot}'),
+                id=uuid5(doc.id, f'material-connection:{slot}'),
                 sourceId=source_id, slotId=slot, asset=reference))
         return connections, created
 
     def material_node(self, snapshot, doc, asset, reference, owner, index, created):
-        node_id = uuid5(UUID(str(doc.id)), f'material-node:{reference.assetId}')
+        node_id = uuid5(doc.id, f'material-node:{reference.assetId}')
         if any(item.id == node_id for item in snapshot.canvasItems):
             return node_id
         width, height = media_card_size(asset.kind, asset.metadata.width, asset.metadata.height, 280, 200)
@@ -780,10 +729,11 @@ class CharacterWorkshop:
 
     def update_run(self, pid, eid, rid, **changes):
         def edit(data):
-            value = data.model_dump(mode='json')
-            row = next(r for r in value['runs'] if r['id'] == str(rid))
-            row.update(changes)
-            return value, None
+            runs = list(data.runs)
+            run_id = UUID(str(rid))
+            index = next(i for i, run in enumerate(runs) if run.id == run_id)
+            runs[index] = WorkshopRun.model_validate({**dict(runs[index]), **changes})
+            return {**dict(data), 'runs': runs}, None
         return self._edit_execution(pid, eid, edit)
 
     def stage(self, pid, doc, file, key, sources=(), *, source_item_id=None):
@@ -979,21 +929,15 @@ class CharacterWorkshop:
                               dict(type='image_url', image_url=dict(url=image_url))])
         return windows, observed
 
-    async def visible_speech_frames(self, clip, parts, limits, available, info=None, *, candidates=None):
-        if available < 1:
-            return []
+    async def visible_speech_frames(self, clip, parts, limits, available, info, *, candidates=None):
         remaining_bytes = limits['requestBytes'] - len(json.dumps(parts).encode()) - 16384
         if remaining_bytes <= 0:
             return []
-        try:
-            info = info or await asyncio.to_thread(media.facts, clip)
-            if candidates is not None:
-                sheets = await asyncio.to_thread(media.timestamped_candidate_frames, clip, info, candidates, min(available, 6))
-            else:
-                legacy_sheets = await asyncio.to_thread(media.timestamped_frame_sequence, clip, info, min(available, 6))
-                sheets = [(jpeg, times, ()) for jpeg, times in legacy_sheets]
-        except (OSError, ProjectError):
-            return []
+        if candidates is not None:
+            sheets = await asyncio.to_thread(media.timestamped_candidate_frames, clip, info, candidates, min(available, 6))
+        else:
+            legacy_sheets = await asyncio.to_thread(media.timestamped_frame_sequence, clip, info, min(available, 6))
+            sheets = [(jpeg, times, ()) for jpeg, times in legacy_sheets]
         observed, additions = [], []
         for number, (jpeg, times, groups) in enumerate(sheets, 1):
             url = 'data:image/jpeg;base64,' + base64.b64encode(jpeg).decode()
@@ -1089,8 +1033,8 @@ class CharacterWorkshop:
         return prompts
 
     @staticmethod
-    def visual_evidence(clip, analysis_parts, limit, *, motion_views=(), events=()):
-        info = media.facts(clip)
+    def visual_evidence(clip, analysis_parts, limit, *, motion_views=(), events=(), info=None):
+        info = info or media.facts(clip)
         jpeg, times = media.timestamped_frame_sheet(clip, info)
         parts = [dict(type='text', text='Source in row order, seconds: ' + ', '.join(f'{t:.3f}' for t in times)),
                  dict(type='image_url', image_url=dict(url='data:image/jpeg;base64,' + base64.b64encode(jpeg).decode()))]
@@ -1286,6 +1230,111 @@ class CharacterWorkshop:
             _REQUEST.reset(token)
             _ACTOR.reset(actor_token)
 
+    def anchor_frame(self, doc, segment, time, identity):
+        pid = doc.projectId
+        for mark in (a for b in segment.bindings for a in b.anchors if a.decodedTime == time):
+            try:
+                stream, asset = self.assets.open_media(pid, mark.frame.assetId)
+                with stream:
+                    reusable = (asset.name == 'anchor.png' and asset.provenance.editorDocumentId == doc.id
+                                and asset.provenance.sources == (doc.data.source,) and asset_ref(asset) == mark.frame)
+            except (OSError, ProjectError):
+                continue
+            if reusable:
+                return (mark.decodedTime, mark.frame)
+        with media.workspace() as folder:
+            path, frame = folder / 'source.mp4', folder / 'anchor.png'
+            self.copy(pid, doc.data.source, path)
+            info = self.source_facts(doc.data.source, path)
+            decoded = media.frame(path, time, frame, start=segment.start, end=segment.end, info=info)
+            if not segment.start <= decoded < segment.end:
+                error('workshop_binding')
+            ref = self.stage(pid, doc, frame, identity, (doc.data.source,))
+            return (decoded, ref)
+
+    def edit_anchor(self, doc, value, identity, session):
+        name = value['action']
+        current = next((s for s in doc.data.segments if str(s.id) == value['segmentId']), None)
+        if not current:
+            error('workshop_conflict')
+        segment = current.model_dump(mode='json')
+        data = {**dict(doc.data), 'segments': [segment if s is current else s for s in doc.data.segments]}
+        bindings = segment['bindings']
+        if name == 'anchor':
+            binding = next((b for b in bindings if b['id'] == value.get('bindingId')), None)
+            if value.get('bindingId') and binding is None:
+                error('workshop_conflict')
+            if not segment['start'] <= value['time'] < segment['end']:
+                error('workshop_binding')
+            source_name = (value.get('sourceName') or '').strip()
+            named = 'sourceName' in value
+            if binding is None and source_name:
+                binding = next((b for b in bindings if b.get('name') == source_name), None)
+            if binding and named and binding['characterId'] != value['characterId']:
+                error('workshop_binding_conflict')
+            if binding and len(binding['anchors']) >= 20:
+                error('workshop_anchor_limit')
+            label = None if binding else next_source_label(bindings, value.get('sourceLabel'))
+            decoded, ref = self.anchor_frame(doc, current, value['time'], identity)
+            entry = dict(id=str(identity), time=value['time'], decodedTime=decoded, frame=ref, **value['box'])
+            if binding:
+                binding['characterId'] = value['characterId']
+                binding['anchors'].append(entry)
+            else:
+                bindings.append(dict(id=str(uuid5(identity, 'object')), label=label, name=source_name,
+                    characterId=value['characterId'], anchors=[entry]))
+            invalidate_placement(segment)
+            data['export'] = None
+            return self.save(doc, data, identity=identity, session=session)
+
+        match = next(((b, a) for b in bindings for a in b['anchors'] if a['id'] == value['anchorId']), None)
+        if not match:
+            error('workshop_conflict')
+        binding, anchor = match
+        if name == 'deleteAnchor':
+            binding['anchors'].remove(anchor)
+            if not binding['anchors']:
+                bindings.remove(binding)
+        elif name == 'anchorBox':
+            box = value['box']
+            x = min(max(float(box['x']), 0.0), 0.99)
+            y = min(max(float(box['y']), 0.0), 0.99)
+            anchor.update(x=x, y=y,
+                          width=min(max(float(box['width']), 0.01), 1 - x),
+                          height=min(max(float(box['height']), 0.01), 1 - y))
+            invalidate_placement(segment)
+        else:
+            source = binding
+            source_name = value['sourceName'].strip()
+            destination = next((b for b in bindings if b['id'] == value.get('bindingId')), None)
+            if value.get('bindingId') and destination is None:
+                error('workshop_conflict')
+            if destination is None and source_name:
+                destination = next((b for b in bindings if b.get('name') == source_name), None)
+            if destination is source or (destination is None and source.get('name', '') == source_name):
+                return self.save(doc, data, identity=identity, session=session)
+            if destination is not None:
+                if destination['characterId'] != source['characterId']:
+                    error('workshop_binding_conflict')
+                if len(destination['anchors']) >= 20:
+                    error('workshop_anchor_limit')
+            if destination is None and len(source['anchors']) == 1:
+                source['name'] = source_name
+            else:
+                if destination is None:
+                    destination = dict(id=str(uuid5(identity, 'object')), label=next_source_label(bindings),
+                                       name=source_name, characterId=source['characterId'], anchors=[])
+                    bindings.append(destination)
+                source['anchors'].remove(anchor)
+                destination['anchors'].append(anchor)
+                destination['anchors'].sort(key=lambda a: a['time'])
+                if not source['anchors']:
+                    bindings.remove(source)
+                invalidate_placement(segment)
+        if name != 'deleteAnchor':
+            data['export'] = None
+        return self.save(doc, data, identity=identity, session=session)
+
     async def _action(self, pid, eid, value, session=None):
         identity = UUID(str(value['operationId']))
         doc = await retry_storage_lock(self.get, pid, eid)
@@ -1330,7 +1379,6 @@ class CharacterWorkshop:
                 and (s.bindings, s.start, s.end) != (previous[s.id].bindings, previous[s.id].start, previous[s.id].end) else s
                 for s in incoming.segments)})
             return await asyncio.to_thread(self.save, doc, incoming, identity=identity, session=session)
-        data = doc.data.model_dump(mode='json')
         if name == 'cancel':
             ids = {str(r) for r in value.get('runIds', ())} | ({str(value['runId'])} if value.get('runId') else set())
             if not ids.issubset({str(r.id) for r in doc.data.runs}):
@@ -1376,7 +1424,7 @@ class CharacterWorkshop:
                 error('workshop_run_missing')
             if run.result in doc.data.publishedPreviews:
                 return doc
-            data['publishedPreviews'] = (*doc.data.publishedPreviews, run.result)
+            data = {**dict(doc.data), 'publishedPreviews': (*doc.data.publishedPreviews, run.result)}
             return await asyncio.to_thread(self.save, doc, data, identity=identity, session=session)
         if name == 'detect':
             if not doc.data.source:
@@ -1391,122 +1439,14 @@ class CharacterWorkshop:
                         maximum = self.segment_limit(input_rules(config))
                     info, segments = media.detect(path, float(value.get('threshold', 3)), maximum)
                     self.remember_source_facts(doc.data.source, info)
+                    data = dict(doc.data)
                     data.update({k: info[k] for k in ('duration', 'fps', 'width', 'height')})
                     data['segments'] = [dict(id=str(uuid5(identity, str(i))), **s) for i, s in enumerate(segments)]
                     data['export'] = None
                     return self.save(doc, data, identity=identity, session=session)
             return await asyncio.to_thread(detect)
-        if name == 'deleteAnchor':
-            segment = next((s for s in data['segments'] if s['id'] == value['segmentId']), None)
-            binding = next((b for b in (segment or {}).get('bindings', ())
-                            if any(a['id'] == value['anchorId'] for a in b['anchors'])), None)
-            if binding is None:
-                error('workshop_conflict')
-            binding['anchors'] = [a for a in binding['anchors'] if a['id'] != value['anchorId']]
-            if not binding['anchors']:
-                segment['bindings'].remove(binding)
-            return await asyncio.to_thread(self.save, doc, data, identity=identity, session=session)
-        if name == 'anchorBox':
-            segment = next((s for s in data['segments'] if s['id'] == value['segmentId']), None)
-            anchor = next((a for b in (segment or {}).get('bindings', ())
-                           for a in b['anchors'] if a['id'] == value['anchorId']), None)
-            if not anchor:
-                error('workshop_conflict')
-            box = value['box']
-            x = min(max(float(box['x']), 0.0), 0.99)
-            y = min(max(float(box['y']), 0.0), 0.99)
-            anchor.update(x=x, y=y,
-                          width=min(max(float(box['width']), 0.01), 1 - x),
-                          height=min(max(float(box['height']), 0.01), 1 - y))
-            invalidate_placement(segment)
-            data['export'] = None
-            return await asyncio.to_thread(self.save, doc, data, identity=identity, session=session)
-        if name == 'nameAnchor':
-            segment = next((s for s in data['segments'] if s['id'] == value['segmentId']), None)
-            bindings = (segment or {}).get('bindings', [])
-            source = next((b for b in bindings if any(a['id'] == value['anchorId'] for a in b['anchors'])), None)
-            if source is None:
-                error('workshop_conflict')
-            source_name = value['sourceName'].strip()
-            destination = next((b for b in bindings if b['id'] == value.get('bindingId')), None)
-            if value.get('bindingId') and destination is None:
-                error('workshop_conflict')
-            if destination is None and source_name:
-                destination = next((b for b in bindings if b.get('name') == source_name), None)
-            if destination is source or (destination is None and source.get('name', '') == source_name):
-                return await asyncio.to_thread(self.save, doc, data, identity=identity, session=session)
-            if destination is not None:
-                if destination['characterId'] != source['characterId']:
-                    error('workshop_binding_conflict')
-                if len(destination['anchors']) >= 20:
-                    error('workshop_anchor_limit')
-            if destination is None and len(source['anchors']) == 1:
-                source['name'] = source_name
-            else:
-                anchor = next(a for a in source['anchors'] if a['id'] == value['anchorId'])
-                if destination is None:
-                    destination = dict(id=str(uuid5(identity, 'object')), label=next_source_label(bindings),
-                                       name=source_name, characterId=source['characterId'], anchors=[])
-                    bindings.append(destination)
-                source['anchors'].remove(anchor)
-                destination['anchors'].append(anchor)
-                destination['anchors'].sort(key=lambda a: a['time'])
-                if not source['anchors']:
-                    bindings.remove(source)
-                invalidate_placement(segment)
-            data['export'] = None
-            return await asyncio.to_thread(self.save, doc, data, identity=identity, session=session)
-        if name == 'anchor':
-            segment = next(s for s in data['segments'] if s['id'] == value['segmentId'])
-            bindings = segment['bindings']
-            binding = next((b for b in bindings if b['id'] == value.get('bindingId')), None)
-            if value.get('bindingId') and binding is None:
-                error('workshop_conflict')
-            if not segment['start'] <= value['time'] < segment['end']:
-                error('workshop_binding')
-            source_name = (value.get('sourceName') or '').strip()
-            named = 'sourceName' in value
-            if binding is None and source_name:
-                binding = next((b for b in bindings if b.get('name') == source_name), None)
-            if binding and named and binding['characterId'] != value['characterId']:
-                error('workshop_binding_conflict')
-            if binding and len(binding['anchors']) >= 20:
-                error('workshop_anchor_limit')
-            label = None if binding else next_source_label(bindings, value.get('sourceLabel'))
-            def save_anchor(decoded, ref):
-                entry = dict(id=str(identity), time=value['time'], decodedTime=decoded, frame=ref, **value['box'])
-                if binding:
-                    binding['characterId'] = value['characterId']
-                    binding['anchors'].append(entry)
-                else:
-                    bindings.append(dict(id=str(uuid5(identity, 'object')), label=label, name=source_name,
-                        characterId=value['characterId'], anchors=[entry]))
-                invalidate_placement(segment)
-                data['export'] = None
-                return self.save(doc, data, identity=identity, session=session)
-
-            def anchor():
-                current = next(s for s in doc.data.segments if str(s.id) == segment['id'])
-                for mark in (a for b in current.bindings for a in b.anchors if a.decodedTime == value['time']):
-                    try:
-                        stream, asset = self.assets.open_media(pid, mark.frame.assetId)
-                        with stream:
-                            reusable = (asset.name == 'anchor.png' and asset.provenance.editorDocumentId == doc.id
-                                        and asset.provenance.sources == (doc.data.source,) and asset_ref(asset) == mark.frame)
-                    except (OSError, ProjectError):
-                        continue
-                    if reusable:
-                        return save_anchor(mark.decodedTime, mark.frame)
-                with media.workspace() as folder:
-                    path, frame = folder / 'source.mp4', folder / 'anchor.png'
-                    self.copy(pid, doc.data.source, path)
-                    info = self.source_facts(doc.data.source, path)
-                    decoded = media.frame(path, value['time'], frame, start=segment['start'], end=segment['end'], info=info)
-                    if not segment['start'] <= decoded < segment['end']:
-                        error('workshop_binding')
-                    ref = self.stage(pid, doc, frame, identity, (doc.data.source,))
-                    return save_anchor(decoded, ref)
-            return await asyncio.to_thread(anchor)
+        if name in {'anchor', 'deleteAnchor', 'anchorBox', 'nameAnchor'}:
+            return await asyncio.to_thread(self.edit_anchor, doc, value, identity, session)
         if name in {'generate', 'generateBatch', 'frame', 'prompt'}:
             def validate_source():
                 if not doc.data.source:
@@ -1519,6 +1459,7 @@ class CharacterWorkshop:
                     if any(s.end > info['duration'] + 1e-8 for s in doc.data.segments):
                         error('workshop_conflict')
             await asyncio.to_thread(validate_source)
+            data = doc.data.model_dump(mode='json')
             segments = {str(s.id): s for s in doc.data.segments}
             segment_ids = value['segmentIds'] if name == 'generateBatch' else [value['segmentId']]
             kind = {'generate':'video', 'generateBatch':'video', 'frame':'frame', 'prompt':'prompt'}[name]
@@ -1644,7 +1585,8 @@ class CharacterWorkshop:
                         r.id != row.id and r.segmentId == row.segmentId and r.status in ACTIVE_WORKSHOP_RUNS
                         for r in doc.data.runs):
                     error('workshop_active')
-                pending = next(r for r in data['runs'] if r['id'] == value['runId'])
+                pending = dict(row)
+                data = {**dict(doc.data), 'runs': [pending if r is row else r for r in doc.data.runs]}
                 reuse_analysis = not row.prompt and row.analysis and row.error in {'workshop_prompt_write', 'workshop_prompt_harness'}
                 pending.update(status='queued', error=row.error if reuse_analysis else None)
                 if restart_harness_analysis and doc.data.followHarnessModel and value.get('assistantModel'):
@@ -1669,6 +1611,7 @@ class CharacterWorkshop:
                 error('workshop_conflict')
             if name == 'adopt' and binding_identity(run.segment.bindings) != binding_identity(segment.bindings):
                 error('workshop_conflict')
+            data = doc.data.model_dump(mode='json')
             placement = next(s for s in data['segments'] if s['id'] == value['segmentId'])
             placement['intent'] = 'replace'
             placement['adoptedRunId'] = str(run.id) if name == 'adopt' else None
@@ -1980,11 +1923,14 @@ class CharacterWorkshop:
                 error('workshop_analysis')
             return decoded
         observed_times = []
+        anchor_frames = {}
         for binding in row.segment.bindings:
             anchors = []
             for anchor in binding.anchors:
-                path = folder / f'{anchor.id}.png'
-                decoded = await segment_frame(anchor.decodedTime, path)
+                if anchor.decodedTime not in anchor_frames:
+                    path = folder / f'{anchor.id}.png'
+                    anchor_frames[anchor.decodedTime] = await segment_frame(anchor.decodedTime, path), path
+                decoded, path = anchor_frames[anchor.decodedTime]
                 observed_times.append(decoded)
                 image = Image.open(path).convert('RGB')
                 w, h = image.size
@@ -1996,10 +1942,8 @@ class CharacterWorkshop:
                 if video_analysis:
                     parts.append(dict(type='text', text=(
                         f'Marked source person {binding.label}, anchor {anchor.id}, at clip time {clip_time(decoded):.6f}s.')))
-                for picture in ((marked,) if video_analysis else (image, marked, image.crop(box))):
-                    picture.thumbnail((1024, 1024))
-                    buffer = BytesIO(); picture.save(buffer, 'JPEG')
-                    parts.append(dict(type='image_url', image_url=dict(url='data:image/jpeg;base64,'+base64.b64encode(buffer.getvalue()).decode())))
+                pictures = (marked,) if video_analysis else (image, marked, image.crop(box))
+                parts.extend(image_part(picture, max_edge=1024, quality=75) for picture in pictures)
                 anchors.append(dict(id=str(anchor.id), sourceTime=decoded,
                                     inputTime=0 if keyframe else self.reference_time(row, decoded, offset if reference_analysis else None)))
             target = next(c for c in row.characters if c.id == binding.characterId)
@@ -2013,6 +1957,7 @@ class CharacterWorkshop:
         sample_times = [] if video_analysis or keyframe else sample_times[:remaining]
         sampled = []
         sequence_times = []
+        sequence_info = segment_info
 
         async def add_sheet(description, start=0, end=None):
             jpeg, times = await asyncio.to_thread(media.timestamped_frame_sheet, segment_path, sequence_info, start, end)
@@ -2039,20 +1984,18 @@ class CharacterWorkshop:
             observed_times.append(decoded)
             ref = await asyncio.to_thread(self.stage, doc.projectId, doc, path, row.id, (row.source,))
             sampled.append(ref)
-            image = Image.open(path).convert('RGB'); image.thumbnail((768,768))
-            buffer = BytesIO(); image.save(buffer, 'JPEG')
             parts.append(dict(type='text', text=f'Sampled source frame at original time {decoded:.9f}s.'))
-            parts.append(dict(type='image_url', image_url=dict(url='data:image/jpeg;base64,'+base64.b64encode(buffer.getvalue()).decode())))
+            with Image.open(path) as image:
+                parts.append(image_part(image, max_edge=768, quality=75))
         if not video_analysis:
             await asyncio.to_thread(self.update_run, doc.projectId, doc.id, row.id, analysisFrames=[r.model_dump(mode='json') for r in sampled])
         for index, ref in enumerate(references, 1):
             path = folder / f'{ref.assetId}.png'
             await asyncio.to_thread(self.copy, doc.projectId, ref, path)
-            image = Image.open(path).convert('RGB'); image.thumbnail((768,768))
-            buffer = BytesIO(); image.save(buffer, 'JPEG')
             if video_analysis:
                 parts.append(dict(type='text', text=f'Target appearance reference picture {index}.'))
-            parts.append(dict(type='image_url', image_url=dict(url='data:image/jpeg;base64,'+base64.b64encode(buffer.getvalue()).decode())))
+            with Image.open(path) as image:
+                parts.append(image_part(image, max_edge=768, quality=75))
         prompt_mappings = mappings
         if video_analysis:
             prompt_mappings = [dict(mapping, anchors=[
@@ -2067,13 +2010,16 @@ class CharacterWorkshop:
             available = remaining - (1 + review_limit if sampled_sequence else 0)
             if overlap_dialogue:
                 audio_candidates = await self.audio_speech_intervals(row, segment_path, clip_seconds)
-                if audio_candidates:
-                    speech_frames = await self.visible_speech_frames(segment_path, parts, analyzer_rules, available,
-                        sequence_info if sampled_sequence else None,
-                        candidates=audio_candidates if candidate_frames else None)
+                if audio_candidates and available > 0:
+                    try:
+                        sequence_info = sequence_info or await asyncio.to_thread(media.facts, segment_path)
+                        speech_frames = await self.visible_speech_frames(segment_path, parts, analyzer_rules, available,
+                            sequence_info, candidates=audio_candidates if candidate_frames else None)
+                    except (OSError, ProjectError):
+                        speech_frames = []
             else:
                 dialogue_windows, observed_dialogue = await self.dialogue_inputs(row, segment_path, clip_seconds, parts,
-                    analyzer_rules, available, sampled=sampled_sequence, info=sequence_info if sampled_sequence else None)
+                    analyzer_rules, available, sampled=sampled_sequence, info=sequence_info)
                 if checked_dialogue and dialogue_windows:
                     heard_audio = await self.dialogue_audio(config, segment_path, folder, parts, analyzer_rules)
         source_inputs = (
@@ -2397,7 +2343,9 @@ class CharacterWorkshop:
             'Separately describe targetDescription from the assigned target images: '
             + {'whole': 'face, hair, physique, clothing and accessories',
                'face': 'only facial features and skin inside the face; exclude hair, hairline, ears, head outline, clothing and body',
-               'head': 'only the head above the neck, including face, ears, hair and hairstyle; exclude neck, clothing and body'}[row.replacementScope] +
+               'head': 'face, ears and all hair from roots to tips, including strands over the neck, shoulders or clothing. '
+                       'Compare visible source and target hair endpoints. Record original hair extent in sourceDescription '
+                       'and target hair length and silhouette in targetDescription. Exclude neck, clothing and body themselves'}[row.replacementScope] +
             '; ignore decorative graphics and text. Do not use names as appearance descriptions. '
             + ('Use compact target appearance details for regions visible anywhere in the source clip. '
                'If a face becomes visible later, describe distinguishable facial features from the target reference even when the face is hidden at the start. '
@@ -2744,7 +2692,7 @@ class CharacterWorkshop:
                 speakers = [{**mapping, 'sourceDescription': obj.get('sourceDescription', '')}
                             for mapping, obj in zip(mappings, objects)]
                 visible_turns, dialogue = await check_dialogue(
-                    segment_path, audio_candidates, visible_turns, speakers, complete, analyzer_rules)
+                    segment_path, audio_candidates, visible_turns, speakers, complete, analyzer_rules, info=sequence_info)
             else:
                 dialogue = intersect_dialogue_timeline(audio_candidates, visible_turns)
             if audio_candidates:
@@ -2810,7 +2758,7 @@ class CharacterWorkshop:
             evidence = []
             if harness_video:
                 evidence = await asyncio.to_thread(self.visual_evidence, segment_path, parts, analyzer_rules['maxImages'],
-                                                   motion_views=motion_views, events=scene_milestones)
+                                                   motion_views=motion_views, events=scene_milestones, info=sequence_info)
             trace = {}
             prompt = await self.write_prompt_directions(row, 'h3', dict(draft=prompt,
                 trace=trace, targetCount=len({obj['targetCharacterId'] for obj in objects}),
@@ -3231,97 +3179,85 @@ class CharacterWorkshop:
         self.discard_candidates(data, {str(rid)})
         return self.save(doc, data, identity=identity, session=session)
 
-    def export_clips(self, doc, segment_ids, identity, session, *, source_only=False, language=None):
-        """Publish the chosen clips as plain canvas videos.
-
-        The nodes are material assets only: their provenance carries no canvas
-        item, so the canvas draws no line back to the workshop.
-        """
-        from opendirector.domain.creation.canvas import VideoCanvasItem
+    def render_segments(self, doc, segments, identity, *, owner=None, source_only=False):
         data = doc.data
-        if not data.source:
+        if not data.source or not segments:
             error('workshop_no_segments')
-        chosen = [s for s in data.segments if not segment_ids or str(s.id) in segment_ids]
-        if not chosen:
-            error('workshop_no_segments')
-        snapshot = self.projects.snapshot(doc.projectId)
-        owner = workshop_owner(snapshot, doc.id)
-        source_name = next((a.name for a in snapshot.assets if a.id == data.source.assetId), 'Video')
-        numbers = {segment.id: index for index, segment in enumerate(data.segments, 1)}
-        items = []
+        outputs = []
         with media.workspace() as folder:
-            source = folder/'source.mp4'
+            source = folder / 'source.mp4'
             self.copy(doc.projectId, data.source, source)
-            for index, segment in enumerate(chosen):
-                number = numbers[segment.id]
+            for index, segment in enumerate(segments):
                 if source_only:
-                    output = folder/f'source-clip-{number:02d}.mp4'
+                    output = folder / f'source-clip-{data.segments.index(segment)+1:02d}.mp4'
                     media.extract_segment(source, segment.start, segment.end, output,
                                           info=self.source_facts(data.source, source), include_audio=True)
                     refs = [data.source]
-                    title = f'{Path(source_name).stem[:244]} · {number:02d}'
-                    node_key = f'source-clip-export:{segment.id}'
                 else:
-                    work = folder/f'clip-{index}'
+                    work = folder / f'clip-{index}'
                     work.mkdir()
                     pieces, refs = self.output_pieces(doc, segment, source, work)
-                    output = folder/f'character-replacement-{index+1:02d}.mp4'
+                    output = folder / f'character-replacement-{index+1:02d}.mp4'
                     media.compose(source, pieces, data.fps, data.width, data.height, output, work)
-                    title = export_title(owner, language, index + 1)
-                    node_key = f'clip-export:{segment.id}'
-                reference = self.stage(doc.projectId, doc, output, identity, tuple(dict.fromkeys(refs)))
-                asset = self.assets.get(doc.projectId, reference.assetId)
-                width, height = media_card_size('video', asset.metadata.width, asset.metadata.height, 352, 198)
-                y = ((owner.position.y + owner.height + 80) if owner else 80) + index * (height + 48)
-                items.append(VideoCanvasItem(
-                    id=uuid5(doc.id, node_key),
-                    projectId=doc.projectId, kind='video',
-                    title=title[:255],
-                    position=export_position(snapshot, owner, width, height, y),
-                    width=width, height=height, parentId=owner.parentId if owner else None,
-                    binding=dict(role='material', objectRef=reference)))
-        return self.save(doc, data.model_dump(mode='json'), identity=identity, session=session,
-                         extra_items=tuple(items))
+                outputs.append(self.stage(doc.projectId, doc, output, identity, tuple(dict.fromkeys(refs)),
+                                          source_item_id=owner.id if owner else None))
+        return tuple(outputs)
+
+    def export_clips(self, doc, segment_ids, identity, session, *, source_only=False, language=None):
+        from opendirector.domain.creation.canvas import VideoCanvasItem
+        data = doc.data
+        chosen = [s for s in data.segments if not segment_ids or str(s.id) in segment_ids]
+        snapshot = self.projects.snapshot(doc.projectId)
+        owner = workshop_owner(snapshot, doc.id)
+        outputs = self.render_segments(doc, chosen, identity, source_only=source_only)
+        if source_only:
+            source_name = next((a.name for a in snapshot.assets if a.id == data.source.assetId), 'Video')
+        items = []
+        for index, (segment, reference) in enumerate(zip(chosen, outputs, strict=True)):
+            if source_only:
+                title = f'{Path(source_name).stem[:244]} · {data.segments.index(segment)+1:02d}'
+                node_key = f'source-clip-export:{segment.id}'
+            else:
+                title = export_title(owner, language, index + 1)
+                node_key = f'clip-export:{segment.id}'
+            asset = self.assets.get(doc.projectId, reference.assetId)
+            width, height = media_card_size('video', asset.metadata.width, asset.metadata.height, 352, 198)
+            y = ((owner.position.y + owner.height + 80) if owner else 80) + index * (height + 48)
+            items.append(VideoCanvasItem(
+                id=uuid5(doc.id, node_key), projectId=doc.projectId, kind='video', title=title[:255],
+                position=export_position(snapshot, owner, width, height, y),
+                width=width, height=height, parentId=owner.parentId if owner else None,
+                binding=dict(role='material', objectRef=reference)))
+        return self.save(doc, data, identity=identity, session=session, extra_items=tuple(items))
 
     def export_timeline(self, doc, identity, session, *, language=None):
         """Publish the result track as one timeline node, split state preserved."""
         from opendirector.domain.creation.editors import TimelineDocument, TimelineResource, TimelineTrack, TimelineClip
         from opendirector.domain.creation.canvas import TimelineCanvasItem
         data = doc.data
-        if not data.segments or not data.source:
-            error('workshop_no_segments')
         snapshot = self.projects.snapshot(doc.projectId)
         owner = workshop_owner(snapshot, doc.id)
-        timeline_id = uuid5(UUID(str(doc.id)), 'timeline-document')
-        node_id = uuid5(UUID(str(doc.id)), 'timeline-node')
+        timeline_id = uuid5(doc.id, 'timeline-document')
+        node_id = uuid5(doc.id, 'timeline-node')
         resources, clips = [], []
-        with media.workspace() as folder:
-            source = folder/'source.mp4'
-            self.copy(doc.projectId, data.source, source)
-            for index, segment in enumerate(data.segments):
-                work = folder/f'clip-{index}'
-                work.mkdir()
-                pieces, refs = self.output_pieces(doc, segment, source, work)
-                output = folder/f'character-replacement-{index+1:02d}.mp4'
-                media.compose(source, pieces, data.fps, data.width, data.height, output, work)
-                reference = self.stage(doc.projectId, doc, output, identity, tuple(dict.fromkeys(refs)),
-                                       source_item_id=owner.id if owner else None)
-                asset = self.assets.get(doc.projectId, reference.assetId)
-                span = round(segment.end - segment.start, 3)
-                available = asset.metadata.durationSeconds
-                seconds = span if available is None else round(min(span, available), 3)
-                resource = TimelineResource(asset=reference, title=asset.name, durationSeconds=seconds)
-                resources.append(resource)
-                clips.append(TimelineClip(id=str(uuid5(UUID(str(doc.id)), f'timeline-clip-{index}')),
-                                          resource=resource, start=None, inPoint=0, outPoint=seconds,
-                                          speed=1, volume=1, muted=False))
-        track = TimelineTrack(id=str(uuid5(UUID(str(doc.id)), 'timeline-track')), kind='visual',
+        outputs = self.render_segments(doc, data.segments, identity, owner=owner)
+        for index, (segment, reference) in enumerate(zip(data.segments, outputs, strict=True)):
+            asset = self.assets.get(doc.projectId, reference.assetId)
+            span = round(segment.end - segment.start, 3)
+            available = asset.metadata.durationSeconds
+            seconds = span if available is None else round(min(span, available), 3)
+            resource = TimelineResource(asset=reference, title=asset.name, durationSeconds=seconds)
+            resources.append(resource)
+            clips.append(TimelineClip(id=str(uuid5(doc.id, f'timeline-clip-{index}')),
+                                      resource=resource, start=None, inPoint=0, outPoint=seconds,
+                                      speed=1, volume=1, muted=False))
+        track = TimelineTrack(id=str(uuid5(doc.id, 'timeline-track')), kind='visual',
                               title=(owner.title if owner else None) or ('时间线' if language == 'zh' else 'Timeline'), muted=False, clips=tuple(clips))
         timeline = TimelineDocument(
             id=timeline_id, projectId=doc.projectId, kind='timeline',
             data=dict(fps=int(data.fps), width=data.width, height=data.height,
                       tracks=(track,), importedAssets=tuple(resources)),
-            inputConnections=({'id': uuid5(UUID(str(doc.id)), 'timeline-connection'),
+            inputConnections=({'id': uuid5(doc.id, 'timeline-connection'),
                                'sourceId': owner.id,
                                'slotId': clips[0].id, 'asset': clips[0].resource.asset},) if owner else ())
         width, height = 352, 198
@@ -3332,25 +3268,13 @@ class CharacterWorkshop:
             position=export_position(snapshot, owner, width, height, y),
             width=width, height=height, parentId=owner.parentId if owner else None,
             binding=dict(role='editor', objectRef=dict(id=timeline_id, kind='timeline')))
-        return self.save(doc, data.model_dump(mode='json'), identity=identity, session=session,
+        return self.save(doc, data, identity=identity, session=session,
                          extra_documents=(timeline,), extra_items=(node,))
 
     def export_segments(self, doc, identity, session):
-        data = doc.data
-        if not data.segments or not data.source:
-            error('workshop_no_segments')
         owner = workshop_owner(self.projects.snapshot(doc.projectId), doc.id)
-        with media.workspace() as folder:
-            source = folder/'source.mp4'
-            self.copy(doc.projectId, data.source, source)
-            outputs = []
-            for index,segment in enumerate(data.segments):
-                work=folder/f'clip-{index}';work.mkdir()
-                pieces,refs=self.output_pieces(doc,segment,source,work)
-                output = folder/f'character-replacement-{index+1:02d}.mp4'
-                media.compose(source,pieces,data.fps,data.width,data.height,output,work)
-                outputs.append(self.stage(doc.projectId,doc,output,identity,tuple(dict.fromkeys(refs)),source_item_id=owner.id if owner else None))
-            return self.save(doc,data,identity=identity,session=session,publish_outputs=tuple(outputs))
+        outputs = self.render_segments(doc, doc.data.segments, identity, owner=owner)
+        return self.save(doc, doc.data, identity=identity, session=session, publish_outputs=outputs)
 
     def output_pieces(self,doc,segment,source,folder):
         pieces,refs=[],[doc.data.source]
@@ -3387,7 +3311,7 @@ class CharacterWorkshop:
             media.compose(source, clips, data.fps, data.width, data.height, output, folder)
             ref = self.stage(doc.projectId, doc, output, identity, tuple(dict.fromkeys(refs)),
                              source_item_id=owner.id if owner else None)
-            value = data.model_dump(mode='json'); value['export'] = ref
+            value = {**dict(data), 'export': ref}
             return self.save(doc, value, identity=identity, session=session, publish_output=ref if publish else None)
 
     async def close(self):

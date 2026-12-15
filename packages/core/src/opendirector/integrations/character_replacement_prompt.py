@@ -57,17 +57,27 @@ def untimed_motion_prose(description):
     return ' '.join(_PROSE_TIMES.sub('', description).split())
 
 
+_HEAD_EDIT = {
+    'zh': '只替换选中人物的头部，包括脸、耳朵和从发根到发尾的全部头发，含垂到颈部、肩背或衣物上的发束。'
+          '全程匹配目标发长和轮廓。目标发型更短时，去掉耳后、后颈和肩上多余的原发，自然补全露出的原颈部、衣领和背景。',
+    'en': 'Replace only the selected person’s head, including face, ears and all hair from roots to tips, '
+          'even strands over the neck, shoulders, back or clothing. Match the target hair length and outline throughout. '
+          'For shorter styles remove excess source hair behind the ears, at the nape and on the shoulders, '
+          'naturally revealing the original neck, collar and background.',
+}
+
+
 def replacement_boundary(scope, language):
     """The region constraint applies even when a user edits the prompt."""
     if scope == 'whole':
         return ''
     if language == 'zh':
         area = ('只替换选中人物的脸部，保留原发型、发际线、耳朵和头部外轮廓。' if scope == 'face'
-                else '只替换选中人物脖子以上的头部，包括脸、耳朵、头发与发型。')
+                else _HEAD_EDIT[language])
         return ('替换范围优先于其他提示和补充要求。' + area
                 + '保留原片的脖子、身体、服装、替换范围外的配饰和场景。匹配原有的头部姿态、视线、表情、动作、遮挡和光照，在边界自然融合。不要引入参考图中超出替换范围的外观。')
     area = ('Replace only the selected person’s face. Preserve the original hair, hairline, ears and outer head silhouette.' if scope == 'face'
-            else 'Replace only the selected person’s head above the neck, including face, ears, hair and hairstyle.')
+            else _HEAD_EDIT[language])
     return ('This replacement boundary takes priority over other instructions. ' + area
             + ' Preserve the original neck, body, clothing, accessories outside the edit region and scene. Match the original head pose, gaze, expressions, motion, occlusion and lighting, and blend naturally along the boundary. Do not import any appearance outside the edit region from the target pictures.')
 
@@ -128,14 +138,14 @@ def h3_preservation(boundary, rules, preview, language, *, diffuse_figures=False
                 'Use the picture only for identity and clothing. Retain scene lighting and texture.')
         return ' '.join((keep, LIP_MOTION_INSTRUCTIONS[language])) + preview_instruction(preview, language)
     if diffuse_figures:
-        keep = ('仅替换颈部以上的头部。沿用 <Video 1> 的脖子、身体、服饰、姿势、视线、神态、遮挡和接触关系。'
+        keep = ('沿用 <Video 1> 的脖子、身体、服饰、姿势、视线、神态、遮挡和接触关系。'
                 '保持原片速度、运镜、景深、现场光线、背景和其他人物。角色卡只提供头部身份，忽略图中文字与装饰。'
                 if language == 'zh' else
-                'Edit only the head above the neck. Keep the neck, body, clothing, accessories, pose, gaze, '
+                'Keep the neck, body, clothing, accessories, pose, gaze, '
                 'expression, occlusion and contact from <Video 1>. Preserve speed, camera, depth of field, '
                 'scene lighting, background and other people. Use only head identity from the pictures. '
                 'Ignore text and decorations.')
-        return ' '.join((keep, LIP_MOTION_INSTRUCTIONS[language])) + preview_instruction(preview, language)
+        return ' '.join((_HEAD_EDIT[language], keep, LIP_MOTION_INSTRUCTIONS[language])) + preview_instruction(preview, language)
     if language == 'zh':
         instruction = ('沿用 <Video 1> 的原速、人物走位、姿态、接触关系、运镜、光照、背景和未选人物。'
                        '以片段首帧为零点，按原片顺序衔接持续的小动作、停顿、动作交接和切镜。'
@@ -158,10 +168,10 @@ def h3_replacement_coverage(scope, language, *, diffuse_figures=False, compact_t
                 'view from first appearance, including reappearances. Leave all others unchanged.')
     if diffuse_figures:
         return ('从首次露面到片尾，每人始终原位呈现对应角色的脸、耳朵、发型、眼镜状态和头部配饰，'
-                '转身或遮挡后重现也一致。颈部及以下沿用原片。' if language == 'zh' else
+                '转身或遮挡后重现也一致。保留原颈部、身体和服装。' if language == 'zh' else
                 'From first visibility through the end, each person in place keeps the assigned face, ears, '
                 'hair, eyewear and head accessories, including turns and reappearances. Keep the original '
-                'footage from the neck down.')
+                'neck, body and clothes.')
     if language == 'zh':
         features = {'whole': '头发、发型、饰品和服装', 'head': '头发、发型和头部饰品'}.get(scope)
         face = '脸型和五官' if scope != 'face' else '替换范围内的五官和皮肤'

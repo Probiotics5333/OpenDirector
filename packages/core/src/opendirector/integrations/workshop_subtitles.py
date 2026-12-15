@@ -83,13 +83,13 @@ async def review_turn(clip, info, interval, turn, mappings, complete, limits):
     return None
 
 
-async def check_dialogue(clip, candidates, turns, mappings, complete, limits):
+async def check_dialogue(clip, candidates, turns, mappings, complete, limits, *, info=None):
     timeline = intersect_dialogue_timeline(candidates, turns)
     if not turns or not limits['maxImages']:
         return turns, timeline
     turns = list(turns)
     try:
-        info = await asyncio.to_thread(media.facts, clip)
+        info = info or await asyncio.to_thread(media.facts, clip)
         reviews = 0
         for start, end in candidates:
             matches = [t for t in turns if t['start'] < end and t['end'] > start]

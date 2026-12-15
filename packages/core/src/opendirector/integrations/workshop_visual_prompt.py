@@ -93,9 +93,12 @@ Retain identity through every turn and reappearance. Do not repeat portrait deta
     'headBoundary': """Head-only edit. Inspect just below each chin in the source frames. When visible,
 describe each person's existing shirt collar, neckwear, lapel or shoulder in the composition by its
 actual shape and color. Tie these unchanged details to the right subject even if just a sliver is seen.
-Carry these through head movement. Leave everything below the jaw from the source, including the
-neck and neckline. Never take any clothing or accessories below the jaw from a portrait card. If
-clothing is outside the crop, do not mention it or widen the shot.""",
+Keep the source neck and clothing through movement. Hair belongs to its wearer down to the tips.
+When hair length changes, specify where that subject's target hair ends in the composition. For a
+shorter cut describe what becomes visible behind the ears and along the nape or shoulders as the
+old strands disappear. Keep other people's hair and foreground occlusions intact. Never copy
+neckwear or clothing from the portrait card. If clothing is outside the crop, do not mention it
+or widen the shot.""",
     'openingGesture': """The very first frame contains an active gesture. Lead the opening beat with
 the exact pose ALREADY visible at frame zero. Specify screen side, hand height, direction, bent or
 extended arm and the opposite arm's distinct position where supported. Describe how it continues on
