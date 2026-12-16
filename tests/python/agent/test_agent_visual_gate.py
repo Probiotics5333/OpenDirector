@@ -466,5 +466,3 @@ def test_live_runtime_visual_input(runtime, tmp_path, bounded_runtime, request):
         snapshot = client.get(base).json()
         assert {item['id'] for item in snapshot['assets']} == set(assets.values())
         assert snapshot['jobs'] == []
-
-
