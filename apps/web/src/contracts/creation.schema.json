@@ -747,7 +747,8 @@
                   "jiuwenswarm",
                   "deepseek",
                   "pi",
-                  "antigravity"
+                  "antigravity",
+                  "workbuddy"
                 ],
                 "type": "string"
               },
@@ -23702,7 +23703,8 @@
                   "jiuwenswarm",
                   "deepseek",
                   "pi",
-                  "antigravity"
+                  "antigravity",
+                  "workbuddy"
                 ],
                 "type": "string"
               },

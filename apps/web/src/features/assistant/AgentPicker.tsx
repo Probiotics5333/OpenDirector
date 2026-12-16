@@ -57,7 +57,7 @@ export function AgentPicker({
     (item): item is RuntimeInfo & { id: Harness } =>
       item.group === "harness" && item.id !== "default",
   ).sort((a, b) => {
-    const order: Harness[] = ["opencode", "deepseek", "jiuwenswarm", "codex", "claude", "pi", "antigravity"];
+    const order: Harness[] = ["opencode", "deepseek", "jiuwenswarm", "codex", "claude", "pi", "antigravity", "workbuddy"];
     const rank = (id: Harness) => {
       const index = order.indexOf(id);
       return index < 0 ? order.length : index;
@@ -131,6 +131,8 @@ export function AgentPicker({
             ? "pi auth login <provider>"
           : setup === "antigravity"
             ? "agy"
+          : setup === "workbuddy"
+            ? "codebuddy"
           : "opencode";
   const setupLink =
     setup === "deepseek"
@@ -145,6 +147,8 @@ export function AgentPicker({
             ? "https://github.com/earendil-works/pi"
           : setup === "antigravity"
             ? "https://antigravity.google/docs/cli/"
+          : setup === "workbuddy"
+            ? "https://www.codebuddy.ai/docs/cli/quickstart"
           : "https://opencode.ai/docs/";
   const editingSpec = harnesses.find((item) => item.id === editing);
   const runtime = value.runtime ?? "default";
@@ -396,6 +400,9 @@ export function AgentPicker({
               )}
               {setupSpec.id === "antigravity" && (
                 <p>{t("assistant.agent.antigravityHint")}</p>
+              )}
+              {setupSpec.id === "workbuddy" && (
+                <p>{t("assistant.agent.workbuddyHint")}</p>
               )}
               {setupSpec.modelSource === "settings" && setupSpec.available ? (
                 <button

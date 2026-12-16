@@ -260,6 +260,8 @@ export const assistant = {
     "Antigravity 使用本机 agy 安装中的登录状态、模型、全局 Skill、插件与 MCP 服务。安装器会把 agy 放在 ~/.gemini/bin。在终端运行一次 agy 完成登录后重新检查。",
   "assistant.agent.piHint":
     "Pi 使用本机 pi 安装（~/.pi/agent）中的服务商、登录状态、扩展与 MCP 服务。执行 pi auth login 登录后重新检查。",
+  "assistant.agent.workbuddyHint":
+    "WorkBuddy Code 使用本机 codebuddy（或 cbc）安装中的登录状态与模型目录。可独立安装 npm CLI（npm install -g @tencent-ai/codebuddy-code），或使用 WorkBuddy 桌面应用内置的 CLI。在终端运行 codebuddy 后执行 /login 完成登录，再重新检查。",
   "assistant.agent.configureModel": "配置对话模型",
   "assistant.agent.installGuide": "查看安装指南 ↗",
   "assistant.agent.terminal": "在终端执行：",

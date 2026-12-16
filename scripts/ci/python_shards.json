@@ -37,7 +37,8 @@
       "tests/python/agent/test_pi_runtime.py",
       "tests/python/agent/test_skill_snapshot.py",
       "tests/python/providers/test_speech_transcription.py",
-      "tests/python/agent/test_wait_outcome.py"
+      "tests/python/agent/test_wait_outcome.py",
+      "tests/python/agent/test_workbuddy_runtime.py"
     ],
     "media": [
       "tests/python/creation/test_canvas_text_cli_http.py",

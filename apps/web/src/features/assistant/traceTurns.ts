@@ -15,6 +15,7 @@ export type ConversationTurn = {
 const RUNTIME_NAMES: Record<string, string> = {
   default: "OpenCode", opencode: "OpenCode", codex: "Codex", claude: "Claude Code",
   jiuwenswarm: "JiuwenSwarm", deepseek: "DeepSeek Harness", pi: "Pi", antigravity: "Antigravity",
+  workbuddy: "WorkBuddy Code",
 };
 
 export const traceRuntime = (runtime: string, traceEngine?: "pi") =>

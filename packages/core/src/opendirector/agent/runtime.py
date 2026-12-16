@@ -36,6 +36,7 @@ RUNTIMES = {
     'claude': RuntimeSpec(id='claude', label='Claude Code', group='harness', modelSource='cli', modelOverride=True, engine='claude'),
     'pi': RuntimeSpec(id='pi', label='Pi', group='harness', modelSource='cli', modelOverride=True, engine='pi'),
     'antigravity': RuntimeSpec(id='antigravity', label='Antigravity', group='harness', modelSource='cli', modelOverride=True, engine='antigravity'),
+    'workbuddy': RuntimeSpec(id='workbuddy', label='WorkBuddy Code', group='harness', modelSource='cli', modelOverride=True, engine='workbuddy'),
 }
 
 
@@ -137,7 +138,9 @@ async def runtime_readiness(engine: str) -> str:
     if engine == 'default':
         args, env = native.version_command(str(executable))
     else:
-        probe = ['login', 'status'] if engine == 'codex' else ['auth', 'status', '--json']
+        probe = (['login', 'status'] if engine == 'codex'
+                 else ['-p', '--max-turns', '0', '--output-format', 'json', '--no-session-persistence', 'ping'] if engine == 'workbuddy'
+                 else ['auth', 'status', '--json'])
         args = [str(executable), *probe]
         env = None
     try:
@@ -147,7 +150,7 @@ async def runtime_readiness(engine: str) -> str:
     except OSError:
         return 'unknown'
     try:
-        output, _ = await asyncio.wait_for(process.communicate(), 5)
+        output, _ = await asyncio.wait_for(process.communicate(), 10 if engine == 'workbuddy' else 5)
         if engine == 'default':
             return 'ready' if process.returncode == 0 and output.strip() else 'unknown'
         if engine == 'claude':
@@ -156,6 +159,11 @@ async def runtime_readiness(engine: str) -> str:
             except (ValueError, KeyError, TypeError):
                 return 'unknown'
             return 'ready' if logged_in is True else 'needs_login'
+        if engine == 'workbuddy':
+            text = output.decode('utf-8', 'replace')
+            if 'Authentication required' in text:
+                return 'needs_login'
+            return 'ready' if process.returncode == 0 else 'unknown'
         return 'ready' if process.returncode == 0 else 'needs_login'
     except TimeoutError:
         return 'unknown'

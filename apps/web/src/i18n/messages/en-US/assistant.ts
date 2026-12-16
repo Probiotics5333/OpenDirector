@@ -267,6 +267,8 @@ export const assistant = {
     "Antigravity uses the sign-in, models, global skills, plugins and MCP servers of the local agy installation. The installer puts agy in ~/.gemini/bin. Run agy once in a terminal to sign in, then check again.",
   "assistant.agent.piHint":
     "Pi uses the providers, sign-in, extensions and MCP servers of the local pi installation in ~/.pi/agent. Sign in with pi auth login, then check again.",
+  "assistant.agent.workbuddyHint":
+    "WorkBuddy Code uses the sign-in and model catalog of the local codebuddy (or cbc) installation. Install the standalone npm CLI with npm install -g @tencent-ai/codebuddy-code, or use the CLI bundled with the WorkBuddy desktop app. Run codebuddy in a terminal, sign in with /login, then check again.",
   "assistant.agent.configureModel": "Configure conversation model",
   "assistant.agent.installGuide": "Installation guide ↗",
   "assistant.agent.terminal": "Run in a terminal:",

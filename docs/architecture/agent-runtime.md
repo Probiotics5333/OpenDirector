@@ -16,6 +16,7 @@ Harness 指承担模型调用、工具执行和上下文管理的 Agent 执行�
 | DeepSeek Harness | dsh，优先 PATH，再查找常见 CLI 安装目录，以 acp profile 运行标准 JSON-RPC | CLI 原生 profile、模型目录与认证 |
 | Pi | pi，优先 PATH，再查找 `~/.pi/agent/bin`，每轮一个 `--mode json` 进程读取原生 JSONL 事件流 | 本机 `~/.pi` 的 provider 认证、设置与模型目录 |
 | Antigravity | agy，优先 PATH，再查找安装器使用的 `~/.gemini/bin`，每轮一个 `--input-format stream-json --output-format stream-json` 进程，提示从 stdin 输入 | 本机 agy 的账号登录、模型目录与全局设置 |
+| WorkBuddy Code | codebuddy/cbc，优先 PATH，再查找 WorkBuddy 桌面应用内置 CLI 目录与 npm 全局等常见 CLI 安装目录，每轮一个 `-p --input-format stream-json --output-format stream-json --replay-user-messages` 进程，提示以 stream-json 用户消息写入 stdin | CLI 原生认证与模型目录（含推理档位） |
 
 Default 与 OpenCode CLI 分别配置。外部 CLI 不读取 OpenDirector 保存的模型凭证。进程继承服务端环境，包括 PATH 和第三方 API 配置。
 
@@ -156,6 +157,7 @@ English summary: a Job created by an Agent `generation.submit` records `agentRun
 | 桌面版 Default | 内置 Pi 使用 read 和系统 Shell，Windows 使用 PowerShell，业务操作经 opendirector CLI 校验 |
 | 外部 Pi | `--approve --tools read,bash,write,edit`：只读、Shell 和文件编辑；Skill 与 `AGENTS.md` 由原生加载器从本轮目录读取，业务操作通过 Shell 调用 opendirector |
 | Antigravity | `--settings` 仅本次生效：固定 `agentMode` 为默认模式、开启终端沙箱并使用 `proceed-in-sandbox`，命令在沙箱内自动运行；沙箱会拦截 opendirector 连接本地应用的 socket，因此只允许 `command(opendirector)` 在沙箱外运行。另允许 `read_file(*)` 和写入本轮执行目录，拒绝 `execute_url(*)`、`download_url(*)`；其他命令申请离开沙箱或其余需审批的动作在 headless 模式下自动拒绝，不使用 `--dangerously-skip-permissions`。用户全局设置可能启用 auto 模式（v1.5.7 起默认），该模式会自行判断沙箱外命令，所以按次固定模式。Skill 由原生加载器从本轮目录的 `.agents/skills` 读取，业务操作通过 Shell 调用 opendirector |
+| WorkBuddy Code | 权限模式固定为 `dontAsk`，明确允许 Skill、Read、Shell 与业务 CLI；Shell 工具名在 Windows 为 PowerShell、其余平台为 Bash；按轮固定，不继承用户全局设置。就绪探针用 `--max-turns 0` 的零模型调用 headless 启动，未登录时按门禁文本判 `needs_login` |
 
 Antigravity 的上述策略只在 macOS 上用已登录的 agy 验证过；Linux 与 Windows 上 agy 是否按该策略执行沙箱尚未验证，目前不承诺这两个平台的支持。
 

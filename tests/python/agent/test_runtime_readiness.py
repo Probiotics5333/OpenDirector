@@ -18,6 +18,9 @@ pytestmark = pytest.mark.cpu
     ('claude', '{"loggedIn":true}', 0, 'ready'),
     ('claude', '{"loggedIn":false}', 1, 'needs_login'),
     ('claude', 'invalid output', 0, 'unknown'),
+    ('workbuddy', 'Authentication required. Please use /login command to sign in to your account', 0, 'needs_login'),
+    ('workbuddy', 'Logged in as user@example.com', 0, 'ready'),
+    ('workbuddy', '', 1, 'unknown'),
 ])
 @requires_posix()
 def test_login_readiness(tmp_path, monkeypatch, engine, output, exit_code, expected):
@@ -42,8 +45,8 @@ def test_catalog_probes_cli_and_bundled_separately(monkeypatch):
 
     monkeypatch.setattr(runtime, 'runtime_readiness', probe)
     result = asyncio.run(runtime.configured_runtimes())
-    assert calls == ['default', 'opencode', 'jiuwenswarm', 'deepseek', 'codex', 'claude', 'pi', 'antigravity']
-    assert [item['status'] for item in result] == ['ready', 'ready', 'ready', 'ready', 'ready', 'needs_login', 'ready', 'ready']
+    assert calls == ['default', 'opencode', 'jiuwenswarm', 'deepseek', 'codex', 'claude', 'pi', 'antigravity', 'workbuddy']
+    assert [item['status'] for item in result] == ['ready', 'ready', 'ready', 'ready', 'ready', 'needs_login', 'ready', 'ready', 'ready']
 
 
 def test_opencode_binary_sources(monkeypatch, tmp_path):

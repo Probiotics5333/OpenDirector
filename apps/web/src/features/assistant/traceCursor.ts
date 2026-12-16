@@ -24,6 +24,7 @@ function projectionFor(source: string) {
     case "deepseek": return createDeepseekTraceProjection();
     case "pi": return createPiTraceProjection();
     case "antigravity": return createAntigravityTraceProjection();
+    case "workbuddy": return createClaudeTraceProjection();
     default: return rawProjection();
   }
 }

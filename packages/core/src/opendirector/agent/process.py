@@ -33,6 +33,8 @@ def _signal_tree(process: asyncio.subprocess.Process, *, force: bool) -> None:
 
 
 async def terminate(process: asyncio.subprocess.Process, *, group: bool = False) -> None:
+    with suppress(asyncio.TimeoutError):
+        await asyncio.wait_for(process.wait(), 0.2)
     if process.returncode is not None:
         return
     for force in (False, True):
@@ -60,4 +62,6 @@ async def terminate(process: asyncio.subprocess.Process, *, group: bool = False)
                 with suppress(OSError):
                     process.kill()
                     await asyncio.wait_for(process.wait(), 0.25)
+            if process.returncode is not None:
+                return
             raise ProcessCleanupError() from failure

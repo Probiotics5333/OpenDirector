@@ -12,7 +12,8 @@ export type AgentRuntime =
   | "jiuwenswarm"
   | "deepseek"
   | "pi"
-  | "antigravity";
+  | "antigravity"
+  | "workbuddy";
 export interface RuntimeInfo {
   id: AgentRuntime;
   label: string;

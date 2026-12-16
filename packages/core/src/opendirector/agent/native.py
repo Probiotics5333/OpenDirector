@@ -18,7 +18,7 @@ from opendirector.agent.cli_discovery import cli_executable
 from opendirector.agent.context import RunContext
 from opendirector.agent.citations import search_sources
 from opendirector.agent.gateway import ToolGateway
-from opendirector.agent.process import terminate
+from opendirector.agent.process import ProcessCleanupError, terminate
 from opendirector.agent.tools import CLI_DISCOVERY, ROOT, SUGGESTED_REPLIES, SYSTEM, runtime_instructions
 from opendirector.installation import BUNDLED
 from opendirector.agent.skill_snapshot import prepare_skills
@@ -56,7 +56,7 @@ def executable(runtime: str) -> str | None:
                 return str(path)
         path = BUNDLED / 'bin' / ('opencode.exe' if os.name == 'nt' else 'opencode')
         return str(path) if path.is_file() else None
-    return cli_executable({'deepseek': 'dsh', 'antigravity': 'agy'}.get(runtime, runtime))
+    return cli_executable({'deepseek': 'dsh', 'antigravity': 'agy', 'workbuddy': 'codebuddy'}.get(runtime, runtime))
 
 
 _CODEX_ISOLATION: dict[tuple[str, ...], tuple[str, ...]] = {}
@@ -157,6 +157,14 @@ def command(runtime: str, work: Path, socket: str, token: str, model: str | None
         return args, env
     if runtime == 'antigravity':
         return antigravity.command(binary, work, model=model), env
+    entry_prefix: list[str] = []
+    if runtime == 'workbuddy' and sys.platform == 'win32':
+        launcher = Path(binary)
+        if launcher.suffix.lower() in {'.cmd', '.bat'}:
+            entry = launcher.parent / 'node_modules/@tencent-ai/codebuddy-code/bin/codebuddy'
+            node = shutil.which('node')
+            if entry.is_file() and node:
+                binary, entry_prefix = node, [str(entry)]
     if runtime == 'codex':
         settings = ['features.shell_tool=true', 'features.apply_patch_freeform=false', 'web_search="disabled"',
             'sandbox_workspace_write.network_access=true',
@@ -176,13 +184,18 @@ def command(runtime: str, work: Path, socket: str, token: str, model: str | None
         skill_root.mkdir(parents=True, exist_ok=True)
         unlink_directory(plugin / 'skills')
         link_directory(plugin / 'skills', skill_root)
+        shell = 'PowerShell' if runtime == 'workbuddy' and sys.platform == 'win32' else 'Bash'
         args = [binary, '-p', '--verbose', '--system-prompt', SYSTEM,
-            '--output-format', 'stream-json', '--plugin-dir', str(plugin), '--tools', 'Skill,Bash,Read',
+            '--output-format', 'stream-json', '--plugin-dir', str(plugin), '--tools', f'Skill,{shell},Read',
             '--strict-mcp-config', '--mcp-config', json.dumps({'mcpServers': {}}),
-            '--allowedTools', 'Skill(opendirector:*)', 'Bash', 'Read',
+            '--allowedTools', 'Skill(opendirector:*)', shell, 'Read',
             '--permission-mode', 'dontAsk', '--setting-sources', '']
+    if runtime == 'workbuddy':
+        args += ['--input-format', 'stream-json', '--replay-user-messages']
     if model:
         args += ['--model', model]
+    if entry_prefix:
+        args = [args[0], *entry_prefix, *args[1:]]
     return args, env
 
 
@@ -212,12 +225,15 @@ def cli_detail(detail: str | None, config, token: str = '') -> str:
     return f' CLI 输出：{limited(detail, config, token)}' if detail else ''
 
 
+CLAUDE_PROTOCOL = frozenset({'claude', 'workbuddy'})
+
 EVENT_TYPES = {
     'opencode': {'step_start', 'step_finish', 'tool_use', 'text', 'reasoning',
                  'error', 'diagnostic', 'session'},
     'codex': {'thread.started', 'turn.started', 'turn.completed', 'turn.failed',
               'item.started', 'item.updated', 'item.completed', 'error'},
     'claude': {'system', 'assistant', 'user', 'result', 'stream_event', 'error'},
+    'workbuddy': {'system', 'assistant', 'user', 'result', 'stream_event', 'error'},
     'pi': {'session', 'agent_start', 'agent_end', 'agent_settled', 'turn_start', 'turn_end',
            'message_start', 'message_update', 'message_end', 'tool_execution_start',
            'tool_execution_update', 'tool_execution_end', 'compaction_start',
@@ -227,7 +243,7 @@ EVENT_TYPES = {
 
 
 def reported_model(runtime: str, raw: dict) -> str | None:
-    if runtime == 'claude' and raw.get('type') == 'system' and raw.get('subtype') == 'init':
+    if runtime in CLAUDE_PROTOCOL and raw.get('type') == 'system' and raw.get('subtype') == 'init':
         model = raw.get('model')
     elif runtime == 'deepseek' and isinstance(raw.get('result'), dict):
         options = raw['result'].get('configOptions') or []
@@ -252,7 +268,7 @@ def event_like(runtime: str, raw: dict) -> bool:
         return False
     if runtime == 'codex' and kind.startswith('item.'):
         return isinstance(raw.get('item'), dict)
-    if runtime == 'claude' and kind == 'assistant':
+    if runtime in CLAUDE_PROTOCOL and kind == 'assistant':
         message = raw.get('message')
         content = message.get('content') if isinstance(message, dict) else None
         return isinstance(content, list) and all(
@@ -273,8 +289,9 @@ def event_like(runtime: str, raw: dict) -> bool:
 
 def text_events(runtime: str, raw: dict) -> list[dict]:
     kind = raw.get('type')
-    if runtime == 'claude' and raw.get('error') == 'authentication_failed':
-        raise ProjectError('Claude Code 登录已过期，请在终端执行 claude auth login 后重试。', 401,
+    if runtime in CLAUDE_PROTOCOL and raw.get('error') == 'authentication_failed':
+        raise ProjectError('Claude Code 登录已过期，请在终端执行 claude auth login 后重试。' if runtime == 'claude'
+                           else 'WorkBuddy 登录已过期，请在终端运行 codebuddy 并执行 /login 后重试。', 401,
                            code='agent_cli_login')
     if runtime == 'codex' and kind == 'error':
         # Codex also emits this event while reconnecting. Wait for turn.failed or process exit.
@@ -289,7 +306,7 @@ def text_events(runtime: str, raw: dict) -> list[dict]:
         return [{'type': 'delta', 'text': (raw.get('item') or {}).get('text', '')}]
     if runtime == 'codex' and (sources := search_sources(raw)):
         return [{'type': 'sources', 'sources': sources}]
-    if runtime == 'claude' and kind == 'assistant':
+    if runtime in CLAUDE_PROTOCOL and kind == 'assistant':
         message = raw.get('message')
         content = message.get('content') if isinstance(message, dict) else None
         return [{'type': 'delta', 'text': part['text']} for part in content or []
@@ -326,7 +343,11 @@ class _RunQueue(asyncio.Queue):
 async def _close_process(process, pump, stderr_task, pending):
     try:
         if process is not None:
-            await terminate(process, group=True)
+            try:
+                await terminate(process, group=True)
+            except ProcessCleanupError:
+                if sys.exc_info()[0] is None:
+                    raise
     finally:
         readers = [task for task in (pump, stderr_task) if task is not None]
         for task in readers:
@@ -368,7 +389,7 @@ class NativeRuntime:
         token = secrets.token_urlsafe(32)
         process = pump = stderr_task = None
         with TemporaryDirectory(prefix='od-agent-', dir=None if os.name == 'nt' else '/tmp') as temporary:
-            reuse_workspace = session_directory is not None and runtime in {'codex', 'claude', 'deepseek', 'pi', 'antigravity'}
+            reuse_workspace = session_directory is not None and runtime in {'codex', 'claude', 'workbuddy', 'deepseek', 'pi', 'antigravity'}
             work = session_directory if reuse_workspace else (directory / 'agent-runs' / str(turn_id) / 'work').resolve()
             work.mkdir(parents=True, exist_ok=reuse_workspace)
             gateway.execution_directory = work
@@ -421,7 +442,7 @@ class NativeRuntime:
                     await windows_powershell.configure_opencode(args[0], native_work, env, Path(temporary))
                 if thinking != 'auto' and runtime == 'codex':
                     args += ['-c', f'model_reasoning_effort={json.dumps(thinking)}']
-                elif thinking != 'auto' and runtime == 'claude':
+                elif thinking != 'auto' and runtime in CLAUDE_PROTOCOL:
                     args += ['--effort', thinking]
                 elif thinking != 'auto' and runtime == 'pi' and not embedded_pi:
                     args += ['--thinking', thinking]
@@ -446,7 +467,7 @@ class NativeRuntime:
                     name = selected[0]
                     if runtime == 'codex':
                         prompt = f'${name}\n' + prompt
-                    elif runtime == 'claude':
+                    elif runtime in CLAUDE_PROTOCOL:
                         prompt = f'/opendirector:{name}\n' + prompt
                     elif runtime == 'deepseek':
                         skill_instruction = f'Use the native skill tool to load {name} from {work / ".agents/skills"} before proceeding.'
@@ -488,7 +509,12 @@ class NativeRuntime:
                     await process.stdin.drain()
                     process.stdin.close()
                 elif runtime != 'deepseek':
-                    process.stdin.write(prompt.encode() + b'\n')
+                    if runtime == 'workbuddy':
+                        message = {'type': 'user', 'message': {'role': 'user',
+                            'content': [{'type': 'text', 'text': prompt}]}}
+                        process.stdin.write((json.dumps(message, ensure_ascii=False) + '\n').encode())
+                    else:
+                        process.stdin.write(prompt.encode() + b'\n')
                     await process.stdin.drain()
                     process.stdin.close()
                 async def record_exit():
@@ -531,7 +557,7 @@ class NativeRuntime:
                                     reported_session = raw.get('thread_id')
                                 elif runtime == 'opencode':
                                     reported_session = raw.get('sessionID') or reported_session
-                                elif runtime == 'claude':
+                                elif runtime in CLAUDE_PROTOCOL:
                                     reported_session = raw.get('session_id') or reported_session
                                 elif runtime == 'pi' and raw['type'] == 'session':
                                     reported_session = raw.get('id') or reported_session
@@ -545,7 +571,7 @@ class NativeRuntime:
                             await record_exit()
                             raise ProjectError(f'{runtime} 进程退出（{process.returncode}），请检查 CLI 登录和配置。'
                                                f'{cli_detail(plain, config, token)}', 502, code='agent_cli_exit')
-                        if not parsed and plain:
+                        if not parsed:
                             await record_exit()
                             raise ProjectError(f'{runtime} 未返回可识别的输出，请检查 CLI 登录和配置。'
                                                f'{cli_detail(plain, config, token)}', 502,
