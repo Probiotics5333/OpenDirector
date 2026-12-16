@@ -917,7 +917,7 @@
       "lanes": [
         "manual"
       ],
-      "note": "Requires creation_server.py --workshop-fixture, PySceneDetect and FFmpeg. Models are explicit doubles."
+      "note": "Requires creation_server.py --workshop-fixture, FFmpeg and FFprobe. Models are explicit doubles."
     }
   ]
 }

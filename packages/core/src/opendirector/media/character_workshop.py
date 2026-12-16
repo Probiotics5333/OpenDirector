@@ -1,4 +1,4 @@
-"""Bounded FFmpeg/PySceneDetect processing; all work stays in a task directory."""
+"""Bounded FFmpeg processing; all work stays in a task directory."""
 import json
 import math
 import os
@@ -7,9 +7,12 @@ import re
 import subprocess
 import tempfile
 from bisect import bisect_left
+from collections import deque
 from contextlib import contextmanager
 from io import BytesIO
-from itertools import pairwise
+from itertools import chain, pairwise
+from statistics import median
+from threading import Timer
 from opendirector.domain.projects import ProjectError
 from opendirector.media.processing import _frame_sync_option
 
@@ -18,7 +21,6 @@ def fail(code):
     messages = {
         'workshop_short': '视频有效画面不足 0.5 秒，请更换素材。',
         'workshop_media': '无法处理视频，请检查 FFmpeg 和有效视频流。',
-        'workshop_scenedetect': '自动分镜需要安装 scenedetect[opencv]。',
         'workshop_duration': '生成视频的实际时长与请求不符，原始结果已保留，请检查后恢复。',
     }
     raise ProjectError(messages[code], 409, code=code)
@@ -173,7 +175,7 @@ def render_frame_sheets(clip, times, indices, width, height, page_size, max_colu
 
 def facts(path):
     try:
-        value = json.loads(subprocess.check_output(['ffprobe', '-v', 'error', '-select_streams', 'v:0',
+        value = json.loads(subprocess.check_output(['ffprobe', '-v', 'error', '-threads', '4', '-select_streams', 'v:0',
             '-show_streams', '-show_frames', '-show_entries',
             'stream=width,height,avg_frame_rate,start_time,duration:frame=best_effort_timestamp_time,pkt_duration_time,duration_time',
             '-of', 'json', str(path)], timeout=120))
@@ -230,52 +232,84 @@ def merge_cuts(duration, cuts, maximum=None, scores=None):
             for a, b in zip(boundaries, boundaries[1:])]
 
 
+def _scene_frames(path, times):
+    import numpy as np
+
+    width, height = 96, 54
+    size = width * height * 3
+    args = ['ffmpeg', '-nostdin', '-v', 'error', '-threads', '4', '-filter_threads', '1',
+            '-i', str(path), '-map', '0:v:0',
+            '-vf', f'scale={width}:{height}:flags=area', _frame_sync_option(), 'passthrough',
+            '-pix_fmt', 'yuv444p', '-f', 'rawvideo', 'pipe:1']
+    try:
+        with subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as proc:
+            timer = Timer(600, proc.kill)
+            timer.start()
+            try:
+                for time in times:
+                    raw = proc.stdout.read(size)
+                    if len(raw) != size:
+                        fail('workshop_media')
+                    yield time, np.frombuffer(raw, np.uint8).reshape(3, -1).astype(np.int16)
+                if proc.stdout.read(1) or proc.wait():
+                    fail('workshop_media')
+            finally:
+                timer.cancel()
+                if proc.poll() is None:
+                    proc.kill()
+    except (OSError, subprocess.SubprocessError):
+        fail('workshop_media')
+
+
+def _brightness_flash(before, middle, after):
+    import numpy as np
+
+    delta = after - before
+    return (abs(delta.mean()) < 12 and np.abs(delta - delta.mean()).mean() < 8
+            and abs(middle.mean() - (before.mean() + after.mean()) / 2) > 35)
+
+
+def _scene_scores(frames, threshold):
+    import numpy as np
+
+    def changes():
+        for index, ((_, before), (time, after)) in enumerate(pairwise(frames), 1):
+            score = float(np.abs(after - before).mean())
+            yield index, time, score, before[0], after[0]
+
+    window = deque([None, None], maxlen=5)
+    scores = {}
+    previous = None
+    for change in chain(changes(), (None, None)):
+        window.append(change)
+        if len(window) < 5:
+            continue
+        index, time, score, before, after = window[2]
+        if score < 9 or (window[3] is None and after.max() <= 18):
+            continue
+        neighbors = [entry[2] for i, entry in enumerate(window) if i != 2 and entry]
+        if neighbors and score < threshold * median(neighbors):
+            continue
+        if previous:
+            last_index, last_time, last_score, first, middle = previous
+            if time - last_time <= .12 and _brightness_flash(first, middle, after):
+                del scores[last_time]
+                previous = None
+                continue
+            if index == last_index + 1:
+                if score <= last_score:
+                    continue
+                del scores[last_time]
+        scores[time] = score
+        previous = window[2]
+    return scores
+
+
 def detect(path, threshold=3., maximum=None):
     info = facts(path)
     require_duration(info['duration'])
-    try:
-        from scenedetect import open_video, SceneManager, AdaptiveDetector, StatsManager
-    except ImportError:
-        fail('workshop_scenedetect')
-    video = open_video(str(path))
-    stats = StatsManager()
-    manager = SceneManager(stats_manager=stats)
-    manager.add_detector(AdaptiveDetector(adaptive_threshold=threshold, min_scene_len=1))
-    manager.detect_scenes(video, show_progress=False)
-    points = [scene[0] for scene in manager.get_scene_list(start_in_scene=True)][1:]
-    if any(p.get_frames() >= len(info['times']) for p in points):
-        fail('workshop_media')
-    cuts = [info['times'][point.get_frames()] for point in points]
-    scores = {cut: (stats.get_metrics(p.get_frames(), ['content_val'])[0] or 0) for p, cut in zip(points, cuts)}
-    cuts = filter_flashes(path, cuts, info['fps'])
-    return info, merge_cuts(info['duration'], cuts, maximum, scores)
-
-
-def filter_flashes(path, cuts, fps):
-    """Conservative brightness-flash heuristic; never claims general flash detection."""
-    import cv2
-    import numpy as np
-    capture = cv2.VideoCapture(str(path))
-    removed = set()
-    def sample(time):
-        capture.set(cv2.CAP_PROP_POS_MSEC, max(0, time) * 1000)
-        ok, frame = capture.read()
-        if not ok:
-            return None
-        return cv2.cvtColor(cv2.resize(frame, (64, 36)), cv2.COLOR_BGR2GRAY).astype(float)
-    try:
-        for a, b in zip(cuts, cuts[1:]):
-            if b - a > .12:
-                continue
-            before, middle, after = sample(a - 1 / fps), sample((a + b) / 2), sample(b + 1 / fps)
-            if any(frame is None for frame in (before, middle, after)):
-                continue
-            outer = np.mean(np.abs((before-before.mean())-(after-after.mean())))
-            if outer < 8 and abs(before.mean()-after.mean()) < 12 and abs(middle.mean()-(before.mean()+after.mean())/2) > 35:
-                removed.update((a, b))
-    finally:
-        capture.release()
-    return [c for c in cuts if c not in removed]
+    scores = _scene_scores(_scene_frames(path, info['times']), threshold)
+    return info, merge_cuts(info['duration'], scores, maximum, scores)
 
 
 def interval_frames(info, start=0, end=None):

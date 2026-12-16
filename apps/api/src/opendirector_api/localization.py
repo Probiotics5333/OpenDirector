@@ -223,7 +223,6 @@ ENGLISH_BY_CODE = {
     'voice_provider_quota': 'The voice service account has insufficient balance or resource packages. Top up and try again.',
     "workshop_short": "The effective video is shorter than 0.5 seconds.",
     "workshop_media": "Media processing failed. Check FFmpeg and the video file.",
-    "workshop_scenedetect": "Install scenedetect[opencv] and retry.",
     "workshop_duration": "Unexpected generated duration. The raw result is retained for inspection and recovery.",
     "workshop_binding": "Select a person and bind character references.",
     "workshop_binding_conflict": "Selections of the same person are bound to different replacements. Choose the same replacement and retry.",

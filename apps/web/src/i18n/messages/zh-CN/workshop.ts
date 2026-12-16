@@ -268,7 +268,6 @@ export const workshop = {
   "workshop.status.interrupted": "等待恢复",
   "workshop.error.workshop_short": "视频有效画面不足 0.5 秒。",
   "workshop.error.workshop_media": "媒体处理失败，请检查 FFmpeg 和视频文件。",
-  "workshop.error.workshop_scenedetect": "请安装 scenedetect[opencv] 后重试。",
   "workshop.error.workshop_duration":
     "生成的视频长度与片段对不上。原始结果已保留，点「继续此任务」可以重新还原时长。",
   "workshop.error.workshop_binding": "请框选人物并绑定角色参考图。",

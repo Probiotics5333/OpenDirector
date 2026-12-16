@@ -350,6 +350,43 @@ def test_hand_annotated_cuts_are_detected_within_one_frame_and_remain_editable(t
         (0,.5),(.5,1),(1,1.5)]
 
 
+def test_scene_detection_ignores_a_flash_and_retains_a_short_final_shot(tmp_path):
+    source = tmp_path / 'flash.mp4'
+    media.ffmpeg('-f', 'lavfi', '-i', 'color=gray:s=96x54:r=25:d=2',
+                 '-vf', "drawbox=color=white:t=fill:enable='eq(n,15)',"
+                        "drawbox=color=red:t=fill:enable='gte(n,25)',"
+                        "drawbox=color=blue:t=fill:enable='eq(n,49)'",
+                 '-c:v', 'libx264', '-pix_fmt', 'yuv420p', source)
+    _, segments = media.detect(source)
+    assert [(s['start'], s['end'], s['internalCuts']) for s in segments] == [
+        (0, 1, []), (1, 2, [1.96])]
+
+
+def test_scene_score_uses_local_motion_and_keeps_the_stronger_transition_frame():
+    import numpy as np
+
+    def detect(levels, threshold):
+        frames = ((i / 25, np.array([[level], [128], [128]], dtype=np.int16))
+                  for i, level in enumerate(levels))
+        return list(media._scene_scores(frames, threshold))
+
+    motion = [50, 60, 70, 110, 120, 130]
+    assert detect(motion, 3) == [.12]
+    assert detect(motion, 5) == []
+    assert detect([40, 40, 40, 80, 180, 180, 180], 3) == [.16]
+    assert detect([100, 100, 100, 100, 16], 3) == []
+
+
+def test_scene_detection_rejects_unaligned_frame_counts(tmp_path):
+    source = tmp_path / 'source.mp4'
+    scene_colors(source)
+    times = media.facts(source)['times']
+    for mismatched in (times[:-1], [*times, 2.0]):
+        with pytest.raises(ProjectError) as exc:
+            list(media._scene_frames(source, mismatched))
+        assert exc.value.code == 'workshop_media'
+
+
 def fixture_media(path,seconds=.8):
     media.ffmpeg('-f','lavfi','-i','testsrc2=size=160x96:rate=25','-f','lavfi','-i','sine=frequency=440:sample_rate=48000',
         '-t',seconds,'-c:v','libx264','-pix_fmt','yuv420p','-c:a','aac',path)

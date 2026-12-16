@@ -291,8 +291,6 @@ export const workshop = {
     "The effective video is shorter than 0.5 seconds.",
   "workshop.error.workshop_media":
     "Media processing failed. Check FFmpeg and the video file.",
-  "workshop.error.workshop_scenedetect":
-    "Install scenedetect[opencv] and retry.",
   "workshop.error.workshop_duration":
     "The generated clip length does not match the segment. The raw result is retained; continue the task to restore the duration.",
   "workshop.error.workshop_binding":
