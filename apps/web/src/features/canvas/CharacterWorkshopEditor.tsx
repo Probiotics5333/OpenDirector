@@ -3,6 +3,7 @@ import type {
   CharacterWorkshopDocument,
   TimelineDocument,
   CharacterWorkshopData,
+  WorkshopCharacter,
   WorkshopRun,
   WorkshopSegment,
   AssetRef,
@@ -266,9 +267,6 @@ export function CharacterWorkshopEditor({
   const [pendingImages, setPendingImages] = useState<
     Record<string, PendingImage[]>
   >({});
-  const [removedCharacters, setRemovedCharacters] = useState<Set<string>>(
-    new Set(),
-  );
   const addPendingImages = (characterId: string, count: number): string[] => {
     const ids: string[] = Array.from({ length: count }, () =>
       crypto.randomUUID(),
@@ -1005,6 +1003,25 @@ export function CharacterWorkshopEditor({
       player.removeEventListener("pause", stop);
     };
   }, [sourceAssetId]);
+  const characterConflict = (): never => {
+    throw new Error(t("workshop.error.workshop_conflict"));
+  };
+  const editCharacter = (id: string, change: (card: WorkshopCharacter) => WorkshopCharacter) =>
+    save(({ characters }) => {
+      if (!characters.some((card) => card.id === id)) characterConflict();
+      return { characters: characters.map((card) => card.id === id ? change(card) : card) };
+    });
+  const appendImages = (id: string, refs: AssetRef[]) =>
+    editCharacter(id, (card) => {
+      const images = new Map(card.images.map((ref) => [ref.assetId, ref]));
+      for (const ref of refs) if (!images.has(ref.assetId)) images.set(ref.assetId, ref);
+      return { ...card, images: [...images.values()] };
+    });
+  const createCharacter = async (name: string, images: AssetRef[]) => {
+    const card = { id: crypto.randomUUID(), name, images, mainImageId: images[0]!.assetId };
+    await save(({ characters }) => ({ characters: [...characters, card] }));
+    setCharacterId(card.id);
+  };
   const upload = async (
     files: FileList | null,
     kind: "video" | "image",
@@ -1053,25 +1070,11 @@ export function CharacterWorkshopEditor({
         if (kind === "video") {
           await save({ source: refs[0], segments: [], duration: 0 });
           await action("detect", { threshold });
+        } else if (appendTo) {
+          await appendImages(appendTo, refs);
+          setCharacterId(appendTo);
         } else {
-          const current = latest.current!.data;
-          const characters = appendTo
-            ? current.characters.map((c) =>
-                c.id === appendTo
-                  ? { ...c, images: [...c.images, ...refs] }
-                  : c,
-              )
-            : [
-                ...current.characters,
-                {
-                  id: crypto.randomUUID(),
-                  name: selectedFiles[0].name.replace(/\.[^.]+$/, ""),
-                  images: refs,
-                  mainImageId: refs[0].assetId,
-                },
-              ];
-          await save({ characters });
-          setCharacterId(appendTo ?? characters.at(-1)!.id);
+          await createCharacter(selectedFiles[0].name.replace(/\.[^.]+$/, ""), refs);
         }
       });
     } finally {
@@ -1263,41 +1266,18 @@ export function CharacterWorkshopEditor({
         .catch(() => {});
     });
     try {
-      await execute(async () => {
-        const latestData = latest.current!.data;
-        await save({
-          characters: latestData.characters.map((value) =>
-            value.id === characterId
-              ? { ...value, images: [...value.images, ...added] }
-              : value,
-          ),
-        });
-      });
+      await execute(() => appendImages(characterId, added));
     } finally {
       dropPendingImages(characterId, (entry) => !pending.includes(entry.id));
     }
   };
-  const removeCharacterImage = (characterId: string, assetId: string) =>
-    void execute(() =>
-      save({
-        characters: latest.current!.data.characters.map((value) => {
-          if (value.id !== characterId || value.images.length < 2)
-            return value;
-          const images = value.images.filter(
-            (image) => image.assetId !== assetId,
-          );
-          return {
-            ...value,
-            images,
-            mainImageId: images.some(
-              (image) => image.assetId === value.mainImageId,
-            )
-              ? value.mainImageId
-              : images[0]!.assetId,
-          };
-        }),
-      }),
-    );
+  const removeCharacterImage = (card: WorkshopCharacter, assetId: string) =>
+    void execute(() => editCharacter(card.id, (current) => {
+      const images = current.images.filter((image) => image.assetId !== assetId);
+      if (!images.length || (current.mainImageId === assetId && card.mainImageId !== assetId))
+        return characterConflict();
+      return { ...current, images, mainImageId: current.mainImageId === assetId ? images[0]!.assetId : current.mainImageId };
+    }));
   const deleteCandidate = (id: string) => {
     if (executing.current) return;
     setDeletingCandidateId(id);
@@ -1321,30 +1301,22 @@ export function CharacterWorkshopEditor({
     else
       rememberPreviews({ [segment.id]: id });
   };
-  const removeCharacter = (characterId: string) => {
-    setRemovedCharacters((current) => new Set(current).add(characterId));
-    setCharacterId((value) => (value === characterId ? "" : value));
-    setBindingId("");
-    void execute(() =>
-      save((current) => ({
-        characters: current.characters.filter(
-          (value) => value.id !== characterId,
-        ),
-        segments: current.segments.map((segment) => ({
-          ...segment,
-          bindings: segment.bindings.filter(
-            (binding) => binding.characterId !== characterId,
-          ),
-        })),
-      })),
-    ).catch(() =>
-      setRemovedCharacters((current) => {
-        const next = new Set(current);
-        next.delete(characterId);
-        return next;
-      }),
-    );
-  };
+  const removeCharacter = (card: WorkshopCharacter) =>
+    void execute(async () => {
+      await save((current) => {
+        const found = current.characters.find((value) => value.id === card.id);
+        if (found && JSON.stringify(found) !== JSON.stringify(card)) return characterConflict();
+        return {
+          characters: current.characters.filter((value) => value.id !== card.id),
+          segments: current.segments.map((segment) => ({
+            ...segment,
+            bindings: segment.bindings.filter((binding) => binding.characterId !== card.id),
+          })),
+        };
+      });
+      setCharacterId((value) => (value === card.id ? "" : value));
+      setBindingId("");
+    });
   const generationDiscards = async (ids: readonly string[], excluded?: ReadonlySet<string>, approved?: readonly string[]) => {
     const removals = ids.flatMap((id) =>
       workshopGenerationDiscards(latest.current!.data, id, undefined, true, excluded),
@@ -1858,9 +1830,7 @@ export function CharacterWorkshopEditor({
                 >
                   {t("workshop.addCharacter")}
                 </TooltipButton>
-                {data.characters
-                  .filter((c) => !removedCharacters.has(c.id))
-                  .map((c) => (
+                {data.characters.map((c) => (
                   <article
                     key={c.id}
                     className={chosen?.id === c.id ? "is-active" : ""}
@@ -1902,16 +1872,12 @@ export function CharacterWorkshopEditor({
                       defaultValue={c.name}
                       key={c.name}
                       onBlur={(e) => {
-                        if (e.target.value.trim() && e.target.value !== c.name)
-                          void execute(() =>
-                            save({
-                              characters: data.characters.map((v) =>
-                                v.id === c.id
-                                  ? { ...v, name: e.target.value }
-                                  : v,
-                              ),
-                            }),
-                          );
+                        const name = e.target.value;
+                        if (name.trim() && name !== c.name)
+                          void execute(() => editCharacter(c.id, (current) =>
+                            current.name === c.name || current.name === name
+                              ? { ...current, name }
+                              : characterConflict()));
                       }}
                     />
                     <WorkshopThumbStrip>
@@ -1942,15 +1908,11 @@ export function CharacterWorkshopEditor({
                             }
                             onBlur={cancelThumbPreview}
                             onClick={() =>
-                              void execute(() =>
-                                save({
-                                  characters: data.characters.map((v) =>
-                                    v.id === c.id
-                                      ? { ...v, mainImageId: a.assetId }
-                                      : v,
-                                  ),
-                                }),
-                              )
+                              void execute(() => editCharacter(c.id, (current) =>
+                                (current.mainImageId === c.mainImageId || current.mainImageId === a.assetId) &&
+                                current.images.some((image) => image.assetId === a.assetId)
+                                  ? { ...current, mainImageId: a.assetId }
+                                  : characterConflict()))
                             }
                           >
                             <img src={thumbs[a.assetId] ?? urls[a.assetId]} alt="" />
@@ -1964,7 +1926,7 @@ export function CharacterWorkshopEditor({
                               disabled={busy}
                               onClick={(event) => {
                                 event.stopPropagation();
-                                removeCharacterImage(c.id, a.assetId);
+                                removeCharacterImage(c, a.assetId);
                               }}
                             >
                               <CanvasIcon name="close" size={7} />
@@ -2033,7 +1995,7 @@ export function CharacterWorkshopEditor({
                       disabled={busy}
                       onClick={(event) => {
                         event.stopPropagation();
-                        removeCharacter(c.id);
+                        removeCharacter(c);
                       }}
                     >
                       <CanvasIcon name="close" size={13} />
@@ -2969,14 +2931,8 @@ export function CharacterWorkshopEditor({
                           else if (pick.file) images.push(await client.importBlob(pick.file, pick.file.name, "image"));
                         }
                         const unique = [...new Map(images.map((image) => [image.assetId, image])).values()];
-                        const main = unique[0];
-                        if (!main) return;
-                        const id = crypto.randomUUID();
-                        const name = picks[0]!.title.replace(/\.[^.]+$/, "");
-                        await save({ characters: [...latest.current!.data.characters, {
-                          id, name, images: unique, mainImageId: main.assetId,
-                        }] });
-                        setCharacterId(id);
+                        if (!unique.length) return;
+                        await createCharacter(picks[0]!.title.replace(/\.[^.]+$/, ""), unique);
                         setLibraryTarget(undefined);
                       });
                       return;

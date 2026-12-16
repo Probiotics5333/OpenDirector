@@ -2176,7 +2176,8 @@ async def test_agent_service_shares_revisions_and_locks(project,tmp_path):
 
 
 @pytest.mark.anyio
-async def test_agent_tool_runs_generation_adoption_and_timeline_return(project,tmp_path,monkeypatch):
+@pytest.mark.parametrize('split', [False, True])
+async def test_agent_tool_runs_generation_adoption_and_timeline_return(project,tmp_path,monkeypatch,split):
     from opendirector.agent.tools import AgentTools
     from opendirector.integrations.model_adapters import OpenAIChat
     service,generation,provider,doc,cid=setup(project,tmp_path)
@@ -2223,6 +2224,11 @@ async def test_agent_tool_runs_generation_adoption_and_timeline_return(project,t
         path = tmp_path / 'replacement.png'
         Image.new('RGB', (64, 64), 'blue').save(path)
         picture = service.stage(pid, doc, path, uuid4())
+        if split:
+            exported = await call(dict(action='split', operationId=str(uuid4()), revision=exported['revision'],
+                                       segmentId=sid, time=.4))
+            right = exported['data']['segments'][1]
+            assert not right['bindings'] and right['resultClips'][0]['runId'] == str(run.id)
         data = exported['data']
         data['characters'][0]['images'].append(picture.model_dump(mode='json'))
         changed = await call(dict(action='save', operationId=str(uuid4()), revision=exported['revision'], data=data))
@@ -2238,7 +2244,10 @@ async def test_agent_tool_runs_generation_adoption_and_timeline_return(project,t
         assert not documents[doc.id].data.segments[0].adoptedRunId
         assert documents[timeline.id] == timeline
         latest = documents[uuid5(operation, 'timeline-document')]
-        assert latest.data.tracks[0].clips[0].resource.asset == current.data.source
+        assert all(clip.resource.asset == current.data.source for clip in latest.data.tracks[0].clips)
+        if split:
+            assert not documents[doc.id].data.segments[1].resultClips
+            assert documents[doc.id].data.runs[-1].result == run.result
         assert latest.data.tracks[1].kind == 'audio'
         assert len(provider.calls)==1
     finally:

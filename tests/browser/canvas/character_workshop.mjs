@@ -1106,6 +1106,8 @@ try {
   await page.route(workshopPath, interleaveDownload);
   const delayedFile = await downloadCurrentVideo();
   await page.unroute(workshopPath, interleaveDownload);
+  await delayedFile.saveAs(path.join(work, "delayed-download.mp4"));
+  await page.screenshot({ path: path.join(work, "delayed-download.png") });
   const [red, green, blue] = execFileSync(process.env.FFMPEG ?? "ffmpeg", [
     "-v", "error", "-ss", "0.2", "-i", await delayedFile.path(), "-frames:v", "1",
     "-vf", "crop=16:16,scale=1:1:flags=area", "-pix_fmt", "rgb24", "-f", "rawvideo", "-",
@@ -2268,6 +2270,33 @@ try {
   await page.getByRole("button", { name: "Open workshop", exact: true }).click();
   await dialog.locator('[data-track="source"] .cw-ws-clip').first().click();
   await checkRejection("Possible copyright restrictions on a reference image", /did not identify which image/, "Continue this task");
+  const target = (await workshop()).data.characters[0];
+  const otherId = crypto.randomUUID();
+  let raced = false;
+  const concurrentEdit = async (route) => {
+    const req = route.request();
+    if (!raced && req.method() === "POST" && req.postDataJSON().action === "save") {
+      raced = true;
+      const current = await workshop();
+      const peer = { ...target, id: otherId, name: "Peer character" };
+      const response = await page.request.post(req.url(), {
+        headers: { "X-OpenDirector-Request": "1", "X-OpenDirector-Session": req.headers()["x-opendirector-session"] },
+        data: { action: "save", operationId: crypto.randomUUID(), revision: current.revision,
+          data: { ...current.data, characters: [...current.data.characters.map((c) =>
+            c.id === target.id ? { ...c, name: "Peer rename" } : c), peer] } },
+      });
+      assert.ok(response.ok(), await response.text());
+    }
+    await route.continue();
+  };
+  await page.route(workshopPath, concurrentEdit);
+  await dialog.locator(`#workshop-views-${target.id}`).setInputFiles({
+    name: "extra.png", mimeType: "image/png", buffer: await page.screenshot(),
+  });
+  const saved = await waitWorkshop((d) => d.data.characters.find((c) => c.id === target.id)?.images.length > target.images.length);
+  await page.unroute(workshopPath, concurrentEdit);
+  assert.ok(raced && saved.data.characters.some((c) => c.id === otherId));
+  assert.equal(saved.data.characters.find((c) => c.id === target.id).name, "Peer rename");
   assert.deepEqual(failures, []);
   console.log(
     JSON.stringify({ ok: true, project: fixture.project, output: work }),

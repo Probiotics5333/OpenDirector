@@ -641,13 +641,25 @@ class CharacterWorkshop:
         changed_characters |= set(previous_characters) - {character.id for character in validated.characters}
         source_changed = validated.source != doc.data.source
         if changed_characters or source_changed:
-            validated = validated.model_copy(update={'segments': tuple(
-                segment.model_copy(update={
-                    'adoptedRunId': None, 'selectedRunId': None,
-                    'resultClips': () if segment.resultClips is not None else None,
-                }) if source_changed or any(binding.characterId in changed_characters
-                                             for binding in segment.bindings) else segment
-                for segment in validated.segments)})
+            def affected(segment):
+                return any(binding.characterId in changed_characters for binding in segment.bindings)
+
+            stale_runs = {run.id for run in validated.runs if affected(run.segment)}
+
+            def invalidate(segment):
+                if source_changed or (segment.resultClips is None and (
+                    affected(segment) or segment.adoptedRunId in stale_runs or segment.selectedRunId in stale_runs
+                )):
+                    return segment.model_copy(update={
+                        'adoptedRunId': None, 'selectedRunId': None,
+                        'resultClips': () if segment.resultClips is not None else None,
+                    })
+                if segment.resultClips:
+                    clips = tuple(clip for clip in segment.resultClips if clip.runId not in stale_runs)
+                    return segment.model_copy(update={'resultClips': clips})
+                return segment
+
+            validated = validated.model_copy(update={'segments': tuple(map(invalidate, validated.segments))})
         slots = {str(a.assetId): a for c in validated.characters for a in c.images}
         slots.update({str(a.assetId): a for a in validated.publishedPreviews})
         if validated.source:
