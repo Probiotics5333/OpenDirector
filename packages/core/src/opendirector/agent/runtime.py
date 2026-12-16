@@ -150,7 +150,7 @@ async def runtime_readiness(engine: str) -> str:
     except OSError:
         return 'unknown'
     try:
-        output, _ = await asyncio.wait_for(process.communicate(), 10 if engine == 'workbuddy' else 5)
+        output, _ = await asyncio.wait_for(process.communicate(), 30 if engine == 'workbuddy' else 5)
         if engine == 'default':
             return 'ready' if process.returncode == 0 and output.strip() else 'unknown'
         if engine == 'claude':
