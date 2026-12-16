@@ -105,6 +105,20 @@ sys.stdin.read()
     assert rows[0]['efforts'] == []
 
 
+def test_model_catalog_tolerates_slow_workbuddy_initialize(tmp_path, monkeypatch):
+    cli = python_cli(tmp_path / 'slow-codebuddy', '''import json, sys, time
+time.sleep(16)
+request = json.loads(sys.stdin.readline())
+print(json.dumps({'type': 'control_response', 'response': {'subtype': 'success',
+    'request_id': request['request_id'], 'response': {'models': [
+        {'id': 'hy4flash-free', 'name': 'Hy4 flash'}]}}}), flush=True)
+sys.stdin.read()
+''')
+    monkeypatch.setattr(catalog, 'executable', lambda _: str(cli))
+    rows = asyncio.run(catalog.model_choices('workbuddy'))
+    assert rows == [{'id': 'hy4flash-free', 'label': 'Hy4 flash', 'efforts': []}]
+
+
 def test_silent_zero_exit_reports_output_invalid(tmp_path, monkeypatch):
     local = LocalProjects(tmp_path)
     script = tmp_path / 'silent_cli.py'

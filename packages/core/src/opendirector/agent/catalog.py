@@ -135,7 +135,7 @@ async def model_choices(runtime: str) -> list[dict]:
         raise ProjectError('CLI 未返回模型列表。', 503)
 
     try:
-        async with asyncio.timeout(15):
+        async with asyncio.timeout(30 if runtime == 'workbuddy' else 15):
             if runtime == 'codex':
                 await request({'id': 1, 'method': 'initialize', 'params': {
                     'clientInfo': {'name': 'opendirector', 'version': '0.1'},
