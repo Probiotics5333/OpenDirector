@@ -122,7 +122,7 @@ export interface AssetWriteTextCommandInput extends CommandBaseInput {
 }
 
 export interface AssistantModelInput {
-  readonly runtime: "default" | "opencode" | "codex" | "claude" | "jiuwenswarm" | "deepseek" | "pi" | "antigravity";
+  readonly runtime: "default" | "opencode" | "codex" | "claude" | "jiuwenswarm" | "deepseek" | "pi" | "antigravity" | "workbuddy";
   readonly modelId?: string | null;
   readonly runtimeModel?: string | null;
   readonly thinking?: "auto" | "low" | "medium" | "high";
@@ -2475,7 +2475,7 @@ export interface AssetWriteTextCommand extends CommandBase {
 }
 
 export interface AssistantModel {
-  readonly runtime: "default" | "opencode" | "codex" | "claude" | "jiuwenswarm" | "deepseek" | "pi" | "antigravity";
+  readonly runtime: "default" | "opencode" | "codex" | "claude" | "jiuwenswarm" | "deepseek" | "pi" | "antigravity" | "workbuddy";
   readonly modelId?: string | null;
   readonly runtimeModel?: string | null;
   readonly thinking?: "auto" | "low" | "medium" | "high";
