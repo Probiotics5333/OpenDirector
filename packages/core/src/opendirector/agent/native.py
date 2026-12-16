@@ -576,7 +576,7 @@ class NativeRuntime:
                             await record_exit()
                             raise ProjectError(f'{runtime} 进程退出（{process.returncode}），请检查 CLI 登录和配置。'
                                                f'{cli_detail(plain, config, token)}', 502, code='agent_cli_exit')
-                        if not parsed:
+                        if runtime != 'deepseek' and not parsed:
                             await record_exit()
                             raise ProjectError(f'{runtime} 未返回可识别的输出，请检查 CLI 登录和配置。'
                                                f'{cli_detail(plain, config, token)}', 502,
