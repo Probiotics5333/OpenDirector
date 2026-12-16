@@ -67,6 +67,7 @@ def test_discovery_prefers_path_then_windows_desktop_bundle(tmp_path, monkeypatc
     bundled = tmp_path / 'Programs/WorkBuddy AI/resources/app.asar.unpacked/cli/bin/codebuddy.exe'
     bundled.parent.mkdir(parents=True)
     bundled.touch()
+    bundled.chmod(0o755)
     assert cli_discovery.cli_executable('codebuddy') == str(bundled)
     monkeypatch.setattr(cli_discovery.shutil, 'which', lambda name: '/usr/bin/' + name)
     assert cli_discovery.cli_executable('codebuddy') == '/usr/bin/codebuddy'
