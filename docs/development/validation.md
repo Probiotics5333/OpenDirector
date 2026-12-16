@@ -283,9 +283,9 @@ The image browser workflow covers pinned, followed and mixed references. With an
 
 ## Agent 原生视觉读取 / Agent native visual inspection
 
-发布检查使用真实 Bundled、OpenCode、Codex、Claude Code、JiuwenSwarm 和 DeepSeek Harness CLI 以及本地模型夹具，检查原图和 FFmpeg 抽帧是否以正确顺序作为可解码图片到达模型。Bundled 还检查纯文本模型不会收到图片。CI 安装固定版本的外部 CLI，所需 CLI 缺失即失败。Pi 和 Antigravity 不在此门禁内：它们依赖 release CI 未提供的本机服务商凭证或账号登录。
+发布检查使用真实 Bundled、OpenCode、Codex、Claude Code、JiuwenSwarm、DeepSeek Harness 和 WorkBuddy Code CLI 以及本地模型夹具，检查原图和 FFmpeg 抽帧是否以正确顺序作为可解码图片到达模型。Bundled 还检查纯文本模型不会收到图片。CI 安装固定版本的外部 CLI，所需 CLI 缺失即失败。Pi 和 Antigravity 不在此门禁内：它们依赖 release CI 未提供的本机服务商凭证或账号登录。
 
-Release checks use the real Bundled, OpenCode, Codex, Claude Code, JiuwenSwarm and DeepSeek Harness CLIs with local model fixtures. They verify that decodable pixels from the still and FFmpeg frame reach the model in order. The Bundled check also verifies that a text-only model receives no pixels. CI installs pinned external CLI versions and fails if a required CLI is unavailable. Pi and Antigravity stay out of this gate: they need provider credentials or an account sign-in that release CI does not provision.
+Release checks use the real Bundled, OpenCode, Codex, Claude Code, JiuwenSwarm, DeepSeek Harness and WorkBuddy Code CLIs with local model fixtures. They verify that decodable pixels from the still and FFmpeg frame reach the model in order. The Bundled check also verifies that a text-only model receives no pixels. CI installs pinned external CLI versions and fails if a required CLI is unavailable. Pi and Antigravity stay out of this gate: they need provider credentials or an account sign-in that release CI does not provision.
 
 在 `python-native` 中，只有推送到 `main` 时才写入两份 Harness 缓存。PR 分别恢复 Node CLI 和 JiuwenSwarm 虚拟环境。任一缓存未命中、入口不可执行或文件校验失败时，CI 只重装对应工具。连续校验失败时，请删除对应的 Actions 缓存，让下次主分支推送重建。可在两个 Restore 步骤中查看下载耗时，在 Install 步骤中查看校验或安装耗时。
 

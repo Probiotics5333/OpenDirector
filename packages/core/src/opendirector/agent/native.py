@@ -185,10 +185,15 @@ def command(runtime: str, work: Path, socket: str, token: str, model: str | None
         unlink_directory(plugin / 'skills')
         link_directory(plugin / 'skills', skill_root)
         shell = 'PowerShell' if runtime == 'workbuddy' and sys.platform == 'win32' else 'Bash'
+        tools = f'Skill,{shell},Read'
+        allowed = ['Skill(opendirector:*)', shell, 'Read']
+        if runtime == 'workbuddy':
+            tools += ',ViewImage'
+            allowed.append('ViewImage')
         args = [binary, '-p', '--verbose', '--system-prompt', SYSTEM,
-            '--output-format', 'stream-json', '--plugin-dir', str(plugin), '--tools', f'Skill,{shell},Read',
+            '--output-format', 'stream-json', '--plugin-dir', str(plugin), '--tools', tools,
             '--strict-mcp-config', '--mcp-config', json.dumps({'mcpServers': {}}),
-            '--allowedTools', 'Skill(opendirector:*)', shell, 'Read',
+            '--allowedTools', *allowed,
             '--permission-mode', 'dontAsk', '--setting-sources', '']
     if runtime == 'workbuddy':
         args += ['--input-format', 'stream-json', '--replay-user-messages']
@@ -340,13 +345,13 @@ class _RunQueue(asyncio.Queue):
         self.space.set()
 
 
-async def _close_process(process, pump, stderr_task, pending):
+async def _close_process(process, pump, stderr_task, pending, primary=None):
     try:
         if process is not None:
             try:
                 await terminate(process, group=True)
             except ProcessCleanupError:
-                if sys.exc_info()[0] is None:
+                if primary is None or isinstance(primary, (GeneratorExit, asyncio.CancelledError)):
                     raise
     finally:
         readers = [task for task in (pump, stderr_task) if task is not None]
@@ -614,6 +619,7 @@ class NativeRuntime:
                     if runtime == 'pi':
                         pi.finish(pi_state)
             finally:
+                primary = sys.exc_info()[1]
                 try:
                     queue.close()
                     await gateway.close()
@@ -635,6 +641,6 @@ class NativeRuntime:
                         await asyncio.gather(pump, return_exceptions=True)
                 finally:
                     try:
-                        await _close_process(process, pump, stderr_task, pending)
+                        await _close_process(process, pump, stderr_task, pending, primary)
                     finally:
                         await permissions.__aexit__(*sys.exc_info())

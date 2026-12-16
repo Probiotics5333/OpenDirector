@@ -31,10 +31,10 @@ def test_command_pins_permission_policy_and_turn_skills(tmp_path, monkeypatch):
     shell = 'PowerShell' if os.name == 'nt' else 'Bash'
     for flag, value in (('--output-format', 'stream-json'), ('--permission-mode', 'dontAsk'),
                         ('--setting-sources', ''), ('--model', 'hy4-preview'),
-                        ('--tools', f'Skill,{shell},Read')):
+                        ('--tools', f'Skill,{shell},Read,ViewImage')):
         assert args[args.index(flag) + 1] == value
     allowed = args[args.index('--allowedTools') + 1:args.index('--permission-mode')]
-    assert allowed == ['Skill(opendirector:*)', shell, 'Read']
+    assert allowed == ['Skill(opendirector:*)', shell, 'Read', 'ViewImage']
     assert args[args.index('--input-format') + 1] == 'stream-json'
     assert '--replay-user-messages' in args
     assert '--strict-mcp-config' in args
@@ -184,3 +184,29 @@ def test_readiness_detects_login_gate_on_stderr(tmp_path, monkeypatch):
     cli = python_cli(tmp_path / 'codebuddy', "import sys\nprint('Authentication required. Please use /login command to sign in to your account', file=sys.stderr)\n")
     monkeypatch.setattr(runtime.native, 'executable', lambda _: str(cli))
     assert asyncio.run(runtime.runtime_readiness('workbuddy')) == 'needs_login'
+
+
+def test_unconfirmed_cleanup_surfaces_without_primary_failure(tmp_path, monkeypatch):
+    local = LocalProjects(tmp_path)
+    script = tmp_path / 'cleanup_cli.py'
+    script.write_text('import sys, json\nsys.stdin.read()\n'
+                      'print(json.dumps({"type": "assistant", "message": {"content": [{"type": "text", "text": "cleanup check"}]}}))\n',
+                      encoding='utf-8')
+    monkeypatch.setattr(native, 'executable', lambda _: sys.executable)
+    monkeypatch.setattr(native, 'command', lambda kind, work, socket, token, model, model_url, catalog, **kwargs: (
+        [sys.executable, str(script)], {**os.environ, **(kwargs.get('bridge_env') or {})}))
+    async def unconfirmable(process, *, group=False):
+        raise native.ProcessCleanupError()
+    monkeypatch.setattr(native, 'terminate', unconfirmable)
+    with TestClient(create_app(local), headers={'X-OpenDirector-Request': '1',
+            'X-OpenDirector-Session': str(uuid4())}) as client:
+        pid = str(uuid4())
+        path = f'/api/creation/projects/{pid}'
+        assert client.post(path + '/commands', json={'type': 'project.create', 'projectId': pid,
+            'commandId': str(uuid4()), 'payload': {'name': 'Cleanup surface'}}).status_code == 200
+        assert client.post(path + '/open').status_code == 200
+        response = client.post(path + '/assistant/turns', json={'id': str(uuid4()),
+            'runtime': 'workbuddy', 'runtimeModel': 'no-such-model', 'text': 'Reply OK.'})
+        events = [json.loads(line[6:]) for line in response.text.splitlines() if line.startswith('data: ')]
+        reply = events[-1]['conversation']['messages'][-1]
+        assert reply['errorCode'] == 'agent_cli_cleanup_failed'

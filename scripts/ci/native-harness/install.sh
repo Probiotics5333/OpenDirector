@@ -19,7 +19,7 @@ record() {
 }
 
 start=$SECONDS
-if [[ "$NODE_HIT" == true ]] && verify "$node_dir" "$bin"/{claude,codex,opencode,dsh}; then
+if [[ "$NODE_HIT" == true ]] && verify "$node_dir" "$bin"/{claude,codex,opencode,dsh,codebuddy}; then
   echo "Node CLI cache verified"
 else
   echo "Installing Node CLIs (cache hit: ${NODE_HIT:-false})"

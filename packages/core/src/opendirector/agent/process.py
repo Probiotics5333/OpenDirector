@@ -62,6 +62,4 @@ async def terminate(process: asyncio.subprocess.Process, *, group: bool = False)
                 with suppress(OSError):
                     process.kill()
                     await asyncio.wait_for(process.wait(), 0.25)
-            if process.returncode is not None:
-                return
             raise ProcessCleanupError() from failure
