@@ -1301,11 +1301,18 @@ export function CharacterWorkshopEditor({
     else
       rememberPreviews({ [segment.id]: id });
   };
-  const removeCharacter = (card: WorkshopCharacter) =>
+  const removeCharacter = (card: WorkshopCharacter, visible: readonly WorkshopSegment[]) =>
     void execute(async () => {
+      // A retry may delete only the bindings (including anchors) visible at click time.
+      const references = (segments: readonly WorkshopSegment[]) =>
+        JSON.stringify(segments.flatMap(({ id, bindings }) =>
+          bindings.filter((binding) => binding.characterId === card.id).map((binding) => [id, binding]),
+        ));
+      const expected = references(visible);
       await save((current) => {
         const found = current.characters.find((value) => value.id === card.id);
-        if (found && JSON.stringify(found) !== JSON.stringify(card)) return characterConflict();
+        if (JSON.stringify(found) !== JSON.stringify(card) || references(current.segments) !== expected)
+          return characterConflict();
         return {
           characters: current.characters.filter((value) => value.id !== card.id),
           segments: current.segments.map((segment) => ({
@@ -1995,7 +2002,7 @@ export function CharacterWorkshopEditor({
                       disabled={busy}
                       onClick={(event) => {
                         event.stopPropagation();
-                        removeCharacter(c);
+                        removeCharacter(c, data.segments);
                       }}
                     >
                       <CanvasIcon name="close" size={13} />

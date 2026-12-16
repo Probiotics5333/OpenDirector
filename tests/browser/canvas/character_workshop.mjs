@@ -2273,17 +2273,24 @@ try {
   const target = (await workshop()).data.characters[0];
   const otherId = crypto.randomUUID();
   let raced = false;
+  let deleting = false;
   const concurrentEdit = async (route) => {
     const req = route.request();
     if (!raced && req.method() === "POST" && req.postDataJSON().action === "save") {
       raced = true;
       const current = await workshop();
+      const [shot] = current.data.segments;
       const peer = { ...target, id: otherId, name: "Peer character" };
       const response = await page.request.post(req.url(), {
         headers: { "X-OpenDirector-Request": "1", "X-OpenDirector-Session": req.headers()["x-opendirector-session"] },
-        data: { action: "save", operationId: crypto.randomUUID(), revision: current.revision,
+        data: { operationId: crypto.randomUUID(), revision: current.revision, ...(deleting ? {
+          action: "anchor", segmentId: shot.id, characterId: otherId, time: shot.start + 0.2,
+          box: { x: 0.75, y: 0.1, width: 0.2, height: 0.4 },
+        } : {
+          action: "save",
           data: { ...current.data, characters: [...current.data.characters.map((c) =>
-            c.id === target.id ? { ...c, name: "Peer rename" } : c), peer] } },
+            c.id === target.id ? { ...c, name: "Peer rename" } : c), peer] },
+        }) },
       });
       assert.ok(response.ok(), await response.text());
     }
@@ -2294,9 +2301,20 @@ try {
     name: "extra.png", mimeType: "image/png", buffer: await page.screenshot(),
   });
   const saved = await waitWorkshop((d) => d.data.characters.find((c) => c.id === target.id)?.images.length > target.images.length);
-  await page.unroute(workshopPath, concurrentEdit);
   assert.ok(raced && saved.data.characters.some((c) => c.id === otherId));
   assert.equal(saved.data.characters.find((c) => c.id === target.id).name, "Peer rename");
+
+  // Bind the previously unused card while its deletion is in flight.
+  deleting = true;
+  raced = false;
+  const peerCard = dialog.locator("article").filter({ has: page.locator(`#workshop-views-${otherId}`) });
+  await peerCard.hover();
+  await peerCard.getByRole("button", { name: "Delete this character card" }).click();
+  await page.getByText("The workshop changed. Refresh and retry.").first().waitFor({ timeout: 5000 });
+  await page.unroute(workshopPath, concurrentEdit);
+  const afterConflict = (await workshop()).data;
+  assert.ok(raced && afterConflict.characters.some((c) => c.id === otherId));
+  assert.equal(afterConflict.segments[0].bindings.find((b) => b.characterId === otherId)?.anchors.length, 1);
   assert.deepEqual(failures, []);
   console.log(
     JSON.stringify({ ok: true, project: fixture.project, output: work }),
