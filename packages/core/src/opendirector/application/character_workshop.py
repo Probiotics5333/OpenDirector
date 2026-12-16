@@ -121,6 +121,10 @@ CANDIDATE_LIMIT = 5
 H3_VIDEO_PROFILES = frozenset({'fasth3-omni', 'vllm-omni-h3', 'minimax-h3-official'})
 ACTIVE_WORKSHOP_RUNS = frozenset({'queued', 'analyzing', 'generating', 'restoring'})
 
+def download_timeline_id(workshop_id):
+    return uuid5(uuid5(workshop_id, 'workshop-render-timeline'), 'timeline-document')
+
+
 def export_title(owner, language, clip=None):
     if language == 'zh':
         name, suffix = '角色替换工坊', '时间线' if clip is None else f'片段 {clip}'
@@ -623,7 +627,9 @@ class CharacterWorkshop:
         return node_id
 
     def save(self, doc, data, *, identity=None, session=None, execution=False, publish_output=None, publish_outputs=(),
-             extra_documents=(), extra_items=()):
+             extra_documents=(), extra_items=(), render_timeline=None):
+        if render_timeline is not None:
+            extra_documents = (render_timeline,)
         validated = CharacterWorkshopData.model_validate(data)
         request = _REQUEST.get()
         if request and identity == request[0]:
@@ -727,8 +733,15 @@ class CharacterWorkshop:
         receipt = self.checked(self.projects.commit(command, apply, session=session, source='background' if execution or session is None else _ACTOR.get()))
         version = next((value for value in receipt.changed if value.objectType == 'editor_document' and value.id == doc.id), None)
         if version and version.revision == doc.revision + 1:
-            return candidate.model_copy(update={'revision': version.revision})
-        return self.get(doc.projectId, doc.id)
+            saved = candidate.model_copy(update={'revision': version.revision})
+        else:
+            saved = self.get(doc.projectId, doc.id)
+        if render_timeline is None:
+            return saved
+        rendered = next((v for v in receipt.changed if v.objectType == 'editor_document' and v.id == render_timeline.id), None)
+        if not rendered:
+            error('workshop_conflict')
+        return saved, render_timeline.model_copy(update={'revision': rendered.revision})
 
     def _edit_execution(self, pid, eid, edit):
         lock = self._execution_locks[UUID(str(eid)).int % len(self._execution_locks)]
@@ -1231,7 +1244,7 @@ class CharacterWorkshop:
                     refs.append(ref)
         return refs
 
-    async def action(self, pid, eid, value, session=None, *, source='ui'):
+    async def action(self, pid, eid, value, session=None, *, source='ui', include_download=False):
         value = WorkshopRequest.model_validate(value).model_dump(mode='json', exclude_unset=True)
         identity = UUID(str(value['operationId']))
         request_hash = fingerprint(value)
@@ -1245,7 +1258,15 @@ class CharacterWorkshop:
                 if not done.cancelled():
                     done.exception()
             pending.add_done_callback(finished)
-            return await asyncio.shield(pending)
+            result = await asyncio.shield(pending)
+            if value['action'] == 'download':
+                doc, timeline = result
+                if include_download:
+                    if timeline is None:
+                        error('workshop_conflict')
+                    return {**doc.model_dump(mode='json'), 'renderTimeline': timeline.model_dump(mode='json')}
+                return doc
+            return result
         finally:
             _REQUEST.reset(token)
             _ACTOR.reset(actor_token)
@@ -1360,6 +1381,13 @@ class CharacterWorkshop:
         if previous:
             if previous != _REQUEST.get()[1]:
                 error('workshop_conflict')
+            if value['action'] == 'download':
+                snapshot = await retry_storage_lock(self.projects.snapshot, pid)
+                timeline_id = download_timeline_id(doc.id)
+                track_id = str(uuid5(identity, 'timeline-track'))
+                timeline = next((d for d in snapshot.editorDocuments if d.id == timeline_id and d.kind == 'timeline'
+                                 and d.data.tracks and d.data.tracks[0].id == track_id), None)
+                return doc, timeline
             return doc
         existing = next((r for r in doc.data.runs if r.id == identity), None)
         if value['action'] in {'generate', 'generateBatch', 'frame', 'prompt'} and existing:
@@ -3278,10 +3306,10 @@ class CharacterWorkshop:
         from opendirector.domain.creation.canvas import TimelineCanvasItem
         snapshot = self.projects.snapshot(doc.projectId)
         owner = workshop_owner(snapshot, doc.id)
-        timeline_key = identity if node else uuid5(doc.id, 'workshop-render-timeline')
-        timeline = self.result_timeline(doc, timeline_key, language=language, owner=owner)
+        timeline = self.result_timeline(doc, identity, language=language, owner=owner)
         if not node:
-            return self.save(doc, doc.data, identity=identity, session=session, extra_documents=(timeline,))
+            timeline = timeline.model_copy(update={'id': download_timeline_id(doc.id)})
+            return self.save(doc, doc.data, identity=identity, session=session, render_timeline=timeline)
         width, height = 352, 198
         y = owner.position.y if owner else 80
         item = TimelineCanvasItem(

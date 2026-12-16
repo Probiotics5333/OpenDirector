@@ -164,7 +164,9 @@ def creation_routes(projects: CreationProjects, generation=None, prompt_optimiza
     @router.post('/projects/{project_id}/workshops/{editor_id}')
     async def workshop_action(project_id: UUID, editor_id: UUID, value: WorkshopRequest, x_opendirector_session: UUID = Header()):
         try:
-            return await workshop.action(project_id, editor_id, value.model_dump(mode='json', exclude_unset=True), str(x_opendirector_session) if x_opendirector_session else None)
+            return await workshop.action(project_id, editor_id, value.model_dump(mode='json', exclude_unset=True),
+                                         str(x_opendirector_session) if x_opendirector_session else None,
+                                         include_download=True)
         except (ValueError, KeyError, StopIteration, TypeError):
             raise ProjectError('工坊参数无效，请刷新后重试。', 422, code='invalid_input') from None
 

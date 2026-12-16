@@ -1081,6 +1081,36 @@ try {
   assert.ok(secondDownloadTimeline.data.tracks[0].clips.some((clip) =>
     clip.resource.asset.assetId === generatedVideo.result.assetId),
     "Download timeline includes the current unadopted candidate even after an earlier export");
+  const interleaveDownload = async (route) => {
+    const req = route.request();
+    if (req.method() !== "POST" || req.postDataJSON().action !== "download")
+      return route.continue();
+    const response = await route.fetch();
+    const headers = { "X-OpenDirector-Request": "1", "X-OpenDirector-Session": req.headers()["x-opendirector-session"] };
+    let current = await response.json();
+    const send = async (action, fields = {}) => {
+      const result = await page.request.post(req.url(), {
+        headers, data: { action, operationId: crypto.randomUUID(), revision: current.revision, ...fields },
+      });
+      assert.ok(result.ok(), await result.text());
+      current = await result.json();
+    };
+    const segmentId = generatedVideo.segmentId;
+    await send("deleteResult", { segmentIds: [segmentId] });
+    await send("download");
+    const latest = (await timelineDocuments()).find((t) => t.id === secondDownloadTimeline.id);
+    assert.ok(latest.data.tracks[0].clips.every((c) => c.resource.asset.assetId !== generatedVideo.result.assetId));
+    await send("selectCandidate", { segmentId, runId: generatedVideo.id });
+    await route.fulfill({ response });
+  };
+  await page.route(workshopPath, interleaveDownload);
+  const delayedFile = await downloadCurrentVideo();
+  await page.unroute(workshopPath, interleaveDownload);
+  const [red, green, blue] = execFileSync(process.env.FFMPEG ?? "ffmpeg", [
+    "-v", "error", "-ss", "0.2", "-i", await delayedFile.path(), "-frames:v", "1",
+    "-vf", "crop=16:16,scale=1:1:flags=area", "-pix_fmt", "rgb24", "-f", "rawvideo", "-",
+  ]);
+  assert.ok(blue > 180 && red < 50 && green < 50, "Delayed download must keep its own blue candidate");
   await dialog
     .getByRole("button", { name: "Adopt video candidate", exact: true })
     .click();

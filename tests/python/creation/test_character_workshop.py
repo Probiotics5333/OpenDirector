@@ -3401,6 +3401,31 @@ async def test_export_to_timeline_keeps_editable_source_spans_and_audio(project,
     assert timeline.inputConnections[0].asset==track.clips[0].resource.asset
 
 @pytest.mark.anyio
+async def test_download_receipt_pins_timeline_and_rejects_superseded_replay(project, tmp_path):
+    service, doc, segments, _ = export_fixture(project, tmp_path)
+    pid = doc.projectId
+    first = dict(action='download', operationId=str(uuid4()), revision=doc.revision)
+
+    async def download(operation):
+        return await service.action(pid, doc.id, operation, project[2], include_download=True)
+
+    original = await download(first)
+    assert await download(first) == original
+    merged = await service.action(pid, doc.id, dict(action='merge', operationId=str(uuid4()),
+        revision=original['revision'], segmentIds=[str(s['id']) for s in segments]), project[2])
+    latest = await download(dict(action='download', operationId=str(uuid4()), revision=merged.revision))
+    before, after = original['renderTimeline'], latest['renderTimeline']
+    assert before['id'] == after['id'] and before['revision'] + 1 == after['revision']
+    assert len(before['data']['tracks'][0]['clips']) == 2
+    assert len(after['data']['tracks'][0]['clips']) == 1
+    timeline, = (d for d in service.projects.snapshot(pid).editorDocuments if d.kind == 'timeline')
+    assert after == timeline.model_dump(mode='json')
+    with pytest.raises(ProjectError) as exc:
+        await download(first)
+    assert exc.value.code == 'workshop_conflict'
+
+
+@pytest.mark.anyio
 async def test_download_builds_result_timeline_without_a_canvas_node(project,tmp_path):
     service, doc, segments, before = export_fixture(project, tmp_path)
     pid = doc.projectId

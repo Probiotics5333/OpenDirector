@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
 import type {
   CharacterWorkshopDocument,
+  TimelineDocument,
   CharacterWorkshopData,
   WorkshopRun,
   WorkshopSegment,
@@ -644,6 +645,7 @@ export function CharacterWorkshopEditor({
     return () => observer.disconnect();
   }, [data?.width, data?.height, Boolean(doc)]);
 
+  type WorkshopReceipt = CharacterWorkshopDocument & { renderTimeline?: TimelineDocument };
   const action = (
     name: string,
     extra:
@@ -651,7 +653,7 @@ export function CharacterWorkshopEditor({
       | ((current: CharacterWorkshopDocument) => Record<string, unknown>) = {},
     operationId?: string,
   ) => {
-    const send = async () => {
+    const send = async (): Promise<WorkshopReceipt> => {
       let id = operationId ?? crypto.randomUUID();
       const before = latest.current;
       if (!before) throw new Error(t("workshop.loading"));
@@ -675,7 +677,7 @@ export function CharacterWorkshopEditor({
         try {
           const sendRequest = ["settings", "save", "generate", "generateBatch", "frame", "prompt", "resume", "deleteRun"].includes(name)
             ? storageRequest : request;
-          const next = await sendRequest<CharacterWorkshopDocument>(
+          const receipt = await sendRequest<WorkshopReceipt>(
             `/creation/projects/${projectId}/workshops/${current.id}`,
             json("POST", {
               action: name,
@@ -689,13 +691,14 @@ export function CharacterWorkshopEditor({
               ...(assistantModel ? { assistantModel } : {}),
             }),
           );
+          const { renderTimeline: _, ...next } = receipt;
           client.rememberWorkshop(next);
           if (!latest.current || next.revision >= latest.current.revision) {
             latest.current = next;
             setDoc(next);
           }
           if (name !== "resume") trackHistory.current.future = [];
-          return next;
+          return receipt;
         } catch (e) {
           if (
             attempt >= 2 ||
@@ -1407,20 +1410,21 @@ export function CharacterWorkshopEditor({
     if (batchStop.current || !ids.length) return;
     await admitGeneration("batch", ids);
   };
-  const renderResultTimeline = async (mode: "export" | "download", identity: string) => {
-    const snapshot = await client.refresh();
-    const timelineId = await workshopTimelineDocumentId(mode, identity);
-    const timelineDoc = snapshot.editorDocuments.find((entry) =>
-      entry.kind === "timeline" && entry.id === timelineId);
-    if (!timelineDoc) throw new Error(t("workshop.error.workshop_conflict"));
+  const renderResultTimeline = async (timelineDoc: TimelineDocument) => {
     const timeline = await new CreationProjection(client).timelineData(timelineDoc);
     const controller = new AbortController();
     const { renderTimelineMp4 } = await import("../timeline/timelineRender");
     const blob = await renderTimelineMp4(timeline, controller.signal, () => {});
-    if (mode === "download") {
-      downloadWorkshopBlob(blob, "character-replacement.mp4");
-      return;
-    }
+    return { timeline, blob, controller };
+  };
+  const exportVideo = async () => {
+    const operationId = crypto.randomUUID();
+    await action("exportTimeline", {}, operationId);
+    const snapshot = await client.refresh();
+    const timelineId = await workshopTimelineDocumentId("export", operationId);
+    const timelineDoc = snapshot.editorDocuments.find((entry) => entry.id === timelineId);
+    if (timelineDoc?.kind !== "timeline") throw new Error(t("workshop.error.workshop_conflict"));
+    const { timeline, blob, controller } = await renderResultTimeline(timelineDoc);
     const item = snapshot.canvasItems.find((entry) =>
       entry.kind === "timeline" && entry.binding.role === "editor" &&
       entry.binding.objectRef.id === timelineDoc.id);
@@ -1440,14 +1444,13 @@ export function CharacterWorkshopEditor({
     });
     await client.refresh();
   };
-  const exportVideo = async () => {
-    const operationId = crypto.randomUUID();
-    await action("exportTimeline", {}, operationId);
-    await renderResultTimeline("export", operationId);
-  };
   const download = async () => {
-    const workshop = await action("download");
-    await renderResultTimeline("download", workshop.id);
+    const { id, renderTimeline } = await action("download");
+    if (!renderTimeline || renderTimeline.id !== await workshopTimelineDocumentId("download", id))
+      throw new Error(t("workshop.error.workshop_conflict"));
+    await client.refresh();
+    const { blob } = await renderResultTimeline(renderTimeline);
+    downloadWorkshopBlob(blob, "character-replacement.mp4");
   };
   const compiled = useMemo(() => data && segmentRuns && matchingPrompt(data, segment, segmentRuns),
     [data, segment, segmentRuns]);
