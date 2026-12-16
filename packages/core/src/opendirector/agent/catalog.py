@@ -1,5 +1,6 @@
 """Read model choices from the installed harness without starting a model turn."""
 import asyncio
+from collections import Counter
 import json
 import os
 import re
@@ -163,7 +164,9 @@ async def model_choices(runtime: str) -> list[dict]:
             result = await request({'type': 'control_request', 'request_id': 'model-catalog',
                 'request': {'subtype': 'initialize'}}, 'model-catalog')
             if runtime == 'workbuddy':
-                return [ModelChoice(id=item['id'], label=item.get('name') or item['id']).model_dump()
+                names = Counter(item.get('name') or item['id'] for item in result['models'])
+                return [ModelChoice(id=item['id'], label=(item.get('name') or item['id'])
+                        + (f" ({item['id']})" if names[item.get('name') or item['id']] > 1 else '')).model_dump()
                         for item in result['models']]
             return [ModelChoice(id=item['value'], label=(item.get('resolvedModel') if item['value'] == 'default' else None) or item.get('displayName') or item['value'],
                 efforts=item.get('supportedEffortLevels', []), isDefault=item['value'] == 'default' or item.get('isDefault', False)).model_dump()

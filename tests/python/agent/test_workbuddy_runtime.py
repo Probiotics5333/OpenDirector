@@ -91,13 +91,16 @@ assert request['type'] == 'control_request'
 print(json.dumps({'type': 'control_response', 'response': {'subtype': 'success',
     'request_id': request['request_id'], 'response': {'models': [
         {'id': 'hy4flash-free', 'name': 'Hy4 flash'},
+        {'id': 'hy4flash', 'name': 'Hy4 flash'},
         {'id': 'hy4std', 'name': 'Hy4'}]}}}), flush=True)
 sys.stdin.read()
 ''')
     monkeypatch.setattr(catalog, 'executable', lambda _: str(cli))
     rows = asyncio.run(catalog.model_choices('workbuddy'))
-    assert [row['id'] for row in rows] == ['hy4flash-free', 'hy4std']
-    assert rows[0]['label'] == 'Hy4 flash'
+    assert [row['id'] for row in rows] == ['hy4flash-free', 'hy4flash', 'hy4std']
+    assert rows[0]['label'] == 'Hy4 flash (hy4flash-free)'
+    assert rows[1]['label'] == 'Hy4 flash (hy4flash)'
+    assert rows[2]['label'] == 'Hy4'
     assert rows[0]['efforts'] == []
 
 
