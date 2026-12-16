@@ -177,3 +177,10 @@ def test_terminate_reaps_an_already_exited_child(tmp_path):
         await native.terminate(process, group=True)
         assert process.returncode is not None
     asyncio.run(scenario())
+
+
+def test_readiness_detects_login_gate_on_stderr(tmp_path, monkeypatch):
+    from opendirector.agent import runtime
+    cli = python_cli(tmp_path / 'codebuddy', "import sys\nprint('Authentication required. Please use /login command to sign in to your account', file=sys.stderr)\n")
+    monkeypatch.setattr(runtime.native, 'executable', lambda _: str(cli))
+    assert asyncio.run(runtime.runtime_readiness('workbuddy')) == 'needs_login'

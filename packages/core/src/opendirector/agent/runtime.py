@@ -146,11 +146,11 @@ async def runtime_readiness(engine: str) -> str:
     try:
         process = await asyncio.create_subprocess_exec(
             *args, env=env, stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.DEVNULL, start_new_session=True)
+            stderr=asyncio.subprocess.PIPE, start_new_session=True)
     except OSError:
         return 'unknown'
     try:
-        output, _ = await asyncio.wait_for(process.communicate(), 30 if engine == 'workbuddy' else 5)
+        output, error = await asyncio.wait_for(process.communicate(), 30 if engine == 'workbuddy' else 5)
         if engine == 'default':
             return 'ready' if process.returncode == 0 and output.strip() else 'unknown'
         if engine == 'claude':
@@ -160,7 +160,7 @@ async def runtime_readiness(engine: str) -> str:
                 return 'unknown'
             return 'ready' if logged_in is True else 'needs_login'
         if engine == 'workbuddy':
-            text = output.decode('utf-8', 'replace')
+            text = (output + error).decode('utf-8', 'replace')
             if 'Authentication required' in text:
                 return 'needs_login'
             return 'ready' if process.returncode == 0 else 'unknown'
