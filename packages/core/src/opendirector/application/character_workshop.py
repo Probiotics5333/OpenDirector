@@ -55,7 +55,7 @@ from opendirector.integrations.model_adapters import (
 from opendirector.integrations.chat_completions import chat_audio_input
 from opendirector.integrations.character_replacement_prompt import (
     LIP_MOTION_INSTRUCTIONS, compact_keyframe, compile_prompt, continuity_prompt, keyframe_references, preview_instruction,
-    replacement_boundary,
+    replacement_boundary, update_preview_instruction,
 )
 from opendirector.integrations.workshop_subtitles import check_dialogue
 from opendirector.domain.workshop_dialogue import (
@@ -120,6 +120,10 @@ KEYFRAME_GUIDE_VERSIONS = KEYFRAME_DIAGRAM_VERSIONS | {'character-workshop-keyfr
 CANDIDATE_LIMIT = 5
 H3_VIDEO_PROFILES = frozenset({'fasth3-omni', 'vllm-omni-h3', 'minimax-h3-official'})
 ACTIVE_WORKSHOP_RUNS = frozenset({'queued', 'analyzing', 'generating', 'restoring'})
+
+def uses_current_prompt(segment):
+    return segment.promptLocked or bool(segment.promptOverride.strip())
+
 
 def download_timeline_id(workshop_id):
     return uuid5(uuid5(workshop_id, 'workshop-render-timeline'), 'timeline-document')
@@ -1561,7 +1565,9 @@ class CharacterWorkshop:
                 if not chosen <= available:
                     error('workshop_conflict')
             needs_analyzer = kind != 'video' or any(
-                not segments[sid].promptLocked or (sid in reuse and len(reuse[sid]) < len(self.keyframe_anchors(segments[sid])))
+                not uses_current_prompt(segments[sid])
+                or (value.get('useKeyframePreviews') and not segments[sid].promptLocked and sid not in reuse)
+                or (sid in reuse and len(reuse[sid]) < len(self.keyframe_anchors(segments[sid])))
                 for sid in segment_ids)
             follow_model = await self.follow_analyzer(doc.data, value.get('assistantModel')) if needs_analyzer else None
             for index, segment_id in enumerate(segment_ids):
@@ -1606,7 +1612,11 @@ class CharacterWorkshop:
                 rows.append(row)
                 if kind == 'video':
                     for s in data['segments']:
-                        if s['id'] == segment_id and s.get('resultClips') == []:
+                        if s['id'] != segment_id:
+                            continue
+                        if not segment.promptLocked:
+                            s.pop('promptOverride', None)
+                        if s.get('resultClips') == []:
                             s.pop('resultClips')
                 data['runs'].append(row.model_dump(mode='json'))
             if kind == 'video':
@@ -1662,7 +1672,7 @@ class CharacterWorkshop:
                     pending['analysisHarness'] = replacement.model_dump(mode='json')
                 if keyframe_retry:
                     pending['skipFailedKeyframes'] = skip_keyframes
-                    if not skip_keyframes and not keyframe_prompt_failed and not row.segment.promptLocked:
+                    if not skip_keyframes and not keyframe_prompt_failed and not uses_current_prompt(row.segment):
                         pending.update(analysis='', prompt='', analysisCacheRunId=None)
                 if binding_retry:
                     pending['continueBindingConflict'] = True
@@ -1738,20 +1748,21 @@ class CharacterWorkshop:
             if not anchor:
                 error('workshop_binding')
             segment = segment.model_copy(update={'bindings': keyframe_bindings(segment, anchor.decodedTime)})
-        reuse_prompt = kind == 'video' and segment.promptLocked
+        reuse_prompt = kind == 'video' and uses_current_prompt(segment)
         compiled = self.matching_prompt(doc.data, segment) if reuse_prompt or value['action'] == 'generateBatch' else None
         prompt = (segment.promptOverride or (compiled.prompt if compiled else '')) if reuse_prompt else ''
         if reuse_prompt and not prompt.strip():
             error('workshop_prompt_missing')
         anchors = self.keyframe_anchors(segment) if one_step and kind == 'video' else ()
-        count = (len(anchors) if not reuse_prompt or keyframe_reuse is not None else 0) if one_step is not None else None
+        prepare_frames = not segment.promptLocked or keyframe_reuse is not None
+        count = (len(anchors) if prepare_frames else 0) if one_step is not None else None
         config, seconds, resolution = self.plan(doc.data, segment, kind, preview_count=count)
         if kind == 'video' and input_rules(config)['profile'] in {'seedance-2.0', 'seedance-2.5'}:
             if not segment.arkReferences or not segment.arkReferences.video:
                 error('workshop_ark_source_required')
         frame_config = None
         reused_times = {preview.previewTime for preview in keyframe_reuse or ()}
-        for marker in anchors if not reuse_prompt or keyframe_reuse is not None else ():
+        for marker in anchors if prepare_frames else ():
             if marker.decodedTime not in reused_times:
                 frame_config, _, _ = self.plan(doc.data, segment.model_copy(update={'bindings': keyframe_bindings(segment, marker.decodedTime)}), 'frame')
         harness = follow_model if not reuse_prompt and follow_model and follow_model.runtime != 'default' else None
@@ -1848,7 +1859,7 @@ class CharacterWorkshop:
         for row in rows:
             previous = before.get(row.segmentId)
             segment = row.segment
-            if (row.continuityRunId or segment.promptLocked or segment.continuesShot is False
+            if (row.continuityRunId or uses_current_prompt(segment) or segment.continuesShot is False
                     or not previous or previous.intent != 'replace'):
                 linked.append(row)
                 continue
@@ -2929,7 +2940,7 @@ class CharacterWorkshop:
         details = [(index, self.reference_prompt(row, preview, origin)['time'], ', '.join(b.label for b in preview.segment.bindings))
                    for index, preview in enumerate(available, len(references) + 1)]
         prompt = keyframe_references(row.prompt, details, row.promptLanguage)
-        if row.segment.promptLocked and not prompt.strip():
+        if uses_current_prompt(row.segment) and not prompt.strip():
             error('workshop_prompt_missing')
         if len(prompt) > PROMPT_MAX_LENGTH:
             error('workshop_prompt_too_long')
@@ -3041,6 +3052,14 @@ class CharacterWorkshop:
                     if row.frameReferenceRunId:
                         preview = next(r for r in doc.data.runs if r.id == row.frameReferenceRunId)
                         refs.append(preview.result)
+                        if spec is None and uses_current_prompt(row.segment):
+                            origin = info['times'][media.interval_frames(info, row.segment.start, row.segment.end)[0]]
+                            prompt = update_preview_instruction(row.prompt, self.reference_prompt(row, preview, origin), row.promptLanguage)
+                            if prompt != row.prompt:
+                                if len(prompt) > PROMPT_MAX_LENGTH:
+                                    error('workshop_prompt_too_long')
+                                doc = await retry_storage_lock(self.update_run, pid, eid, rid, prompt=prompt)
+                                row = next(r for r in doc.data.runs if str(r.id) == rid)
                     if row.frameReferenceRunIds:
                         by_id = {r.id: r for r in doc.data.runs}
                         refs.extend(by_id[reference].result for reference in row.frameReferenceRunIds)
