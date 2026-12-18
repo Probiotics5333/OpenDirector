@@ -268,16 +268,6 @@ def action_key(time, description):
     return round(time * 1000), ' '.join(normalized.split()).rstrip(' .。;；')
 
 
-def update_preview_instruction(prompt, preview, language):
-    """Rebind a generated instruction in an edited or cached video prompt."""
-    instruction = preview_instruction(preview, language).strip()
-    existing = _PREVIEW_INSTRUCTION_PATTERN.search(prompt)
-    if existing:
-        tail = _PREVIEW_INSTRUCTION_PATTERN.sub('', prompt[existing.end():])
-        return (prompt[:existing.start()] + instruction + tail).strip()
-    return f'{prompt}\n{instruction}' if instruction else prompt
-
-
 def keyframe_references(prompt, references, language):
     """Rebind the generated reference lines to the accepted video inputs."""
     lines = prompt.splitlines()
@@ -286,7 +276,8 @@ def keyframe_references(prompt, references, language):
                and not _PREVIEW_INSTRUCTION_PATTERN.fullmatch(line)]
     if len(content) != len(lines):
         prompt = '\n'.join(content)
-    prompt = update_preview_instruction(prompt, None, language)
+    if _PREVIEW_INSTRUCTION_PATTERN.search(prompt):
+        prompt = _PREVIEW_INSTRUCTION_PATTERN.sub('', prompt).strip()
     notes = [keyframe_reference_note(picture, time, labels, language) for picture, time, labels in references]
     if not notes:
         return prompt

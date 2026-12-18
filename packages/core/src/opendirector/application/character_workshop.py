@@ -54,8 +54,8 @@ from opendirector.integrations.model_adapters import (
 )
 from opendirector.integrations.chat_completions import chat_audio_input
 from opendirector.integrations.character_replacement_prompt import (
-    LIP_MOTION_INSTRUCTIONS, compact_keyframe, compile_prompt, continuity_prompt, keyframe_references, preview_instruction,
-    replacement_boundary, update_preview_instruction,
+    LIP_MOTION_INSTRUCTIONS, compact_keyframe, compile_prompt, continuity_prompt, keyframe_references, keyframe_reference_note,
+    replacement_boundary,
 )
 from opendirector.integrations.workshop_subtitles import check_dialogue
 from opendirector.domain.workshop_dialogue import (
@@ -823,15 +823,6 @@ class CharacterWorkshop:
     def reference_time(row, source_time, origin=None):
         start, end = row.segment.start, row.segment.end
         return max(0, source_time - (start if origin is None else origin)) * row.generationSeconds / (end - start)
-
-    def reference_prompt(self, row, preview, origin=None):
-        if not preview:
-            return None
-        return dict(
-            picture=len(self.references(row.characters, row.segment)) + 1,
-            time=self.reference_time(row, preview.previewTime, origin),
-            labels=', '.join(binding.label for binding in preview.segment.bindings),
-        )
 
     @staticmethod
     def keyframe_anchors(segment):
@@ -1751,6 +1742,8 @@ class CharacterWorkshop:
         reuse_prompt = kind == 'video' and uses_current_prompt(segment)
         compiled = self.matching_prompt(doc.data, segment) if reuse_prompt or value['action'] == 'generateBatch' else None
         prompt = (segment.promptOverride or (compiled.prompt if compiled else '')) if reuse_prompt else ''
+        if reuse_prompt and not segment.promptOverride and compiled and compiled.segment.promptOverride:
+            segment = segment.model_copy(update={'promptOverride': prompt})
         if reuse_prompt and not prompt.strip():
             error('workshop_prompt_missing')
         anchors = self.keyframe_anchors(segment) if one_step and kind == 'video' else ()
@@ -1795,12 +1788,6 @@ class CharacterWorkshop:
         language = value.get('language') or doc.data.promptLanguageOverride or doc.data.promptLanguage
         if compiled:
             language = compiled.promptLanguage
-        if reuse_prompt:
-            prompt = continuity_prompt(prompt)
-        if reuse_prompt and not one_step and not preview:
-            prompt = keyframe_references(prompt, (), language)
-            if not prompt.strip():
-                error('workshop_prompt_missing')
         analysis_version = KEYFRAME_ANALYSIS_VERSION if kind == 'frame' else (
             REFERENCE_VIDEO_ANALYSIS if video_analysis else SAMPLED_REFERENCE_ANALYSIS)
         if one_step is not None and kind != 'frame':
@@ -1930,7 +1917,7 @@ class CharacterWorkshop:
             error('workshop_conflict')
         parts, mappings = [], []
         references = self.references(row.characters, row.segment)
-        draft = keyframe_references(continuity_prompt(row.segment.promptOverride), (), row.promptLanguage).strip() if row.kind == 'video' else ''
+        draft = row.segment.promptOverride.strip() if row.kind == 'video' else ''
         keyframe = row.previewAnchorId is not None
         source = source_path or folder / 'source.mp4'
         reference_analysis = row.analysisVersion in REFERENCE_ANALYSIS
@@ -2794,7 +2781,6 @@ class CharacterWorkshop:
             if summary and not re.search(r'[\[\]:：]|\d+\s*(?:秒|s\b)', summary) and visual_action(summary) == summary:
                 result['wideShotSummary'] = summary
         preview = next((r for r in doc.data.runs if r.id == row.frameReferenceRunId), None)
-        preview_fact = self.reference_prompt(row, preview, offset if reference_analysis else None)
         rules = '\n'.join(filter(None, (row.rules, draft_edits.strip()[:4000])))
         if write_video and not h3:
             directions = await self.write_video_directions(row, objects, mappings, rules, preview,
@@ -2811,7 +2797,6 @@ class CharacterWorkshop:
                        if single_track and write_video and not rules.strip() and not result.get('shotCuts') else set())
         prompt = compile_prompt(objects, mappings, start=row.segment.start, end=row.segment.end,
             seconds=row.generationSeconds, rules=rules, frame=row.kind == 'frame', language=row.promptLanguage, scope=row.replacementScope,
-            preview=preview_fact,
             reference_times=reference_analysis, scene_continuity=scene_continuity, scene_milestones=scene_milestones,
             wide_shot_summary=result.get('wideShotSummary', ''), diffuse_figures=diffuse_figures,
             compact_track=bool(track_views),
@@ -2845,8 +2830,7 @@ class CharacterWorkshop:
                 canFallback=bool(scene_continuity or scene_milestones or result.get('motionOnsets') or result.get('shotCuts')
                                  or any(cue.get('status') in ('onscreen', 'offscreen', 'quiet_on_screen')
                                         for cue in dialogue)),
-                protected=(preview_instruction(preview_fact, row.promptLanguage).strip(),
-                           replacement_boundary(row.replacementScope, row.promptLanguage),
+                protected=(replacement_boundary(row.replacementScope, row.promptLanguage),
                            LIP_MOTION_INSTRUCTIONS[row.promptLanguage] if checked_dialogue else '')), evidence)
             if trace:
                 result['visualWriting'] = trace
@@ -2934,17 +2918,7 @@ class CharacterWorkshop:
                 or sum(a.metadata.size for a in assets) > limits['requestBytes']):
             error('workshop_budget')
         available.sort(key=lambda preview: preview.previewTime)
-        _, info = source_context
-        origin = (info['times'][media.interval_frames(info, row.segment.start, row.segment.end)[0]]
-                  if row.analysisVersion in REFERENCE_ANALYSIS else None)
-        details = [(index, self.reference_prompt(row, preview, origin)['time'], ', '.join(b.label for b in preview.segment.bindings))
-                   for index, preview in enumerate(available, len(references) + 1)]
-        prompt = keyframe_references(row.prompt, details, row.promptLanguage)
-        if uses_current_prompt(row.segment) and not prompt.strip():
-            error('workshop_prompt_missing')
-        if len(prompt) > PROMPT_MAX_LENGTH:
-            error('workshop_prompt_too_long')
-        return await retry_storage_lock(self.update_run, pid, eid, row.id, prompt=prompt,
+        return await retry_storage_lock(self.update_run, pid, eid, row.id,
                                        frameReferenceRunIds=[str(preview.id) for preview in available])
 
     async def verify_legacy_continuity(self, doc, row):
@@ -2965,13 +2939,33 @@ class CharacterWorkshop:
         updated = await retry_storage_lock(self.update_run, doc.projectId, doc.id, row.id, **changes)
         return next(run for run in updated.data.runs if run.id == row.id)
 
-    async def prepare_continuity_frame(self, doc, row, folder, config, refs):
+    def provider_inputs(self, doc, row, info):
+        refs = [row.prepared, *self.references(row.characters, row.segment)]
+        preview_ids = row.frameReferenceRunIds or ((row.frameReferenceRunId,) if row.frameReferenceRunId else ())
+        if not preview_ids:
+            return row.prompt, refs
+        by_id = {r.id: r for r in doc.data.runs}
+        origin = (info['times'][media.interval_frames(info, row.segment.start, row.segment.end)[0]]
+                  if row.analysisVersion in REFERENCE_ANALYSIS else None)
+        details = []
+        for reference in preview_ids:
+            preview = by_id[reference]
+            time = self.reference_time(row, preview.previewTime, origin)
+            labels = ', '.join(b.label for b in preview.segment.bindings)
+            details.append((len(refs), time, labels))
+            refs.append(preview.result)
+        if row.segment.promptOverride.strip():
+            notes = [keyframe_reference_note(*detail, row.promptLanguage) for detail in details]
+            return '\n'.join([row.prompt, *notes]), refs
+        return keyframe_references(row.prompt, details, row.promptLanguage), refs
+
+    async def prepare_continuity_frame(self, doc, row, folder, config, refs, prompt):
         upstream = next((run for run in doc.data.runs if run.id == row.continuityRunId), None)
         rules = input_rules(config)
         if (not upstream or upstream.status != 'succeeded' or not upstream.result
                 or rules['profile'] != 'fasth3-omni' or len(refs) > rules['maxImages']):
             return None
-        prompt = continuity_prompt(row.prompt, len(refs), row.promptLanguage)
+        prompt = continuity_prompt(prompt, len(refs), row.promptLanguage)
         if len(prompt) > PROMPT_MAX_LENGTH:
             return None
         previous_file, frame = folder / 'preceding.mp4', folder / 'continuity-tail.png'
@@ -2989,7 +2983,7 @@ class CharacterWorkshop:
             return None
         ref = await retry_storage_lock(self.stage, doc.projectId, doc, frame, row.id, (upstream.result,))
         return await retry_storage_lock(self.update_run, doc.projectId, doc.id, row.id,
-            continuityFrame=ref, prompt=prompt)
+            continuityFrame=ref)
 
     async def run(self, pid, eid, rid, *, source_context=None):
         try:
@@ -3048,38 +3042,21 @@ class CharacterWorkshop:
                         prepared = await retry_storage_lock(self.stage, pid, doc, path, row.id, (row.source,))
                         doc = await retry_storage_lock(self.update_run, pid, eid, rid, prepared=prepared)
                         row = next(r for r in doc.data.runs if str(r.id) == rid)
-                    refs = [row.prepared, *self.references(row.characters, row.segment)]
-                    if row.frameReferenceRunId:
-                        preview = next(r for r in doc.data.runs if r.id == row.frameReferenceRunId)
-                        refs.append(preview.result)
-                        if spec is None and uses_current_prompt(row.segment):
-                            origin = info['times'][media.interval_frames(info, row.segment.start, row.segment.end)[0]]
-                            prompt = update_preview_instruction(row.prompt, self.reference_prompt(row, preview, origin), row.promptLanguage)
-                            if prompt != row.prompt:
-                                if len(prompt) > PROMPT_MAX_LENGTH:
-                                    error('workshop_prompt_too_long')
-                                doc = await retry_storage_lock(self.update_run, pid, eid, rid, prompt=prompt)
-                                row = next(r for r in doc.data.runs if str(r.id) == rid)
-                    if row.frameReferenceRunIds:
-                        by_id = {r.id: r for r in doc.data.runs}
-                        refs.extend(by_id[reference].result for reference in row.frameReferenceRunIds)
                     if spec is None:
+                        prompt, refs = self.provider_inputs(doc, row, info)
                         config = self.generation.configs.resolve(str(row.modelConfigId), 'video' if row.kind == 'video' else 'image')
                         if row.modelFingerprint and config_fingerprint(config) != row.modelFingerprint:
                             error('workshop_conflict')
                         if row.continuityRunId and not row.continuityFrame:
-                            updated = await self.prepare_continuity_frame(doc, row, folder, config, refs)
+                            updated = await self.prepare_continuity_frame(doc, row, folder, config, refs, prompt)
                             if updated:
                                 doc = updated
                                 row = next(r for r in doc.data.runs if str(r.id) == rid)
                         if row.continuityFrame:
-                            prompt = continuity_prompt(row.prompt, len(refs), row.promptLanguage)
-                            if prompt != row.prompt:
-                                if len(prompt) > PROMPT_MAX_LENGTH:
-                                    error('workshop_prompt_too_long')
-                                doc = await retry_storage_lock(self.update_run, pid, eid, rid, prompt=prompt)
-                                row = next(r for r in doc.data.runs if str(r.id) == rid)
+                            prompt = continuity_prompt(prompt, len(refs), row.promptLanguage)
                             refs.append(row.continuityFrame)
+                        if len(prompt) > PROMPT_MAX_LENGTH:
+                            error('workshop_prompt_too_long')
                         if row.kind == 'video':
                             parameters = dict(videoMode='reference', durationSeconds=row.generationSeconds, resolution=row.resolution)
                         elif row.analysisVersion in KEYFRAME_GUIDE_VERSIONS:
@@ -3093,7 +3070,7 @@ class CharacterWorkshop:
                         else:
                             parameters = {}
                         spec_data = dict(id=spec_id, projectId=pid, purpose='generation', kind='video' if row.kind == 'video' else 'image',
-                            modelConfigId=row.modelConfigId, prompt=row.prompt,
+                            modelConfigId=row.modelConfigId, prompt=prompt,
                             parameters=parameters)
                         ark = row.segment.arkReferences
                         if row.kind == 'video' and ark and ark.video and input_rules(config)['profile'] in {'seedance-2.0', 'seedance-2.5'}:
