@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import {
   availabilityDelay,
   availabilityReason,
@@ -25,6 +25,11 @@ export function ModelRowDetails({
   const t = useT();
   const draft = useDraftAvailability({ connection, configId, modelId });
   const [open, setOpen] = useState(false);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const title = useId();
+  useEffect(() => {
+    if (open) dialog.current?.showModal();
+  }, [open]);
   const [tick, setTick] = useState(0);
   useEffect(() => {
     const delay = draft.value ? availabilityDelay(draft.value) : null;
@@ -90,6 +95,7 @@ export function ModelRowDetails({
       <button
         type="button"
         className="cw-settings-button cw-settings-button-quiet cw-model-row-toggle"
+        aria-haspopup="dialog"
         aria-expanded={open}
         aria-label={t(
           open
@@ -98,24 +104,56 @@ export function ModelRowDetails({
           { id: modelId },
         )}
         title={t("models.service.capabilities")}
-        onClick={() => setOpen(!open)}
+        onClick={() => setOpen(true)}
       >
         <span>{t("models.service.capabilities")}</span>
-        <CanvasIcon name={open ? "chevronDown" : "chevronRight"} size={14} />
+        <CanvasIcon name="chevronRight" size={14} />
       </button>
       {open && (
-        <div className="cw-model-option-details">
-          {showTest && (
-            <ModelAvailabilityCard
-              compact
-              value={draft.value}
-              checking={draft.checking}
-              error={draft.error}
-              actions={false}
-            />
-          )}
-          {children}
-        </div>
+        <dialog
+          className="od-capability-dialog"
+          ref={dialog}
+          aria-labelledby={title}
+          onClose={(event) => {
+            event.stopPropagation();
+            setOpen(false);
+          }}
+          onCancel={(event) => event.stopPropagation()}
+          onKeyDown={(event) => {
+            if (event.key === "Escape") event.stopPropagation();
+            if (event.key === "Enter" && event.target instanceof HTMLInputElement) event.preventDefault();
+          }}
+          onPointerDown={(event) => event.stopPropagation()}
+          onClick={(event) => event.stopPropagation()}
+        >
+          <div className="od-dialog-heading">
+            <div>
+              <h2 id={title}>{t("models.service.capabilities")}</h2>
+              <div>{modelId}</div>
+            </div>
+            <button type="button" className="cw-settings-button cw-settings-button-quiet"
+              aria-label={t("models.video.close")} onClick={() => dialog.current?.close()}>
+              <CanvasIcon name="close" size={16} />
+            </button>
+          </div>
+          <div className="cw-model-option-details">
+            {showTest && (draft.value || draft.checking || draft.error) && (
+              <ModelAvailabilityCard
+                compact
+                value={draft.value}
+                checking={draft.checking}
+                error={draft.error}
+                actions={false}
+              />
+            )}
+            {children}
+          </div>
+          <div className="od-dialog-actions">
+            <small>{t("models.video.saveNote")}</small>
+            <button type="button" className="cw-settings-button cw-settings-button-primary"
+              onClick={() => dialog.current?.close()}>{t("models.video.done")}</button>
+          </div>
+        </dialog>
       )}
     </>
   );

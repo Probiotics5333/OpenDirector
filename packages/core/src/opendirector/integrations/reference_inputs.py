@@ -294,7 +294,7 @@ def generation_references(store, task, config, *, complete=True, overrides=None)
             rules['profile'], (rules.get('videoCapabilities') or {}).get('timelineGuides'))):
         raise unsupported_h3_segment()
     segment_video_limit = 1 if segment else rules.get('maxVideos', 0)
-    dual_frames = kind == 'video' and mode == 'first_frame' and config.get('videoAdapter') == 'fasth3_dual'
+    dual_frames = kind == 'video' and mode == 'first_frame' and (config.get('videoAdapter') == 'fasth3_dual' or config.get('videoInputs'))
     total_audio_ms, total_video_ms, media_bytes = 0, 0, 0
     source_metadata, text_context = [], []
     image_labels = {}
@@ -488,7 +488,7 @@ def generation_references(store, task, config, *, complete=True, overrides=None)
     # first frame stay at one.
     frame_limit = 2 if 'last_frame' in (rules.get('frameRoles') or ()) else 1
     maximum = frame_limit if kind == 'video' and mode == 'first_frame' else rules['maxImages']
-    if dual_frames:
+    if dual_frames and result['images']:
         # The service takes the anchors in first/last order whatever order the
         # canvas listed them, and records which upload is the tail anchor.
         order = [i for i, role in enumerate(result['imageRoles']) if role == 'first_frame']

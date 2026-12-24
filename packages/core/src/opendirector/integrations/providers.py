@@ -325,6 +325,7 @@ class GenerationProviders(VolcengineGeneration):
                         if 'size' in parameters: form['size'] = parameters['size']
                         if fast:
                             values, extra = fasth3_generation_fields(parameters, frame_indices=frame_indices,
+                                plan=config.get('videoInputs'), text_only=not files and not prepared.get('continueFrom') and not prepared.get('guides'),
                                 continue_from=prepared.get('continueFrom'), continue_size=prepared.get('continueSize'))
                             form.update({key: str(value) for key, value in values.items()})
                             form['extra_params'] = json.dumps(extra)

@@ -1,0 +1,99 @@
+import { useId } from "react";
+import type { ModelOptions } from "../../backend/models.ts";
+import type { VideoInput, VideoInputs } from "../../backend/rules.ts";
+import { useT } from "../../i18n/I18nProvider.tsx";
+
+import type { ModelConfig } from "../../backend/rules.ts";
+import { all, reference, frames, recommendVideo, displayedInputs } from "./videoInputPlans.ts";
+
+export function VideoSummary({options,saved}:{options:ModelOptions; saved?:ModelConfig}) {
+  const t = useT();
+  const plan = displayedInputs(options, saved);
+  if (!plan) return null;
+  const has = (keys:VideoInput[]) => keys.some(key=>plan.modes.includes(key));
+  const names = [
+    has(reference) ? t("generation.mode.reference") : has(["text"]) ? t("models.service.textVideo") : "",
+    has(frames) && t("generation.mode.firstLast"),
+    has(["continuation"]) && t("generation.mode.continuation"),
+    has(["control"]) && t("generation.mode.control"),
+  ].filter(Boolean);
+  return <small className="od-input-summary"><span data-source={plan.source}>{t(`models.video.${plan.source}`)}</span>{names.join("  ·  ")}</small>;
+}
+
+export function VideoInputsEditor({ id, options, recommendation, disabled, change, refresh, saved }:{
+  id: string; options: ModelOptions; recommendation?: ModelOptions; disabled: boolean;
+  change: (patch: ModelOptions) => void; refresh: (restore?: boolean) => void; saved?: ModelConfig;
+}) {
+  const t = useT();
+  const plan = displayedInputs(options, saved);
+  const legacy = plan?.source === "existing";
+  const selected = options.videoAdapter === "standard" ? "standard" : plan?.interface ??
+    (options.videoAdapter && options.videoAdapter !== "auto" ? "h3" : "auto");
+  const labels: Record<VideoInput, string> = {
+    text: t("models.video.text"), image: t("models.video.image"), video: t("models.video.video"),
+    audio: t("models.video.audio"), first: t("models.video.first"), last: t("models.video.last"),
+    pair: t("models.video.pair"), continuation: t("models.video.continuation"), control: t("models.video.control"),
+  };
+  const sources = { existing: t("models.video.existing"), manual: t("models.video.manual"), service: t("models.video.service"),
+    preset: t("models.video.preset"), pending: t("models.video.pending") };
+  const update = (patch: Partial<VideoInputs>) => plan && !legacy && change({videoAdapter:"fasth3", videoInputs:{...plan,...patch,source:"manual"}});
+  const toggle = (keys: VideoInput[], checked: boolean) => update({ modes: all.filter(key =>
+    keys.includes(key) ? checked : plan?.modes.includes(key)) });
+  const option = (key: VideoInput) => <label key={key}><input type="checkbox" disabled={legacy} checked={plan?.modes.includes(key) ?? false}
+    onChange={e=>toggle([key],e.target.checked)} />{labels[key]}</label>;
+  const hintId = useId();
+  const group = (key: "references" | "frames" | "continuation" | "control", keys: VideoInput[]) => {
+    const title = t(`models.video.${key}`);
+    const id = hintId + key;
+    return <div className="od-input-row">
+      <label>
+        <input type="checkbox" disabled={legacy} aria-describedby={id} checked={keys.some(k => plan?.modes.includes(k))}
+          onChange={e => toggle(keys, e.target.checked)} />
+        {title}
+      </label>
+      <span role="tooltip" id={id}>{t(`models.video.hint.${key}`)}</span>
+      {keys.length > 1 && <div role="group" aria-label={title + " · " + t("models.video.types")}>
+        {keys.map(option)}
+      </div>}
+    </div>;
+  };
+  const restore = (type:string) => {
+    const suggested = recommendation?.videoInputs ? recommendation :
+      plan && plan.source === "service" ? options : recommendVideo(id, {}, type==="h3");
+    change(type==="standard" ? {videoAdapter:"standard",videoInputs:null}
+      : suggested.videoInputs ? {...suggested,videoInputs:{...suggested.videoInputs,interface:type==="auto"?"auto":"h3"}} : suggested);
+  };
+  return <fieldset className="cw-video-profile od-inputs" disabled={disabled}>
+    <div className="od-input-head">
+      <strong>{t("models.video.interface")}</strong>
+      <select aria-label={t("models.video.interface")} value={selected} onChange={e=>restore(e.target.value)}>
+        <option value="auto">{t("models.video.auto")}{selected==="auto" && plan ? t("models.video.autoH3") : ""}</option>
+        <option value="h3">{t("models.video.h3")}</option>
+        <option value="standard">{t("models.video.standard")}</option>
+      </select>
+    </div>
+    <div className="od-input-head od-input-columns">
+      <strong>{t("models.video.creation")}</strong>
+      {plan && <strong>{t("models.video.types")}</strong>}
+      {plan && <span data-source={plan.source}>{sources[plan.source]}</span>}
+      <button type="button" onClick={()=>refresh()}>{t("models.video.refresh")}</button>
+    </div>
+    {plan ? <>
+      {group("references", ["text", ...reference])}
+      {group("frames", frames)}
+      {group("continuation", ["continuation"])}
+      {group("control", ["control"])}
+      {legacy && <small>{t("models.video.legacy")}</small>}
+      {!plan.modes.length && <small role="alert">{t("models.video.empty")}</small>}
+      {plan.source==="pending" && <small>{t("models.video.pendingHint")}</small>}
+      {plan.source==="preset" && <small>{t("models.video.presetHint")}</small>}
+      {plan.source==="manual" && <small>{t("models.video.manualHint")}</small>}
+      {plan.source==="manual" && recommendation?.videoInputs?.source==="service" &&
+        plan.modes.some(key=>!recommendation.videoInputs?.modes.includes(key)) &&
+        <small role="status">{t("models.video.conflict")}</small>}
+    </> : <small>{t("models.video.generic")}</small>}
+    {(plan?.source==="manual" || legacy || selected==="standard") &&
+      <div className="od-input-head"><small>{recommendation?.videoInputs ? t("models.video.latest")+" · "+recommendation.videoInputs.modes.map(k=>labels[k]).join(" / ") : ""}</small>
+        <button type="button" onClick={()=>refresh(true)}>{t("models.video.restore")}</button></div>}
+  </fieldset>;
+}

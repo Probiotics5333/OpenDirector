@@ -12,6 +12,7 @@ import {
 import { errorMessage } from "../../backend/api.ts";
 import {
   MODEL_KINDS,
+  detectVideoInputs,
   readModelStorage,
   testAgentModel,
   type BackendModels,
@@ -24,6 +25,8 @@ import {
   type ServiceModelConfig,
   type ModelKind,
 } from "../../backend/rules.ts";
+import { recommendVideo } from "./videoInputPlans.ts";
+import { VideoSummary } from "./VideoInputsEditor";
 import { ModelCapabilityCard } from "./ModelCapabilityCard";
 import { ModelRowDetails } from "./ModelRowDetails";
 import {
@@ -262,7 +265,36 @@ export function ModelServiceForm({
       storage.bucket.trim() &&
       storage.region.trim()
     );
-  const canSave = canFetch && selectedModels.length > 0 && selectedModels.length <= 200 &&
+  const videoOmni = kind === "video" && value.protocol === "vllm_omni";
+  const [suggestions, setSuggestions] = useState<Record<string, ModelOptions>>({});
+  const detect = async (id = "", restore = false) => {
+    const result = await detectVideoInputs({...value,modelId:id}, connection?.id);
+    if (discoveryKeyRef.current !== discoveryKey) return [];
+    const updates = Object.fromEntries(result.models.map(key => [key, recommendVideo(key, result.inputs[key],
+      optionsFor(key).videoInputs?.interface === "h3")]));
+    setSuggestions(old => ({...old,...updates}));
+    setModelOptions(old => {
+      const next = {...old};
+      for (const key of result.models) {
+        const saved = savedModel(key);
+        const current = old[key]?.videoInputs ?? saved?.inputRules.videoInputs;
+        if (!restore && (current?.source === "manual" || old[key]?.videoAdapter === "standard" ||
+            (saved && !saved.inputRules.videoInputs) || (current?.source === "service" && updates[key]?.videoInputs?.source !== "service"))) continue;
+        next[key] = {...old[key],...updates[key]};
+      }
+      return next;
+    });
+    return result.models;
+  };
+  const checkOne = async (id: string, restore = false) => {
+    if (!canFetch || !videoOmni) return;
+    setDiscovering(true);
+    setDiscoveryError("");
+    try { await detect(id, restore); }
+    catch (failure) { setDiscoveryError(errorMessage(failure)); }
+    finally { setDiscovering(false); }
+  };
+  const canSave = (!videoOmni || !selectedModels.some(id => modelOptions[id]?.videoInputs?.modes.length === 0)) && canFetch && selectedModels.length > 0 && selectedModels.length <= 200 &&
     !selectedTestFailed && !selectedModels.some((id) => modelErrors[id]) && !storageInvalid;
   const keepResumeReceipts = () =>
     setConnectionResume((current) => {
@@ -297,6 +329,7 @@ export function ModelServiceForm({
     if (patch.url !== undefined || patch.connectionType !== undefined ||
         patch.apiKey !== undefined || patch.authMode !== undefined ||
         patch.proxyMode !== undefined || "nextLabsToken" in patch) {
+      setSuggestions({});
       const presetModels = [...(preset?.modelsByKind?.[kind] ?? [])];
       if (discoveredFor !== null) {
         setModelIds(presetModels);
@@ -345,7 +378,7 @@ export function ModelServiceForm({
     try {
       const models = mediaPresetModels
         ? [...mediaPresetModels]
-        : await loadServiceModels(value, connection);
+        : videoOmni ? await detect() : await loadServiceModels(value, connection);
       if (discoveryKeyRef.current !== targetKey) return;
       setModelIds(models);
       setDiscoveredFor(mediaPresetModels ? null : targetKey);
@@ -536,6 +569,10 @@ export function ModelServiceForm({
           : model.id === connection.id),
     );
   function optionsFor(id: string): ModelOptions {
+    if (videoOmni) {
+      const saved = savedModel(id);
+      return {...(saved ? {videoAdapter:saved.videoAdapter, videoInputs:saved.inputRules.videoInputs} : recommendVideo(id)), ...modelOptions[id]};
+    }
     if (kind !== "agent") return modelOptions[id] ?? {};
     const saved = savedModel(id);
     return {
@@ -879,15 +916,17 @@ export function ModelServiceForm({
             setSelectionEdited(true);
             setError("");
           }}
-          onManualAdd={(id) =>
+          onManualAdd={(id) => {
+            if (videoOmni) void checkOne(id);
             setManualModelIds((current) =>
-              current.includes(id) ? current : [...current, id])
-          }
+              current.includes(id) ? current : [...current, id]);
+          }}
           onTest={kind === "agent" ? (id) => void test(id) : undefined}
           results={results}
           primary={choosePrimary ? currentPrimary : undefined}
           onPrimaryChange={choosePrimary ? setPrimaryModelId : undefined}
           compact
+          renderSummary={videoOmni ? id => <VideoSummary saved={savedModel(id)} options={optionsFor(id)} /> : undefined}
           renderRowTest={(id) => (
             <ModelRowDetails
               modelId={id}
@@ -902,6 +941,8 @@ export function ModelServiceForm({
                 configId={connection?.id}
                 saved={savedModel(id)}
                 options={optionsFor(id)}
+                recommendation={suggestions[id]}
+                refresh={restore => void checkOne(id, restore)}
                 disabled={locked}
                 onChange={(patch) => {
                   keepResumeReceipts();

@@ -206,16 +206,14 @@ def resolution_choices(spec):
 
 
 def effective_video_mode(spec):
-    """Backend video mode for a canvas mode and the media that would actually be sent.
-
-    Reference layout with no non-text media is text-to-video (`first_frame`) when
-    the model allows it. The same function freezes a job and fills the menu.
-    """
+    """Backend video mode for a canvas mode and the media that would actually be sent."""
     mode = spec.get('mode')
     if mode in {'continuation', 'control', 'edit', 'extend'}:
         return mode
     if mode in {'first-last', 'first_frame'}:
         return 'first_frame'
+    if spec.get('profile') == 'fasth3-omni':
+        return 'reference'
     if spec.get('configured') and 'first_frame' not in (spec.get('allowedModes') or []):
         return 'reference'
     return 'reference' if spec.get('hasNonTextMedia') else 'first_frame'
@@ -380,6 +378,9 @@ _CASES = (
         'mode': 'first_frame', 'allowedModes': ['first_frame', 'reference'], 'hasNonTextMedia': False, 'configured': True}),
     ('reference-without-first-frame-support', 'effectiveVideoMode', {
         'mode': 'reference', 'allowedModes': ['reference'], 'hasNonTextMedia': False, 'configured': True}),
+    ('dual-text-keeps-reference', 'effectiveVideoMode', {
+        'profile': 'fasth3-omni', 'mode': 'reference', 'allowedModes': ['first_frame', 'reference'],
+        'hasNonTextMedia': False, 'configured': True}),
     ('text-only-reference-becomes-first-frame', 'effectiveVideoMode', {
         'mode': 'reference', 'allowedModes': ['first_frame', 'reference'], 'hasNonTextMedia': False, 'configured': True}),
     ('media-reference-stays-reference', 'effectiveVideoMode', {
@@ -529,6 +530,7 @@ export function resolutionChoices(input: {
 export function effectiveVideoMode(input: {
   readonly mode?: string | null;
   readonly allowedModes: readonly string[];
+  readonly profile?: string;
   readonly hasNonTextMedia: boolean;
   readonly configured: boolean;
 }): "continuation" | "control" | "first_frame" | "reference" | "edit" | "extend" {
@@ -536,6 +538,7 @@ export function effectiveVideoMode(input: {
   if (input.mode === "first-last" || input.mode === "first_frame") {
     return "first_frame";
   }
+  if (input.profile === "fasth3-omni") return "reference";
   if (input.configured && !input.allowedModes.includes("first_frame")) {
     return "reference";
   }

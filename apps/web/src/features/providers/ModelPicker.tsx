@@ -24,6 +24,7 @@ export function ModelPicker({
   onTest,
   results,
   renderRowTest,
+  renderSummary,
   primary,
   onPrimaryChange,
   compact = false,
@@ -42,6 +43,7 @@ export function ModelPicker({
   onManualAdd?: (id: string) => void;
   onTest?: (id: string) => void;
   results: Record<string, ModelTestResult>;
+  renderSummary?: (id: string) => ReactNode;
   renderRowTest?: (id: string) => ReactNode;
   primary?: string;
   onPrimaryChange?: (id: string) => void;
@@ -298,7 +300,7 @@ export function ModelPicker({
                   }
                 />
                 <ModelLogo modelId={id} />
-                <span title={id}>{id}</span>
+                <span title={id}>{id}{renderSummary?.(id)}</span>
               </label>
               {onTest && (
                 <button

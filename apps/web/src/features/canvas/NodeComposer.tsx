@@ -776,9 +776,22 @@ export function NodeComposer({
           )
         : [];
   const hasDurationPicker = supportsControl || happywan || durationValues.length > 0;
+  const omni = config?.protocol === "vllm_omni";
+  const dual = config?.videoAdapter === "fasth3_dual";
+  const inputs = config?.inputRules.videoInputs?.modes;
+  const single = omni && serviceModes.includes("first_frame") && !config?.inputRules.frameRoles?.includes("last_frame");
+  const frameHint = inputs ? (["first","last","pair"] as const).filter(k => inputs.includes(k)).map(k =>
+    t(k==="first" ? "generation.mode.onlyFirst" : k==="last" ? "generation.mode.onlyLast" : "generation.mode.both")).join(" / ") : "";
+  const modeHint = firstLast
+    ? frameHint || t(dual ? "generation.mode.dualHint" : "generation.mode.singleHint")
+    : settings.videoMode === "control" ? t("generation.mode.controlHint")
+    : settings.videoMode === "continuation" ? t("generation.mode.continueHint")
+    : t(inputs && !inputs.includes("text") ? "generation.mode.needsMedia" : "generation.mode.referenceHint");
   const videoModes = [
-    ["reference", t(muse ? "generation.mode.museReference" : "generation.mode.reference")],
-    ...(!muse ? [["first-last", t("generation.mode.firstLast")] as const] : []),
+    ...(!omni || serviceModes.includes("reference")
+      ? [["reference", t(muse ? "generation.mode.museReference" : "generation.mode.reference")] as const] : []),
+    ...(!muse && (!omni || serviceModes.includes("first_frame"))
+      ? [["first-last", t("generation.mode.firstLast")] as const] : []),
     ...(serviceModes.includes("edit") ? [["edit", t("generation.mode.edit")] as const] : []),
     ...(serviceModes.includes("extend") ? [["extend", t("generation.mode.extend")] as const] : []),
     ...(serviceModes.includes("continuation")
@@ -876,9 +889,17 @@ export function NodeComposer({
     if (mode !== "video" || !config) return;
     const modes = config.inputRules.videoModes;
     const current = settings.videoMode ?? "reference";
-    if (current === "reference" && !modes.includes("reference") && modes.includes("first_frame"))
+    if (omni && config.inputRules.videoInputs && modes.length &&
+        !modes.some(item => (item === "first_frame" ? "first-last" : item) === current)) {
+      const next = modes[0];
+      if (next) updateSettings({ videoMode: next === "first_frame" ? "first-last" : next });
+      return;
+    }
+    if (omni && current === "first-last" && !modes.includes("first_frame") && modes.includes("reference"))
+      updateSettings({ videoMode: "reference" });
+    else if (current === "reference" && !modes.includes("reference") && modes.includes("first_frame"))
       updateSettings({ videoMode: "first-last" });
-  }, [config?.id, settings.videoMode, mode]);
+  }, [config?.id, config?.videoAdapter, settings.videoMode, mode, omni, serviceModes.join(",")]);
   const presetHelp = activePreset ? PRESET_HELP[activePreset.value] : undefined;
   const availableRatios = config
     ? backendAspectRatios(settings, config, hasFrame)
@@ -984,6 +1005,8 @@ export function NodeComposer({
                 backend &&
                 field === "lastFrameNodeId" &&
                 !config?.inputRules.frameRoles?.includes("last_frame");
+              if (inputs && !inputs.includes("pair") && !inputs.includes(index ? "last" : "first") && !id) return null;
+              if (single && blocked && !id) return null;
               const unavailable = Boolean(
                 id && (!node?.data.src || node.data.assetState === "missing"),
               );
@@ -1074,7 +1097,7 @@ export function NodeComposer({
                 </div>
               );
             })}
-            <TooltipButton
+            {!single && (!inputs || inputs.includes("pair") || (inputs.includes("first") && inputs.includes("last"))) && <TooltipButton
               type="button"
               className="cw-frame-swap"
               aria-label={t("generation.frame.swap")}
@@ -1101,7 +1124,7 @@ export function NodeComposer({
               }
             >
               <CanvasIcon name="swapHorizontal" size={16} />
-            </TooltipButton>
+            </TooltipButton>}
           </div>
         )}
         {pinnableFrames && (
@@ -1341,6 +1364,9 @@ export function NodeComposer({
                         : t("generation.prompt.audioPlaceholder")
           }
         />
+        {mode === "video" && omni && (
+          <p className="cw-audio-task-note" role="note">{modeHint}</p>
+        )}
         {separation && (
           <p className="cw-audio-task-note" role="note">
             {t("generation.separation.hint")}
@@ -1671,6 +1697,7 @@ export function NodeComposer({
             {mode === "video" && config?.protocol !== "opendev_magi" && (
               <select
                 aria-label={t("generation.videoMode")}
+                title={omni ? modeHint : undefined}
                 value={settings.videoMode ?? "reference"}
                 disabled={running || optimizing}
                 onChange={(event) =>

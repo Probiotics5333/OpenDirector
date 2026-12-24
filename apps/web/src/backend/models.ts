@@ -54,7 +54,7 @@ export const MODEL_KINDS: readonly {
 
 export type ModelOptions = Pick<
   ModelConfigInput,
-  "inputModalities" | "videoAdapter" | "videoCapabilities"
+  "inputModalities" | "videoAdapter" | "videoCapabilities" | "videoInputs"
 >;
 
 export interface ModelConfigInput {
@@ -69,6 +69,7 @@ export interface ModelConfigInput {
   authMode: "none" | "bearer";
   proxyMode?: "system" | "direct";
   inputModalities?: ModelConfig["inputModalities"];
+  videoInputs?: ModelConfig["inputRules"]["videoInputs"] | null;
   videoAdapter?: VideoAdapter;
   videoCapabilities?: VideoCapabilities | null;
 }
@@ -120,6 +121,12 @@ export function saveModelStorage(configId: string, value: ModelStorageInput) {
   return request<ModelStorageState>(
     `/model-services/${configId}/storage`,
     json("POST", value),
+  );
+}
+
+export function detectVideoInputs(value: ModelConfigInput, configId?: string) {
+  return request<{models: string[]; inputs: Record<string, Record<string, boolean>>}>(
+    "/model-configs/video-inputs", json("POST", { ...value, configId }),
   );
 }
 

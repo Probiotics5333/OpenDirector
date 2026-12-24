@@ -3,6 +3,9 @@ import re
 from pydantic_core import PydanticCustomError
 
 CONTRACT_MESSAGES = {
+    'video_input_frames': ('当前模型不支持这个首尾帧组合，请检查服务能力设置。', 'This frame combination is disabled. Check the service settings.'),
+    'video_input_media': ('该模型未启用所选参考素材类型。', 'This reference type is disabled for this model.'),
+    'video_input_text': ('该模型未启用纯文字生成，请添加参考素材。', 'Text-only generation is disabled. Add reference media.'),
     'preview_expired': (
         '项目或方案已更改，请重新预览并确认后再提交。',
         'The project or plan changed. Preview again and confirm the new version before submitting.',

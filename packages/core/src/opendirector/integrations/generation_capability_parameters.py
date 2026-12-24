@@ -11,7 +11,7 @@ from opendirector.integrations.ark_parameters import normalize_ark_parameters
 
 def generation_capability_parameters(config, kind, parameters, *, has_images=False,
                                      video_mode='first_frame', has_audio=False, continue_size=None, frame_indices=None,
-                                     guide_frames=()):
+                                     guide_frames=(), text_only=False):
     profile = input_rules(config)['profile']
     if kind == 'image':
         size = parameters.get('size', '')
@@ -67,7 +67,8 @@ def generation_capability_parameters(config, kind, parameters, *, has_images=Fal
         elif profile == 'fasth3-omni':
             from opendirector.integrations.fasth3 import generation_fields
             from opendirector.integrations.vllm_omni import timeline_guide_fields
-            fields, extra = generation_fields(parameters, frame_indices=frame_indices, continue_size=continue_size)
+            fields, extra = generation_fields(parameters, frame_indices=frame_indices, continue_size=continue_size,
+                plan=config.get('videoInputs'), text_only=text_only)
             result = {**fields, **extra, **timeline_guide_fields(guide_frames)}
         else:
             result = {key: parameters[key] for key in ('size',) if key in parameters}

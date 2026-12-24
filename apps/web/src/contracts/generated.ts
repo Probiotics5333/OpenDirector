@@ -971,6 +971,7 @@ export interface ImageParametersInput extends ContractInput {
 }
 
 export interface InputRulesInput extends ContractInput {
+  readonly videoInputs?: VideoInputsInput | null;
   readonly fractionalDuration?: boolean;
   readonly profile: string;
   readonly voiceLibrary?: VoiceLibraryCapabilitiesInput | null;
@@ -2241,6 +2242,13 @@ export interface VideoGenerationSpecInput extends GenerationSpecBaseInput {
   readonly arkReferenceAssetIds?: Readonly<Record<string, string>>;
 }
 
+export interface VideoInputsInput extends ContractInput {
+  readonly source: "service" | "manual" | "preset" | "pending";
+  readonly interface: "auto" | "h3";
+  readonly sampling?: "default" | "eight";
+  readonly modes: ReadonlyArray<"text" | "image" | "video" | "audio" | "first" | "last" | "pair" | "continuation" | "control">;
+}
+
 export interface VideoOutputInput {
   readonly resolution: string;
   readonly durations: ReadonlyArray<number>;
@@ -3453,6 +3461,7 @@ export interface ImageParameters extends Contract {
 }
 
 export interface InputRules extends Contract {
+  readonly videoInputs?: VideoInputs | null;
   readonly fractionalDuration?: boolean;
   readonly profile: string;
   readonly voiceLibrary?: VoiceLibraryCapabilities | null;
@@ -4720,6 +4729,13 @@ export interface VideoGenerationSpec extends GenerationSpecBase {
   readonly kind: "video";
   readonly parameters: VideoParameters;
   readonly arkReferenceAssetIds?: Readonly<Record<string, string>>;
+}
+
+export interface VideoInputs extends Contract {
+  readonly source: "service" | "manual" | "preset" | "pending";
+  readonly interface: "auto" | "h3";
+  readonly sampling: "default" | "eight";
+  readonly modes: ReadonlyArray<"text" | "image" | "video" | "audio" | "first" | "last" | "pair" | "continuation" | "control">;
 }
 
 export interface VideoOutput {

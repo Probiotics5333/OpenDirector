@@ -1,3 +1,4 @@
+import { VideoInputsEditor } from "./VideoInputsEditor";
 import { useEffect, useState } from "react";
 import { errorMessage } from "../../backend/api.ts";
 import {
@@ -19,7 +20,7 @@ export function ModelCapabilityCard({
   connection,
   configId,
   saved,
-  options,
+  options, recommendation, refresh,
   disabled,
   onChange,
   onValidity,
@@ -30,6 +31,8 @@ export function ModelCapabilityCard({
   configId?: string;
   saved?: ModelConfig;
   options: ModelOptions;
+  recommendation?: ModelOptions;
+  refresh?: (restore?: boolean) => void;
   disabled: boolean;
   compact?: boolean;
   onChange: (patch: ModelOptions) => void;
@@ -38,8 +41,8 @@ export function ModelCapabilityCard({
   const t = useT();
   const [draft, setDraft] = useState(() =>
     capabilityDraft(
-      saved?.videoCapabilities ?? saved?.inputRules.videoCapabilities,
-      Boolean(saved?.videoCapabilities),
+      options.videoCapabilities ?? saved?.videoCapabilities ?? saved?.inputRules.videoCapabilities,
+      Boolean(options.videoCapabilities ?? saved?.videoCapabilities),
     ),
   );
   const [error, setError] = useState("");
@@ -49,6 +52,7 @@ export function ModelCapabilityCard({
     saved?.videoAdapter ??
     connection.videoAdapter ??
     "auto";
+  const omni = connection.kind === "video" && connection.protocol === "vllm_omni";
   const officialPreview = connection.protocol === "kling_video" && modelId === "kling-4.5-preview";
   const muse = connection.protocol === "higgsfield_open" && modelId === "meta/muse-video-2.0";
   const klingPreview = connection.protocol === "higgsfield_open" && modelId === "kling-video/v4.5-preview";
@@ -257,6 +261,11 @@ export function ModelCapabilityCard({
     );
   }
   return (
+    <>
+    {omni && <VideoInputsEditor id={modelId} options={options} recommendation={recommendation}
+      saved={saved}
+      refresh={restore => refresh?.(restore)} disabled={disabled || loading}
+      change={patch => onChange(patch)} />}
     <details
       className="cw-model-capability-card"
       open={official ? true : undefined}
@@ -264,7 +273,7 @@ export function ModelCapabilityCard({
       <summary>
         {connection.kind === "agent"
           ? t("models.service.capabilities")
-          : t("models.service.referenceOutput")}
+          : t(omni ? "models.service.advancedVideo" : "models.service.referenceOutput")}
       </summary>
       <fieldset disabled={disabled || loading}>
         {connection.kind === "agent" ? (
@@ -273,38 +282,6 @@ export function ModelCapabilityCard({
           officialFacts
         ) : (
           <>
-            {connection.protocol === "vllm_omni" && (
-              <label className="cw-domain-field">
-                {t("models.service.videoAdapter")}
-                <select
-                  value={adapter}
-                  onChange={(event) =>
-                    updateDraft(
-                      { ...draft, custom: false },
-                      event.target.value as NonNullable<
-                        ModelOptions["videoAdapter"]
-                      >,
-                    )
-                  }
-                >
-                  <option value="auto">
-                    {t("models.service.adapterAuto")}
-                  </option>
-                  <option value="minimax_h3">
-                    {t("models.service.adapterMiniMaxH3")}
-                  </option>
-                  <option value="fasth3">
-                    {t("models.service.adapterFastH3")}
-                  </option>
-                  <option value="fasth3_dual">
-                    {t("models.service.adapterFastH3Dual")}
-                  </option>
-                  <option value="standard">
-                    {t("models.service.adapterStandard")}
-                  </option>
-                </select>
-              </label>
-            )}
             <div className="cw-capability-actions">
               <button
                 type="button"
@@ -336,5 +313,6 @@ export function ModelCapabilityCard({
         )}
       </fieldset>
     </details>
+    </>
   );
 }

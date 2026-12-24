@@ -496,6 +496,12 @@ def _build_app(store, chat_provider, generation_provider, capability_probe, loca
         return await catalog.discover_tool(value.capabilities, value.url, value.apiKey.get_secret_value(),
                                            str(value.configId) if value.configId else None)
 
+    @app.post('/api/model-configs/video-inputs')
+    async def video_inputs(value: ModelDiscoveryRequest):
+        return await catalog.video_inputs(value.url, value.modelId, value.apiKey.get_secret_value(),
+            str(value.configId) if value.configId else None, connection_type=value.connectionType,
+            auth_mode=value.authMode, proxy_mode=value.proxyMode)
+
     @app.post('/api/model-configs/discover')
     async def discover_models(value: ModelDiscoveryRequest):
         models = await catalog.discover(value.kind, value.url, value.modelId, value.apiKey.get_secret_value(),
@@ -534,6 +540,8 @@ def _build_app(store, chat_provider, generation_provider, capability_probe, loca
     def create_model_config(value: ModelConfigInput):
         return catalog.save(value.kind, value.url, value.modelId, value.apiKey.get_secret_value(), connection_type=value.connectionType, protocol=value.protocol, auth_mode=value.authMode, proxy_mode=value.proxyMode,
                             video_adapter=value.videoAdapter, video_capabilities=video_capabilities(value),
+                            video_inputs=value.videoInputs.model_dump() if value.videoInputs else None,
+                            inputs_supplied='videoInputs' in value.model_fields_set,
                             capabilities_supplied='videoCapabilities' in value.model_fields_set, input_modalities=value.inputModalities,
                             capability_auto_check=value.capabilityAutoCheck,
                             next_labs_token=value.nextLabsToken.get_secret_value() if value.nextLabsToken is not None else None)
@@ -551,6 +559,8 @@ def _build_app(store, chat_provider, generation_provider, capability_probe, loca
         require_unmanaged(str(config_id))
         return catalog.save(value.kind, value.url, value.modelId, value.apiKey.get_secret_value(), str(config_id), connection_type=value.connectionType, protocol=value.protocol, auth_mode=value.authMode, proxy_mode=value.proxyMode,
                             video_adapter=value.videoAdapter, video_capabilities=video_capabilities(value),
+                            video_inputs=value.videoInputs.model_dump() if value.videoInputs else None,
+                            inputs_supplied='videoInputs' in value.model_fields_set,
                             capabilities_supplied='videoCapabilities' in value.model_fields_set, input_modalities=value.inputModalities,
                             capability_auto_check=value.capabilityAutoCheck,
                             next_labs_token=value.nextLabsToken.get_secret_value() if value.nextLabsToken is not None else None)

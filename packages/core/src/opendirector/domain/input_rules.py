@@ -331,6 +331,19 @@ def _adapter_rules(config):
 
 def model_input_rules(config):
     rules = _adapter_rules(config)
+    if rules['profile'] == 'fasth3-omni' and config.get('videoInputs'):
+        plan = config['videoInputs']
+        modes = set(plan['modes'])
+        slots = [role for key, role in [('first', 'first_frame'), ('last', 'last_frame')]
+                 if key in modes or 'pair' in modes]
+        allowed = ['reference'] if modes.intersection({'text', 'image', 'video', 'audio'}) else []
+        if slots:
+            allowed.append('first_frame')
+        allowed.extend(key for key in ('continuation', 'control') if key in modes)
+        rules.update(videoInputs=plan, videoModes=allowed, frameRoles=slots,
+                     maxImages=9 if 'image' in modes else len(slots),
+                     maxVideos=3 if 'video' in modes else int('control' in modes),
+                     maxAudios=3 if 'audio' in modes else 0)
     if config['kind'] == 'video':
         rules.setdefault('generateAudioOptions', [True, False] if config.get('protocol') in {'volcengine', 'bigmodel_video', 'higgsfield_open'} else [True])
     if config['kind'] == 'image' and rules['profile'] != 'vllm-omni-segmentation':
