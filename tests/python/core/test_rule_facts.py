@@ -103,6 +103,7 @@ def test_menu_derivations_follow_published_rules_then_the_catalog():
         'first-last-mode': 'first_frame',
         'stored-first-frame-mode': 'first_frame',
         'reference-without-first-frame-support': 'reference',
+        'dual-text-keeps-reference': 'reference',
         'text-only-reference-becomes-first-frame': 'first_frame',
         'media-reference-stays-reference': 'reference',
         'unconfigured-text-only-becomes-first-frame': 'first_frame',
