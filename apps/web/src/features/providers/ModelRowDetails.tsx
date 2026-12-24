@@ -71,7 +71,22 @@ export function ModelRowDetails({
     : stateLabel
       ? `${stateLabel} — ${actionLabel} · ${modelId}`
       : `${actionLabel} · ${modelId}`;
+  const modal = connection.kind === "video" && connection.protocol === "vllm_omni";
   const showTest = connection.kind !== "agent";
+  const details = open && (
+    <div className="cw-model-option-details">
+      {showTest && (!modal || draft.value || draft.checking || draft.error) && (
+        <ModelAvailabilityCard
+          compact
+          value={draft.value}
+          checking={draft.checking}
+          error={draft.error}
+          actions={false}
+        />
+      )}
+      {children}
+    </div>
+  );
   return (
     <>
       {showTest && (
@@ -95,7 +110,7 @@ export function ModelRowDetails({
       <button
         type="button"
         className="cw-settings-button cw-settings-button-quiet cw-model-row-toggle"
-        aria-haspopup="dialog"
+        aria-haspopup={modal ? "dialog" : undefined}
         aria-expanded={open}
         aria-label={t(
           open
@@ -104,12 +119,12 @@ export function ModelRowDetails({
           { id: modelId },
         )}
         title={t("models.service.capabilities")}
-        onClick={() => setOpen(true)}
+        onClick={() => setOpen(!open)}
       >
         <span>{t("models.service.capabilities")}</span>
-        <CanvasIcon name="chevronRight" size={14} />
+        <CanvasIcon name={open && !modal ? "chevronDown" : "chevronRight"} size={14} />
       </button>
-      {open && (
+      {!modal ? details : open && (
         <dialog
           className="od-capability-dialog"
           ref={dialog}
@@ -136,18 +151,7 @@ export function ModelRowDetails({
               <CanvasIcon name="close" size={16} />
             </button>
           </div>
-          <div className="cw-model-option-details">
-            {showTest && (draft.value || draft.checking || draft.error) && (
-              <ModelAvailabilityCard
-                compact
-                value={draft.value}
-                checking={draft.checking}
-                error={draft.error}
-                actions={false}
-              />
-            )}
-            {children}
-          </div>
+          {details}
           <div className="od-dialog-actions">
             <small>{t("models.video.saveNote")}</small>
             <button type="button" className="cw-settings-button cw-settings-button-primary"
