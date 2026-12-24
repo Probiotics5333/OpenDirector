@@ -184,6 +184,21 @@ class ModelCatalog:
             raise ProjectError('现有模型的适配器不支持此能力，请在设置中检查。', 409, code='tool_adapter_conflict')
         return saved
 
+    async def video_inputs(self, url, model_id, api_key, config_id, *, connection_type, auth_mode, proxy_mode):
+        config = _draft('video', url, model_id or 'discovery', api_key, connection_type,
+                        'vllm_omni', auth_mode, proxy_mode, _capability_namespace='draft')
+        config = await self._with_saved_key(config, config_id, 'video', require_key=True, threaded=True)
+        try:
+            rows = await read_service_models(config)
+        except ProjectError:
+            if not model_id:
+                raise
+            rows = []
+        observation = await asyncio.to_thread(self.availability.probe.query, config, manual=True)
+        ids = [model_id] if model_id else list(dict.fromkeys(row['id'] for row in rows))
+        document = observation.document if observation else None
+        return {'models': ids, 'inputs': {key: declared_inputs(key, rows, document) for key in ids}}
+
     async def discover(self, kind, url, model_id, api_key, config_id=None, *, connection_type='api', protocol=None,
                        auth_mode=None, proxy_mode=None):
         config = _draft(kind, url, model_id or 'discovery', api_key, connection_type, protocol, auth_mode, proxy_mode)
@@ -225,3 +240,33 @@ class ModelCatalog:
             return input_rules(config).get('videoCapabilities')
         config = await self._with_saved_key(config, config_id, 'video', require_key=False, threaded=False)
         return await read_video_capabilities(config)
+
+
+def declared_inputs(key, rows, document):
+    """Read explicit declarations only. A generic video editor does not imply Ref2VA."""
+    row = next((item for item in rows if item['id'] == key), {})
+    data = row.get('videoInputCapabilities')
+    flags = {}
+    if isinstance(data, dict):
+        for field, mode in [('textToVideo', 'text'), ('firstFrame', 'first'), ('lastFrame', 'last'),
+                            ('firstLastFrame', 'pair'), ('continuation', 'continuation'), ('control', 'control')]:
+            if isinstance(data.get(field), bool):
+                flags[mode] = data[field]
+        reference = data.get('reference')
+        if isinstance(reference, dict):
+            for mode in ('image', 'video', 'audio'):
+                if isinstance(reference.get(mode), bool):
+                    flags[mode] = reference[mode]
+    model = next((item for item in document.models if item.id == key), None) if document else None
+    op = model.operations.get('video_generation') if model else None
+    if op and op.support != 'unsupported' and op.exposure != 'disabled':
+        for profile in op.profiles:
+            mode = {'text_to_video': 'text', 'image_to_video': 'first'}.get(profile.id)
+            if not mode or profile.support == 'unknown':
+                continue
+            routes = [r for r in profile.routes if r.transport == 'http' and r.path == '/v1/videos' and r.method == 'POST']
+            if profile.support == 'unsupported':
+                flags[mode] = False
+            elif any(r.exposure != 'disabled' for r in routes):
+                flags[mode] = True
+    return flags

@@ -50,7 +50,16 @@ export interface VideoCapabilities {
   dimensionStep: 1 | 2 | 8 | 16 | 32 | 64;
 }
 
+export type VideoInput = "text" | "image" | "video" | "audio" | "first" | "last" | "pair" | "continuation" | "control";
+export interface VideoInputs {
+  source: "service" | "preset" | "manual" | "pending";
+  interface: "auto" | "h3";
+  sampling: "default" | "eight";
+  modes: VideoInput[];
+}
+
 export interface InputRules {
+  videoInputs?: VideoInputs;
   fractionalDuration?: boolean;
   profile: string;
   allowedKinds: string[];
@@ -521,6 +530,7 @@ export function backendVideoMode(
 ): BackendVideoMode {
   // Without media inputs a reference request is plain text-to-video.
   return effectiveVideoMode({
+    profile: config?.inputRules.profile,
     mode: settings.videoMode,
     allowedModes: config?.inputRules.videoModes ?? [],
     hasNonTextMedia: !!settings.seedance?.arkMedia.length || ((config?.protocol === "opendev_magi" || config?.protocol === "sandai_magi") && Boolean(settings.referenceMediaUrls?.length)) ||
@@ -974,7 +984,24 @@ export function backendBlocker(
       !rules.videoModes.includes(backendVideoMode(settings, references, config))
     )
       return tNow("errors.rules.videoMode");
+    const enabled = rules.videoInputs?.modes;
+    if (enabled && settings.videoMode === "reference") {
+      const media = references.filter(item => item.node.data.kind !== "text");
+      if (!media.length && !enabled.includes("text")) return tNow("generation.mode.needsMedia");
+      if (media.some(item => !enabled.includes(item.node.data.kind as VideoInput)))
+        return tNow("generation.mode.unsupportedMedia");
+    }
     if (settings.videoMode === "first-last") {
+      if (enabled) {
+        const first = references.some(item => item.role === "firstFrame");
+        const last = references.some(item => item.role === "lastFrame");
+        if (!enabled.includes(first && last ? "pair" : first ? "first" : last ? "last" : "text"))
+          return tNow("generation.mode.unsupportedFrames");
+      }
+      if (config.videoAdapter === "fasth3_dual" &&
+          (!references.some((item) => item.role === "firstFrame") ||
+           !references.some((item) => item.role === "lastFrame")))
+        return tNow("generation.mode.dualHint");
       if (settings.lastFrameNodeId && !rules.frameRoles?.includes("last_frame"))
         return tNow("errors.rules.lastFrame");
       if (

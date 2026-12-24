@@ -501,6 +501,16 @@ import { sameJsonValue } from "../../../apps/web/src/backend/sameJsonValue.ts";
       const settings = video({ videoMode: "reference" });
       assert.equal(backendVideoMode(settings, [], fast), "reference");
       assert.equal(backendBlocker(settings, [], [fast]), null);
+      const dual: ModelConfig = {
+        ...fast, videoAdapter: "fasth3_dual",
+        inputRules: { ...fast.inputRules, profile: "fasth3-omni",
+          frameRoles: ["first_frame", "last_frame"], videoModes: ["reference", "first_frame"] },
+      };
+      assert.equal(backendVideoMode(settings, [], dual), "reference");
+      assert.equal(backendBlocker(settings, [], [dual]), null);
+      const frames = video({ videoMode: "first-last" });
+      assert.equal(backendVideoMode(frames, [], dual), "first_frame");
+      assert.ok(backendBlocker(frames, [], [dual]));
     }
     // reading service keeps unsupported kinds distinct from unused allowed references
     {

@@ -623,7 +623,7 @@ def execution_spec(spec, references, rules):
         return spec
     mode = effective_video_mode({
         'mode': spec.parameters.videoMode,
-        'allowedModes': rules.videoModes,
+        'allowedModes': rules.videoModes, 'profile': rules.profile,
         'hasNonTextMedia': bool(spec.parameters.referenceMediaUrls or (spec.parameters.seedance and spec.parameters.seedance.arkMedia)) or any(
             ref.transmission != 'context_only' and ref.asset.kind != 'text' for ref in references),
         'configured': True,
@@ -887,6 +887,19 @@ def validate_generation(spec: GenerationSpec, model: ModelConfigPublic, referenc
         raise ValueError(f'首尾帧模式最多连接 {FRAME_IMAGE_LIMIT} 个图片节点，请先断开多余连线。')
     if params.videoMode not in rules.videoModes:
         raise ValueError(f"当前模型不支持视频模式 {params.videoMode}；允许值：{', '.join(rules.videoModes)}。")
+    if submitting and rules.videoInputs:
+        enabled = rules.videoInputs.modes
+        if params.videoMode == 'reference':
+            media = set(kinds) - {'text'}
+            if not media and 'text' not in enabled:
+                raise ProjectError('Text-only generation is disabled. Add reference media.', 422, code='video_input_text')
+            if media.difference(enabled):
+                raise ProjectError('This reference type is disabled for this model.', 422, code='video_input_media')
+        if params.videoMode == 'first_frame':
+            roles = {ref.role for ref in transmitted if ref.asset.kind == 'image'}
+            choice = 'pair' if len(roles) > 1 else 'last' if 'last_frame' in roles else 'first' if roles else 'text'
+            if choice not in enabled:
+                raise ProjectError('This frame combination is disabled. Check the service settings.', 422, code='video_input_frames')
     if submitting and model.videoAdapter == 'fasth3_dual' and params.videoMode == 'first_frame':
         # Both anchors are the point of this adapter; a lone anchor or a
         # text-to-video request belongs to another adapter or mode. Auxiliary

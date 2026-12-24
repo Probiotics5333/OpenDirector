@@ -171,6 +171,7 @@ export function resolutionChoices(input: {
 export function effectiveVideoMode(input: {
   readonly mode?: string | null;
   readonly allowedModes: readonly string[];
+  readonly profile?: string;
   readonly hasNonTextMedia: boolean;
   readonly configured: boolean;
 }): "continuation" | "control" | "first_frame" | "reference" | "edit" | "extend" {
@@ -178,6 +179,7 @@ export function effectiveVideoMode(input: {
   if (input.mode === "first-last" || input.mode === "first_frame") {
     return "first_frame";
   }
+  if (input.profile === "fasth3-omni") return "reference";
   if (input.configured && !input.allowedModes.includes("first_frame")) {
     return "reference";
   }
@@ -971,6 +973,21 @@ export const RULE_DERIVATION_VECTORS = [
     "input": {
       "mode": "reference",
       "allowedModes": [
+        "reference"
+      ],
+      "hasNonTextMedia": false,
+      "configured": true
+    },
+    "expected": "reference"
+  },
+  {
+    "name": "dual-text-keeps-reference",
+    "fn": "effectiveVideoMode",
+    "input": {
+      "profile": "fasth3-omni",
+      "mode": "reference",
+      "allowedModes": [
+        "first_frame",
         "reference"
       ],
       "hasNonTextMedia": false,

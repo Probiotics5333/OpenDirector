@@ -344,6 +344,38 @@ def frame_reference(role, kind='image', duration=None):
         metadata=MediaMetadata(mimeType='image/png', size=10, width=32, height=24, durationSeconds=duration))
 
 
+def test_dual_text_prompt_uses_reference_without_anchors():
+    from opendirector.domain.creation.generation import execution_spec
+    model = dual_model()
+    spec = execution_spec(dual_spec(model, 'reference'), (), model.inputRules)
+    assert spec.parameters.videoMode == 'reference'
+    validate_generation(spec, model, (), submitting=True)
+
+
+def test_pika_flex_auto_respects_manual_override():
+    config = dict(kind='video', protocol='vllm_omni', modelId='Pika-Labs/Pika-H3-Flex', url='https://example.test/v1')
+    assert input_rules(config)['profile'] == 'standard-video'
+    assert input_rules({**config, 'videoAdapter': 'standard'})['profile'] == 'standard-video'
+
+
+def test_configurable_h3_frames_and_service_defaults():
+    from opendirector.integrations.fasth3 import generation_fields
+    plan = dict(source='service', interface='auto', sampling='default', modes=['last', 'pair'])
+    config = dict(kind='video', protocol='vllm_omni', modelId='Pika-Labs/Pika-H3-Flex',
+                  videoInputs=plan, videoAdapter='fasth3', authMode='none', connectionType='self_hosted', url='https://example.test/v1')
+    rules = input_rules(config)
+    assert rules['videoModes'] == ['first_frame']
+    model = ModelConfigPublic(id=uuid4(), inputRules=rules, **{k:v for k,v in config.items() if k != 'videoInputs'})
+    validate_generation(dual_spec(model), model, (frame_reference('last_frame'),), submitting=True)
+    from opendirector.domain.projects import ProjectError
+    with pytest.raises(ProjectError, match='frame combination'):
+        validate_generation(dual_spec(model), model, (frame_reference('first_frame'),), submitting=True)
+    fields, extra = generation_fields({}, plan=plan, frame_indices=[-1])
+    assert extra == {'task': 'fl2va', 'frame_indices': (-1,)}
+    assert 'num_inference_steps' not in fields
+    assert generation_fields({}, plan=plan, text_only=True)[1]['task'] == 't2va'
+
+
 def test_dual_h3_requires_both_anchors_at_submission():
     check_dual_h3_requires_both_anchors_at_submission()
     check_dual_h3_rejects_auxiliary_media_at_submission()
