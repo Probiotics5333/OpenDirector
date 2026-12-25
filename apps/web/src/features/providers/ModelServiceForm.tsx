@@ -25,7 +25,7 @@ import {
   type ServiceModelConfig,
   type ModelKind,
 } from "../../backend/rules.ts";
-import { recommendVideo } from "./videoInputPlans.ts";
+import { needsCompiler, recommendVideo } from "./videoInputPlans.ts";
 import { VideoSummary } from "./VideoInputsEditor";
 import { ModelCapabilityCard } from "./ModelCapabilityCard";
 import { ModelRowDetails } from "./ModelRowDetails";
@@ -270,8 +270,11 @@ export function ModelServiceForm({
   const detect = async (id = "", restore = false) => {
     const result = await detectVideoInputs({...value,modelId:id}, connection?.id);
     if (discoveryKeyRef.current !== discoveryKey) return [];
-    const updates = Object.fromEntries(result.models.map(key => [key, recommendVideo(key, result.inputs[key],
-      optionsFor(key).videoInputs?.interface === "h3", savedModel(key)?.videoAdapter === "minimax_h3")]));
+    const updates = Object.fromEntries(result.models.map(key => {
+      const { videoAdapter } = optionsFor(key);
+      const choice = videoAdapter === "minimax_h3" || videoAdapter === "fasth3" ? videoAdapter : "auto";
+      return [key, recommendVideo(key, result.inputs[key], choice)];
+    }));
     setSuggestions(old => ({...old,...updates}));
     setModelOptions(old => {
       const next = {...old};
@@ -294,7 +297,7 @@ export function ModelServiceForm({
     catch (failure) { setDiscoveryError(errorMessage(failure)); }
     finally { setDiscovering(false); }
   };
-  const canSave = (!videoOmni || !selectedModels.some(id => modelOptions[id]?.videoInputs?.modes.length === 0)) && canFetch && selectedModels.length > 0 && selectedModels.length <= 200 &&
+  const canSave = (!videoOmni || !selectedModels.some(id => modelOptions[id]?.videoInputs?.modes.length === 0 || needsCompiler(modelOptions[id] ?? {}))) && canFetch && selectedModels.length > 0 && selectedModels.length <= 200 &&
     !selectedTestFailed && !selectedModels.some((id) => modelErrors[id]) && !storageInvalid;
   const keepResumeReceipts = () =>
     setConnectionResume((current) => {

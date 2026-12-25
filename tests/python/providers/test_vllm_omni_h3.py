@@ -91,6 +91,24 @@ def prepared(images=(), audios=(), continue_from=None, size=None):
     return {'prompt': '画面', 'images': list(images), 'audios': list(audios), 'continueFrom': continue_from, 'continueSize': size}
 
 
+def test_discovered_alias_uses_saved_native_payload(tmp_path):
+    from opendirector.application.providers.model_catalog import declared_inputs
+    alias = 'custom-h3'
+    rows = [{'id': alias, 'videoInputCapabilities': {'reference': {'image': True}, 'firstFrame': True}}]
+    flags = declared_inputs(alias, rows, None)
+    plan = dict(source='service', interface='h3', sampling='default', modes=sorted(k for k, v in flags.items() if v))
+    saved = ModelConfigs(tmp_path).save('video', H3['url'], alias, 'token', connection_type='self_hosted',
+        protocol='vllm_omni', video_adapter='minimax_h3', video_inputs=plan, inputs_supplied=True)
+    config = ModelConfigs(tmp_path).resolve(saved['id'], 'video')
+    assert input_rules(config)['profile'] == 'vllm-omni-h3'
+    assert set(input_rules(config)['videoInputs']['modes']) == {'image', 'first'}
+    task = {'videoMode': 'first_frame', 'parameters': {'duration': 5}}
+    fields, files = VllmOmniGeneration(None).form(config, task, prepared([data_uri(png(), 'image/png')]))
+    assert fields['model'] == alias
+    assert json.loads(fields['extra_params']) == {'task': 'fl2va'}
+    assert [key for key, _ in files] == ['input_reference']
+
+
 def test_configured_native_first_frame_matches_original_form():
     plan = dict(source='service', interface='auto', sampling='default', modes=['first'])
     config = dict(H3, videoAdapter='minimax_h3', videoInputs=plan)

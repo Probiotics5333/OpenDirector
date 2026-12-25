@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { displayedInputs, recommendVideo } from "../../../apps/web/src/features/providers/videoInputPlans.ts";
+import { displayedInputs, needsCompiler, recommendVideo } from "../../../apps/web/src/features/providers/videoInputPlans.ts";
 import type { ModelConfig, VideoAdapter } from "../../../apps/web/src/backend/rules.ts";
 
 test("legacy modes follow the saved profile without changing save options", () => {
@@ -24,13 +24,14 @@ test("Pika does not imply eight steps or both frame slots", () => {
   assert.equal(recommendVideo(id).videoInputs?.sampling, "default");
   assert.deepEqual(recommendVideo(id, {pair:true}).videoInputs?.modes, ["pair"]);
   assert.equal(recommendVideo("custom", {audio: false}).videoAdapter, "auto");
-  assert.equal(recommendVideo("custom", {}, true).videoInputs?.source,"pending");
+  assert.equal(recommendVideo("custom", {}, "fasth3").videoInputs?.source,"pending");
 });
 
 test("custom deployments retain a continuation-only declaration without upgrading generic inputs", () => {
   const id = "my-deployed-model";
   const options = recommendVideo(id, { continuation: true });
-  assert.equal(options.videoAdapter, "fasth3");
+  assert.equal(options.videoAdapter, "auto");
+  assert.equal(needsCompiler(options), true);
   assert.equal(options.videoInputs?.source, "service");
   assert.deepEqual(displayedInputs(options)?.modes, ["continuation"]);
   const generic: Record<string, boolean>[] = [
@@ -45,10 +46,25 @@ test("custom deployments retain a continuation-only declaration without upgradin
 test("native H3 retains its request compiler on discovery and restore", () => {
   for (const id of ["MiniMaxAI/MiniMax-H3", "MiniMax-H3-Ref2VA"]) {
     assert.equal(recommendVideo(id).videoAdapter, "minimax_h3");
-    const model = recommendVideo(id, { first: true, video: true }, true);
+    const model = recommendVideo(id, { first: true, video: true });
     assert.equal(model.videoAdapter, "minimax_h3");
     assert.deepEqual(model.videoInputs?.modes, ["first"]);
   }
-  assert.equal(recommendVideo("custom", {}, false, true).videoAdapter, "minimax_h3");
+  assert.equal(recommendVideo("custom", {}, "minimax_h3").videoAdapter, "minimax_h3");
   assert.equal(recommendVideo("FastH3-Omni", { first: true }).videoAdapter, "fasth3");
+});
+
+test("capability flags cannot choose a compiler for a custom deployment", () => {
+  for (const id of ["custom", "MiniMax-H3-Turbo"]) {
+    for (const mode of ["image", "continuation"] as const) {
+      const flags = { [mode]: true };
+      assert.equal(needsCompiler(recommendVideo(id, flags)), true);
+      for (const adapter of ["minimax_h3", "fasth3"] as const) {
+        const selected = recommendVideo(id, flags, adapter);
+        assert.equal(selected.videoAdapter, adapter);
+        assert.equal(needsCompiler(selected), false);
+        assert.deepEqual(selected.videoInputs?.modes, [mode]);
+      }
+    }
+  }
 });
