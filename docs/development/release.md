@@ -78,14 +78,14 @@ flowchart LR
 ```
 
 - A repository admin protects the application release tags and sets the Actions secrets `TEST_PYPI_API_TOKEN` and `PYPI_API_TOKEN`. Scope each token to `opendirector` on its own index once the project exists there.
-- Wheels follow the version in `pyproject.toml`. The release builds for macOS 15+ Apple Silicon, Windows x64, and glibc 2.35+ Linux x86-64. On each platform the workflow checks TestPyPI installation on Python 3.11 and 3.12, using PyPI for dependencies. It trims a short video with external FFmpeg and checks the H.264 output with ffprobe. Installers and wheels have SHA-256 files in the draft release.
+- Wheels follow the version in `pyproject.toml`. The release builds for macOS 15+ Apple Silicon, Windows x64, Windows ARM64, and glibc 2.35+ Linux x86-64. On each platform the workflow checks TestPyPI installation on Python 3.11 and 3.12, using PyPI for dependencies. It trims a short video with external FFmpeg and checks the H.264 output with ffprobe. Installers and wheels have SHA-256 files in the draft release.
 - If an upload fails, rerun the failed jobs so they reuse the built wheels. The upload checks all existing release files that match the wheel set before sending missing wheels. A matching hash is skipped. A different hash or yanked file stops the upload.
 - If verification needs a fix on main after TestPyPI staging, dispatch OpenDirector release from main with the existing tag and the original tag-push run ID in source-run-id. Use a completed run with successful tag, installer and TestPyPI jobs and unexpired artifacts. The workflow checks the tag commit and reuses the original installers and wheels. The install matrix, draft attachment and production upload all check the same TestPyPI wheel hashes. Leave source-run-id empty for an installer-only manual run.
 
 ### Python wheel 发布
 
 - 管理员保护主程序的正式标签，并在 Actions Secrets 设置 `TEST_PYPI_API_TOKEN` 和 `PYPI_API_TOKEN`。各索引上的项目创建后，把 token 权限收窄到 `opendirector`。
-- wheel 版本取自 `pyproject.toml`。首批构建 macOS 15+ Apple Silicon、Windows x64 和 glibc 2.35+ Linux x86-64。各平台用 Python 3.11 和 3.12 从 TestPyPI 试装，依赖从 PyPI 安装。试装时用外部 FFmpeg 裁剪短片，再用 ffprobe 核验 H.264 输出。通过后，桌面安装包、wheel 和 SHA-256 一起附到 GitHub Release 草稿，同一批 wheel 再上传正式 PyPI。
+- wheel 版本取自 `pyproject.toml`。正式发布构建 macOS 15+ Apple Silicon、Windows x64、Windows ARM64 和 glibc 2.35+ Linux x86-64。各平台用 Python 3.11 和 3.12 从 TestPyPI 试装，依赖从 PyPI 安装。试装时用外部 FFmpeg 裁剪短片，再用 ffprobe 核验 H.264 输出。通过后，桌面安装包、wheel 和 SHA-256 一起附到 GitHub Release 草稿，同一批 wheel 再上传正式 PyPI。
 - 上传失败时重跑失败作业，复用原 wheel。已上传文件的哈希一致就跳过，发现冲突或文件已被撤回就停止。PyPI 上传成功后再发布 GitHub Release。
 - 如果 wheel 已上传 TestPyPI，安装验证仍需在 main 修复，从 main 手动运行 OpenDirector release，填写现有 tag，并在 source-run-id 中填写原 tag push 的运行 ID。原运行须已结束，标签检查、安装包和 TestPyPI 任务须通过，产物须仍在保留期内。补发会核对标签提交，复用原安装包和 wheel。安装矩阵、草稿附件和正式上传都核对同一份 TestPyPI wheel 哈希。只补桌面安装包时留空 source-run-id。
 

@@ -5,7 +5,7 @@ import test, { afterEach } from "node:test";
 import { createElement, type ComponentProps } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import ts from "typescript";
-import type { DecisionRecord } from "../../../apps/web/src/features/assistant/decisionTypes.ts";
+import type { DecisionRecord, DecisionTask } from "../../../apps/web/src/features/assistant/decisionTypes.ts";
 import {
   applyCustomAnswerText,
   applyOptionSelection,
@@ -32,7 +32,7 @@ const hooks = registerHooks({
     };
   },
 });
-const [{ QuestionAnswerPanel }, { QuestionSummaryCard }] = await Promise.all([
+const [{ QuestionAnswerPanel }, { QuestionSummaryCard, PlanConfirmationCard }] = await Promise.all([
   import("../../../apps/web/src/features/assistant/QuestionAnswerPanel.tsx"),
   import("../../../apps/web/src/features/assistant/QuestionSummaryCard.tsx"),
 ]);
@@ -104,6 +104,10 @@ for (const [locale, recommended, customAria] of [
       }),
     );
     assert.ok(summary.includes(`8s${recommended} · 5s`));
+    const preview = renderToStaticMarkup(createElement(QuestionSummaryCard, { decision, busy: true }));
+    assert.ok(preview.includes("Duration?"));
+    assert.ok(preview.includes(`8s${recommended} · 5s`));
+    assert.doesNotMatch(preview, /<button|<input|<textarea/);
   });
 }
 
@@ -259,6 +263,7 @@ test("summary shows saved answer sources and limits continuation actions to retr
       }),
     );
   assert.ok(render(decision).includes("is-reopenable"));
+  assert.match(render(decision, { busy: true }), /is-reopenable[^>]*disabled/);
   assert.ok(!render(decision, { expanded: true }).includes("is-reopenable"));
   const saved = render(answered);
   assert.ok(saved.includes("Custom answer"));
@@ -309,4 +314,50 @@ test("invalid restored options neither check radios nor enable multi-select subm
     decision: multiDecision,
   });
   assert.match(stale, /data-question-submit-button[^>]*disabled/);
+});
+
+const planTask = {
+  taskId: "task", conversationId: "chat", mode: "ask", runtime: "default",
+  segmentTurnIds: ["turn"], stage: "waiting_confirmation", planRevision: 2,
+  plan: { summary: "Storyboard", revision: 2, updatedAtTurnId: "turn", steps: [] },
+} satisfies DecisionTask;
+
+test("only the current executable revision offers confirmation", () => {
+  const render = (overrides: Partial<DecisionTask>) => renderToStaticMarkup(
+    createElement(PlanConfirmationCard, { task: { ...planTask, ...overrides }, onConfirm: () => {}, onAdjust: async () => {} }),
+  );
+  for (const [locale, waiting, review, verify] of [
+    ["zh-CN", "待确认执行", "仅供审阅", "执行状态待核对"],
+    ["en-US", "Waiting for confirmation", "For review only", "Execution status needs verification"],
+  ] as const) {
+    setActiveLocale(locale);
+    const executable = render({ pendingWrites: [] });
+    const planOnly = render({ planOnly: true });
+    const unresolved = render({ pendingWrites: [{ callId: "cli:previous" }] });
+    assert.ok(executable.includes(waiting));
+    assert.match(executable, /data-confirm-plan-button/);
+    assert.match(executable, /data-adjust-plan-button/);
+    assert.ok(planOnly.includes(review));
+    assert.doesNotMatch(planOnly, /data-confirm-plan-button/);
+    assert.doesNotMatch(unresolved, /data-confirm-plan-button/);
+    assert.ok(unresolved.includes(verify));
+  }
+  assert.match(render({ mode: "auto" }), /data-confirm-plan-button/);
+  assert.doesNotMatch(render({ mode: "auto", stage: "running" }), /data-confirm-plan-button/);
+  assert.doesNotMatch(render({ planRevision: 3 }), /data-confirm-plan-button/);
+});
+
+test("plan previews expose every step status as localized text without action controls", () => {
+  const statuses = ["pending", "in_progress", "completed", "failed"] as const;
+  const steps = statuses.map(status => ({ id: status, content: "Scene", status }));
+  const task = { ...planTask, plan: { ...planTask.plan, steps } };
+  for (const [locale, labels] of [
+    ["zh-CN", ["待执行", "执行中", "已完成", "失败"]],
+    ["en-US", ["Pending", "In progress", "Completed", "Failed"]],
+  ] as const) {
+    setActiveLocale(locale);
+    const html = renderToStaticMarkup(createElement(PlanConfirmationCard, { task }));
+    assert.deepEqual([...html.matchAll(/class="cw-plan-step-status">([^<]+)</g)].map((match) => match[1]), labels);
+    assert.doesNotMatch(html, /<button|<select|<textarea/);
+  }
 });

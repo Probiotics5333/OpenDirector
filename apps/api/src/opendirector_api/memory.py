@@ -5,6 +5,7 @@ from pathlib import Path
 from uuid import UUID
 
 from fastapi import APIRouter, Header, Query
+from filelock import Timeout
 from pydantic import ValidationError
 
 from opendirector.agent import memory as agent_memory
@@ -201,6 +202,59 @@ def memory_routes(projects):
             'version': version,
             'record': updated.model_dump(mode='json'),
         }
+
+    @router.post('/observations/{observation_id}/confirm')
+    def confirm_memory_observation(
+        project_id: UUID,
+        observation_id: UUID,
+        conversation_id: UUID = Query(alias='conversationId'),
+        x_opendirector_session: UUID = Header(),
+    ):
+        session = str(x_opendirector_session)
+        with projects.local.transaction() as db:
+            projects._recover()
+            path, _ = projects._find(db, project_id)
+            projects._lease(db, project_id, path, session, browser_only=True)
+        if agent_memory.memory_mode() == 'off':
+            return {
+                'status': 'confirmed',
+                'confirmed': False,
+                'idempotent': True,
+                'mode': 'off',
+                'observationId': str(observation_id),
+                'recordId': None,
+                'recordStatus': None,
+                'source': None,
+                'version': None,
+                'record': None,
+            }
+        head, snapshot = projects._read_snapshot(project_id)
+        store = MemoryStore(path)
+
+        @contextmanager
+        def guard():
+            with projects.local.transaction() as db:
+                projects._recover()
+                current, _ = projects._find(db, project_id)
+                if current != path:
+                    raise ProjectError('工程目录已变更，请刷新后重试。', 409, code='storage_busy')
+                projects._lease(db, project_id, path, session, browser_only=True)
+            current_head, _ = projects._read_snapshot(project_id, head)
+            if current_head != head:
+                raise ProjectError('工程已更新，请刷新后重试。', 409, code='storage_busy')
+            yield
+
+        try:
+            return agent_memory.confirm_observation(
+                store,
+                project_id=project_id,
+                conversation_id=conversation_id,
+                observation_id=observation_id,
+                snapshot=snapshot,
+                guard=guard,
+            )
+        except (MemoryCorrupt, Timeout, OSError):
+            raise ProjectError('记忆存储暂时不可用。', 409, code='storage_busy') from None
 
     @router.delete('/{record_id}')
     def delete_memory(project_id: UUID, record_id: UUID, x_opendirector_session: UUID = Header()):

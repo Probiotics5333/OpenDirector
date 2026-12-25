@@ -1845,6 +1845,13 @@ def test_observation_record_forwards_payload_and_operation_id(tmp_path, monkeypa
     )
 
 
+def test_observation_confirm_is_not_a_cli_command(monkeypatch):
+    client = _mock_live_client(monkeypatch)
+    result = CliRunner().invoke(cli.app, ['observation', 'confirm', '--id', str(uuid4())])
+    assert result.exit_code != 0
+    client.call.assert_not_called()
+
+
 def test_observation_record_errors_localize_by_code(tmp_path, monkeypatch, capsys):
     from opendirector.domain.memory_errors import OBSERVATION_MESSAGES
 

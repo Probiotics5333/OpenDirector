@@ -809,11 +809,13 @@ async def test_event_hub_coalesces_dirty_flags_and_preserves_terminal_phase():
     hub.publish_job_phase(pid, 'job-2', 'finishing')
     hub.publish_job_activity(pid, 'job-2', {'stage': 'queued', 'confirmedAt': 10})
     hub.publish_job_activity(pid, 'job-2', {'stage': 'running', 'confirmedAt': 20})
-    hub.publish_assistant_runs(pid, {'active': ['conv-1']})
+    hub.publish_assistant_runs(pid, {'active': ['conv-2']}, 'conv-2')
+    hub.publish_assistant_runs(pid, {'active': []}, 'conv-2')
+    hub.publish_assistant_runs(pid, {'active': ['conv-1']}, 'conv-1')
     commit, edit, runs, phases, activity, deleted = hub.drain(sub)
     assert commit is True
     assert edit is True
-    assert runs == {'active': ['conv-1']}
+    assert runs == {'active': ['conv-1'], 'changedConversationIds': ['conv-1', 'conv-2']}
     assert phases == {'job-1': None, 'job-2': 'finishing'}
     assert activity == {'job-2': {'stage': 'running', 'confirmedAt': 20}}
     assert deleted is False
@@ -821,8 +823,10 @@ async def test_event_hub_coalesces_dirty_flags_and_preserves_terminal_phase():
     assert hub.snapshot_job_activity(pid) == {'job-2': {'stage': 'running', 'confirmedAt': 20}}
     assert hub.snapshot_assistant_runs(pid) == {'active': ['conv-1']}
 
+    hub.publish_assistant_runs(pid, {'active': []}, 'conv-1')
     hub.publish_job_activity(pid, 'job-2', None)
     commit, edit, runs, phases, activity, deleted = hub.drain(sub)
+    assert runs == {'active': [], 'changedConversationIds': ['conv-1']}
     assert activity == {'job-2': None}
     assert hub.snapshot_job_activity(pid) == {}
     hub.publish_project_deleted(pid)

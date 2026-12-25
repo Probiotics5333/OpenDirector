@@ -15,6 +15,7 @@ from opendirector.domain.memory import (
     MemoryEvidence,
     MemoryJournalEntry,
     MemoryRecord,
+    ObservationRecordInput,
     MemoryScope,
     MemoryState,
 )
@@ -568,6 +569,173 @@ def check_off_mode_hides_existing_memory_without_reading_or_writing(api, monkeyp
     response = client.get(project + '/memory')
     assert response.json() == {'version': None, 'mode': 'off', 'records': [], 'stats': {}}
     assert store.records_path.read_bytes() == before
+
+
+def _api_observation(store, pid, conversation, ref, *, summary, config=FINGERPRINT):
+    turn_id = uuid4()
+    recorded = agent_memory.record_observation(
+        store,
+        project_id=pid,
+        conversation_id=conversation,
+        turn_id=turn_id,
+        observation=ObservationRecordInput(
+            assetRef=ref,
+            purpose='composition',
+            structured={'summary': summary},
+            confidence=0.8,
+            method='vision-model',
+        ),
+        asset_name='shot.md',
+        config_fingerprint=config,
+    )
+    entries, _ = store.read_journal(conversation)
+    seq = max((item.seq for item in entries), default=0) + 1
+    store.append_journal_entry(conversation, MemoryJournalEntry(
+        id=uuid4(), seq=seq, at='2026-01-01T00:00:00Z',
+        conversationId=conversation, turnId=turn_id, status='complete',
+    ))
+    return recorded['observationId']
+
+
+def test_confirm_observation_requires_browser_confirmation_and_is_idempotent(api):
+    client, _, project, pid, project_dir, _ = api
+    command = {'type': 'asset.writeText', 'commandId': str(uuid4()), 'projectId': str(pid),
+               'payload': {'name': 'shot.md', 'text': 'wide'}}
+    assert client.post(project + '/commands', json=command).json()['status'] == 'applied'
+    asset = client.get(project).json()['assets'][0]
+    ref = AssetRef(assetId=UUID(asset['id']), revision=asset['revision'],
+                   fingerprint=asset['fingerprint'], kind=asset['kind'])
+    store = MemoryStore(project_dir)
+    observation_id = _api_observation(
+        store, pid, CONVERSATION_A, ref, summary='green frame',
+    )
+    url = project + f'/memory/observations/{observation_id}/confirm'
+    params = {'conversationId': str(CONVERSATION_A)}
+    assert client.get(project + '/memory').json()['records'] == []
+    missing_header = client.request('POST', url, params=params,
+                                    headers={'X-OpenDirector-Session': ''})
+    assert missing_header.status_code == 422
+    wrong_session = client.post(url, params=params,
+                                headers={'X-OpenDirector-Session': str(uuid4())})
+    assert wrong_session.status_code == 409
+    assert wrong_session.json()['code'] == 'session_expired'
+    cli_session = str(uuid4())
+    opened = client.post(project + '/open', headers={
+        'X-OpenDirector-Session': cli_session,
+        'X-OpenDirector-Client-Kind': 'cli',
+    })
+    assert opened.status_code == 200
+    cli_denied = client.post(url, params=params,
+                             headers={'X-OpenDirector-Session': cli_session})
+    assert cli_denied.status_code == 409
+    assert cli_denied.json()['code'] == 'session_expired'
+    assert store.read_versions()[0] == []
+    confirmed = client.post(url, params=params)
+    assert confirmed.status_code == 200, confirmed.text
+    body = confirmed.json()
+    assert body['status'] == 'confirmed' and body['confirmed'] is True
+    assert body['idempotent'] is False and body['recordStatus'] == 'active'
+    assert body['source'] == 'deterministic:v1:observation-confirm'
+    assert body['observationId'] == observation_id
+    assert body['record']['evidence'][0]['observationId'] == observation_id
+    assert body['record']['evidence'][1]['source'] == 'observation-confirm'
+    assert body['record']['evidence'][1]['observationId'] == observation_id
+    versions, corrupt = store.read_versions()
+    assert not corrupt and len(versions) == 1
+    assert versions[0].status == 'active' and versions[0].kind == 'observation'
+    events = [json.loads(line) for line in store.events_path.read_text(encoding='utf-8').splitlines()]
+    assert [item['type'] for item in events] == ['observation', 'confirm']
+    raw_before = store.records_path.read_bytes()
+    replay = client.post(url, params=params)
+    assert replay.status_code == 200, replay.text
+    replayed = replay.json()
+    assert replayed['idempotent'] is True
+    assert replayed['recordId'] == body['recordId']
+    assert replayed['version'] == body['version']
+    assert store.records_path.read_bytes() == raw_before
+    events = [json.loads(line) for line in store.events_path.read_text(encoding='utf-8').splitlines()]
+    assert [item['type'] for item in events] == ['observation', 'confirm']
+    listed = client.get(project + '/memory').json()['records']
+    assert [item['id'] for item in listed] == [body['recordId']]
+    unknown = client.post(project + f'/memory/observations/{uuid4()}/confirm', params=params)
+    assert unknown.status_code == 409
+    assert unknown.json()['code'] == 'observation_unknown'
+
+    second_id = _api_observation(
+        store, pid, CONVERSATION_A, ref, summary='green frame',
+    )
+    second_url = project + f'/memory/observations/{second_id}/confirm'
+    second = client.post(second_url, params=params)
+    assert second.status_code == 200, second.text
+    second_body = second.json()
+    assert second_body['idempotent'] is False
+    assert second_body['observationId'] == second_id
+    assert second_body['recordId'] == body['recordId']
+    latest = fold(store.read_versions()[0]).records[body['recordId']]
+    assert {str(item.observationId) for item in latest.evidence} == {observation_id, second_id}
+    assert len(store.read_versions()[0]) == 2
+
+    wrong_config_id = _api_observation(
+        store, pid, CONVERSATION_A, ref, summary='other config', config=OTHER_FINGERPRINT,
+    )
+    wrong_config = client.post(
+        project + f'/memory/observations/{wrong_config_id}/confirm', params=params,
+    )
+    assert wrong_config.status_code == 409
+    assert wrong_config.json()['code'] == 'observation_stale'
+    stale_id = _api_observation(
+        store, pid, CONVERSATION_A, ref, summary='stale frame',
+    )
+    delete_payload = {'assetIds': [asset['id']], 'clearHistory': True}
+    preview = client.post(project + '/asset-delete-preview', json=delete_payload).json()
+    assert preview['canDelete']
+    deleted = client.post(project + '/commands', json={
+        'type': 'asset.delete', 'commandId': str(uuid4()), 'projectId': str(pid),
+        'payload': {**delete_payload, 'clearHistory': preview['clearsAllUndoRedo']},
+        'expectedVersions': [{'objectType': 'asset', 'id': asset['id'], 'revision': asset['revision']}],
+        'expectedPreview': preview['fingerprint'],
+    })
+    assert deleted.status_code == 200 and deleted.json()['status'] == 'applied'
+    stale = client.post(project + f'/memory/observations/{stale_id}/confirm', params=params)
+    assert stale.status_code == 409 and stale.json()['code'] == 'observation_stale'
+    record_url = project + f"/memory/{body['recordId']}/suppress"
+    assert client.post(record_url).status_code == 200
+    suppressed = client.post(url, params=params)
+    assert suppressed.status_code == 409 and suppressed.json()['code'] == 'observation_suppressed'
+    assert fold(store.read_versions()[0]).records[body['recordId']].status == 'suppressed'
+
+
+def test_off_mode_confirm_does_not_touch_sidecar(tmp_path_factory):
+    tmp_path = tmp_path_factory.mktemp('case')
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        with make_api_case(tmp_path, monkeypatch) as api:
+            client, _, project, _, project_dir, _ = api
+            monkeypatch.delenv('OPENDIRECTOR_MEMORY', raising=False)
+            before = {path.relative_to(project_dir).as_posix(): path.read_bytes()
+                      for path in project_dir.rglob('*') if path.is_file()}
+            original = memory_api.MemoryStore
+
+            def forbidden(*args, **kwargs):
+                raise AssertionError('off mode must not construct a memory store')
+
+            memory_api.MemoryStore = forbidden
+            try:
+                response = client.post(
+                    project + f'/memory/observations/{uuid4()}/confirm',
+                    params={'conversationId': str(CONVERSATION_A)},
+                )
+            finally:
+                memory_api.MemoryStore = original
+            assert response.status_code == 200, response.text
+            assert response.json() == {
+                'status': 'confirmed', 'confirmed': False, 'idempotent': True, 'mode': 'off',
+                'observationId': response.json()['observationId'], 'recordId': None,
+                'recordStatus': None, 'source': None, 'version': None, 'record': None,
+            }
+            after = {path.relative_to(project_dir).as_posix(): path.read_bytes()
+                     for path in project_dir.rglob('*') if path.is_file()}
+            assert after == before
+            assert not (project_dir / 'memory').exists()
 
 
 # Memory store

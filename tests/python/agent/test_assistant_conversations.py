@@ -2376,10 +2376,10 @@ def test_turn_failure_follows_reader_language(assistant, monkeypatch, sender, re
     attached = threading.Event()
     follow = agent.RunEvents.follow
 
-    async def observe(self, after=0, *, language=None):
-        if language == reader:
+    async def observe(self, after=0, **kwargs):
+        if kwargs.get('language') == reader:
             attached.set()
-        async for frame in follow(self, after, language=language):
+        async for frame in follow(self, after, **kwargs):
             yield frame
 
     async def fail(self, run):

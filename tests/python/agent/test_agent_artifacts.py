@@ -858,3 +858,23 @@ async def test_observation_record_tool_validates_asset_and_journals_only(publica
     assert 'purpose' not in accepted and 'structured' not in accepted
     assert 'blue frame' not in json.dumps(audit)
     await gateway.close()
+
+
+@pytest.mark.anyio
+async def test_observation_confirm_is_not_an_agent_tool(publication, monkeypatch):
+    from opendirector.agent.tools import tools
+
+    business, run, work = publication
+    gateway = ToolGateway(business, run)
+    gateway.execution_directory = work
+    names = {item['function']['name'] for item in tools()}
+    assert 'observation_record' in names
+    assert 'observation_confirm' not in names
+    monkeypatch.setenv('OPENDIRECTOR_MEMORY', 'shadow')
+    run.task_stage = 'planning'
+    denied = await gateway.call(
+        'confirm-planning', 'observation_confirm', {'observationId': str(uuid4())},
+    )
+    assert denied.error and denied.value['code'] == 'invalid_input'
+    assert not (run.directory / 'memory').exists()
+    await gateway.close()
