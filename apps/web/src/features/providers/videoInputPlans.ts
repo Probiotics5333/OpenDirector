@@ -8,9 +8,9 @@ export const all: VideoInput[] = ["text", ...reference, ...frames, "continuation
 export function recommendVideo(id: string, flags: Record<string, boolean> = {}, force = false): ModelOptions {
   const name = id.split("/").pop()!.toLowerCase();
   const known = /^(minimax-h3|fasth3|pika-h3)(-|$)/.test(name);
-  if (!known && !force && !["image", "video", "audio", "pair", "last", "control"].some(k => flags[k] === true))
-    return {videoAdapter: "auto", videoInputs: null};
   const declared = all.filter(key => flags[key] === true);
+  if (!known && !force && declared.every(key => key === "text" || key === "first"))
+    return {videoAdapter: "auto", videoInputs: null};
   const fast = name === "fasth3-omni" || name.startsWith("fasth3-omni-");
   const native = name === "minimax-h3";
   const ref = name === "minimax-h3-ref2va";
