@@ -1986,7 +1986,8 @@ def test_save_response_does_not_restore_stale_harness_verification(api, monkeypa
     assert save_result['models'] == []
 
 
-def test_custom_continuation_only_service_survives_reload(tmp_path):
+@pytest.mark.parametrize("adapter", ["fasth3", "h3"])
+def test_custom_continuation_only_service_survives_reload(tmp_path, adapter):
     from opendirector.application.providers.model_catalog import declared_inputs
     model_id = "my-deployed-model"
     rows = [{"id": model_id, "videoInputCapabilities": {"continuation": True}}]
@@ -1994,10 +1995,12 @@ def test_custom_continuation_only_service_survives_reload(tmp_path):
     plan = dict(source="service", interface="auto", sampling="default", modes=["continuation"])
     with make_api_case(tmp_path) as (client, _):
         config = payload("video", modelId=model_id, protocol="vllm_omni", connectionType="self_hosted",
-                         videoAdapter="fasth3", videoInputs=plan)
+                         videoAdapter=adapter, videoInputs=plan)
         response = client.post("/api/model-configs", json=config)
         assert response.is_success, response.text
     with make_api_case(tmp_path) as (client, _):
-        rules = client.get("/api/model-configs").json()[0]["inputRules"]
+        saved = client.get("/api/model-configs").json()[0]
+        assert saved["videoAdapter"] == adapter
+        rules = saved["inputRules"]
         assert rules["videoInputs"] == plan
         assert rules["videoModes"] == ["continuation"]

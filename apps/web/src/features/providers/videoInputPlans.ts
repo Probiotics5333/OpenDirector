@@ -9,9 +9,12 @@ export const nativeInputs: VideoInput[] = ["text", "image", "audio", "first", "c
 
 function knownAdapter(name: string) {
   if (["minimax-h3", "minimax-h3-ref2va"].includes(name)) return "minimax_h3";
-  if (name === "minimax-h3-fl2va" || /^(fasth3|pika-h3)(-|$)/.test(name)) return "fasth3";
+  if (/^fasth3(-|$)/.test(name)) return "fasth3";
+  if (name === "minimax-h3-fl2va" || /^pika-h3(-|$)/.test(name)) return "h3";
   return "auto";
 }
+
+export type VideoSuggestion = ModelOptions & { flags?: Record<string, boolean> };
 
 export function needsCompiler(options: ModelOptions) {
   return options.videoAdapter === "auto" && Boolean(options.videoInputs);
@@ -32,7 +35,7 @@ export function recommendVideo(id: string, flags: Record<string, boolean> = {}, 
   return { videoAdapter: adapter, videoInputs: {
     interface: choice === "auto" ? "auto" : "h3",
     source: declared.length ? "service" : fast || native || ref || fl ? "preset" : "pending",
-    sampling: fast ? "eight" : "default",
+    sampling: "default",
     modes: declared.length ? declared.filter(key => !native || nativeInputs.includes(key)) : defaults.filter(key => flags[key] !== false),
   }};
 }

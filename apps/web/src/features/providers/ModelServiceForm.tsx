@@ -25,7 +25,7 @@ import {
   type ServiceModelConfig,
   type ModelKind,
 } from "../../backend/rules.ts";
-import { needsCompiler, recommendVideo } from "./videoInputPlans.ts";
+import { needsCompiler, recommendVideo, type VideoSuggestion } from "./videoInputPlans.ts";
 import { VideoSummary } from "./VideoInputsEditor";
 import { ModelCapabilityCard } from "./ModelCapabilityCard";
 import { ModelRowDetails } from "./ModelRowDetails";
@@ -266,16 +266,22 @@ export function ModelServiceForm({
       storage.region.trim()
     );
   const videoOmni = kind === "video" && value.protocol === "vllm_omni";
-  const [suggestions, setSuggestions] = useState<Record<string, ModelOptions>>({});
+  const [suggestions, setSuggestions] = useState<Record<string, VideoSuggestion>>({});
   const detect = async (id = "", restore = false) => {
     const result = await detectVideoInputs({...value,modelId:id}, connection?.id);
     if (discoveryKeyRef.current !== discoveryKey) return [];
     const updates = Object.fromEntries(result.models.map(key => {
-      const { videoAdapter } = optionsFor(key);
-      const choice = videoAdapter === "minimax_h3" || videoAdapter === "fasth3" ? videoAdapter : "auto";
-      return [key, recommendVideo(key, result.inputs[key], choice)];
+      const { videoAdapter, videoInputs } = optionsFor(key);
+      const choice = videoAdapter === "minimax_h3" || videoAdapter === "fasth3" || videoAdapter === "h3" ? videoAdapter : "auto";
+      const suggestion = recommendVideo(key, result.inputs[key], choice);
+      if (suggestion.videoInputs && videoInputs && !restore) {
+        suggestion.videoInputs.sampling = videoInputs.sampling;
+        suggestion.videoInputs.interface = videoInputs.interface;
+      }
+      return [key, suggestion];
     }));
-    setSuggestions(old => ({...old,...updates}));
+    setSuggestions(old => ({...old, ...Object.fromEntries(result.models.map(key =>
+      [key, {...updates[key], flags: result.inputs[key]}]))}));
     setModelOptions(old => {
       const next = {...old};
       for (const key of result.models) {

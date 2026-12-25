@@ -38,7 +38,7 @@ export function VideoCapabilitiesEditor({
   onChange: (value: VideoCapabilityDraft) => void;
 }) {
   const t = useT();
-  const h3 = adapter === "fasth3" || adapter === "fasth3_dual" || adapter === "minimax_h3";
+  const h3 = adapter === "h3" || adapter === "fasth3" || adapter === "fasth3_dual" || adapter === "minimax_h3";
   const openRouter = protocol === "openrouter";
   const update = (patch: Partial<VideoCapabilityDraft>) =>
     onChange({ ...value, ...patch });

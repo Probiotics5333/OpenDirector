@@ -1,3 +1,4 @@
+import type { VideoSuggestion } from "./videoInputPlans";
 import { VideoInputsEditor } from "./VideoInputsEditor";
 import { useEffect, useState } from "react";
 import { errorMessage } from "../../backend/api.ts";
@@ -31,7 +32,7 @@ export function ModelCapabilityCard({
   configId?: string;
   saved?: ModelConfig;
   options: ModelOptions;
-  recommendation?: ModelOptions;
+  recommendation?: VideoSuggestion;
   refresh?: (restore?: boolean) => void;
   disabled: boolean;
   compact?: boolean;

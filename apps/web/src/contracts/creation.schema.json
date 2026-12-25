@@ -12078,6 +12078,7 @@
             "description": "Provider-specific video adapter.",
             "enum": [
               "auto",
+              "h3",
               "fasth3",
               "fasth3_dual",
               "minimax_h3",
@@ -12282,6 +12283,7 @@
             "description": "Provider-specific video adapter.",
             "enum": [
               "auto",
+              "h3",
               "fasth3",
               "fasth3_dual",
               "minimax_h3",
@@ -12473,6 +12475,7 @@
             "description": "Provider-specific video adapter.",
             "enum": [
               "auto",
+              "h3",
               "fasth3",
               "fasth3_dual",
               "minimax_h3",
@@ -12681,6 +12684,7 @@
             "description": "Provider-specific video adapter.",
             "enum": [
               "auto",
+              "h3",
               "fasth3",
               "fasth3_dual",
               "minimax_h3",
@@ -37662,6 +37666,7 @@
             "description": "Provider-specific video adapter.",
             "enum": [
               "auto",
+              "h3",
               "fasth3",
               "fasth3_dual",
               "minimax_h3",
@@ -37857,6 +37862,7 @@
             "description": "Provider-specific video adapter.",
             "enum": [
               "auto",
+              "h3",
               "fasth3",
               "fasth3_dual",
               "minimax_h3",
@@ -38054,6 +38060,7 @@
             "description": "Provider-specific video adapter.",
             "enum": [
               "auto",
+              "h3",
               "fasth3",
               "fasth3_dual",
               "minimax_h3",
@@ -38266,6 +38273,7 @@
             "description": "Provider-specific video adapter.",
             "enum": [
               "auto",
+              "h3",
               "fasth3",
               "fasth3_dual",
               "minimax_h3",

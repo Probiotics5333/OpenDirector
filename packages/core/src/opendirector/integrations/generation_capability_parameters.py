@@ -67,7 +67,10 @@ def generation_capability_parameters(config, kind, parameters, *, has_images=Fal
         elif profile == 'fasth3-omni':
             from opendirector.integrations.fasth3 import generation_fields
             from opendirector.integrations.vllm_omni import timeline_guide_fields
+            unified = config.get('videoAdapter') == 'h3'
+            first_frame = unified and video_mode == 'first_frame' and has_images and tuple(frame_indices or ()) in {(), (0,)}
             fields, extra = generation_fields(parameters, frame_indices=frame_indices, continue_size=continue_size,
+                unified=unified, first_frame=first_frame,
                 plan=config.get('videoInputs'), text_only=text_only)
             result = {**fields, **extra, **timeline_guide_fields(guide_frames)}
         else:

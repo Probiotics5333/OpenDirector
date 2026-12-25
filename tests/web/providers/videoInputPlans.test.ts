@@ -59,7 +59,7 @@ test("capability flags cannot choose a compiler for a custom deployment", () => 
     for (const mode of ["image", "continuation"] as const) {
       const flags = { [mode]: true };
       assert.equal(needsCompiler(recommendVideo(id, flags)), true);
-      for (const adapter of ["minimax_h3", "fasth3"] as const) {
+      for (const adapter of ["h3", "minimax_h3", "fasth3"] as const) {
         const selected = recommendVideo(id, flags, adapter);
         assert.equal(selected.videoAdapter, adapter);
         assert.equal(needsCompiler(selected), false);
@@ -67,4 +67,14 @@ test("capability flags cannot choose a compiler for a custom deployment", () => 
       }
     }
   }
+});
+
+test("new Pika and manually selected H3 use mode-based requests and server sampling", () => {
+  for (const model of [recommendVideo("Pika-Labs/Pika-H3-Flex"), recommendVideo("My-H3", {}, "h3")]) {
+    assert.equal(model.videoAdapter, "h3");
+    assert.equal(model.videoInputs?.sampling, "default");
+    assert.deepEqual(model.videoInputs?.modes, ["text", "image", "video", "audio"]);
+  }
+  assert.equal(recommendVideo("FastH3-Omni").videoInputs?.sampling, "default");
+  assert.equal(recommendVideo("Pika-Labs/Pika-H3-Flex", {}, "fasth3").videoAdapter, "fasth3");
 });

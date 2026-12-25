@@ -147,7 +147,8 @@ class VllmOmniGeneration:
     def form(self, config, task, prepared):
         mode = task.get('videoMode', 'first_frame')
         if (prepared.get('rules') or {}).get('profile') == 'fasth3-omni':
-            values, extra = fasth3_generation_fields(task['parameters'])
+            values, extra = fasth3_generation_fields(task['parameters'], plan=config.get('videoInputs'),
+                                                     unified=config.get('videoAdapter') == 'h3')
         else:
             values, extra = generation_fields(task['parameters'], mode, has_images=bool(prepared['images']),
                                              has_audio=bool(prepared['audios']), continue_size=prepared['continueSize'])
