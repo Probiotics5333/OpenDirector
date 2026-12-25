@@ -8,6 +8,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import threading
+from types import SimpleNamespace
 from uuid import uuid4
 
 import httpx
@@ -26,6 +27,7 @@ from opendirector.domain.projects import ProjectError
 from opendirector.infrastructure.local_projects import LocalProjects
 from opendirector.infrastructure.model_configs import ModelConfigs
 from opendirector.integrations.providers import GenerationProviders
+from opendirector.integrations.reference_inputs import generation_references
 from opendirector.integrations.capability_probe import CapabilityProbe
 from opendirector.integrations.vllm_omni import VllmOmniGeneration, generation_fields, video_frame_parameters
 from opendirector.integrations.volcengine import VolcengineGeneration
@@ -115,10 +117,20 @@ def test_configured_native_first_frame_matches_original_form():
     rules = input_rules(config)
     assert rules['profile'] == 'vllm-omni-h3'
     assert rules['videoModes'] == ['first_frame']
-    task = {'videoMode': 'first_frame', 'parameters': {'duration': 5}}
-    refs = prepared([data_uri(png(), 'image/png')])
-    provider = VllmOmniGeneration(None)
-    assert provider.form(config, task, refs) == provider.form(H3, task, refs)
+    asset = dict(id=str(uuid4()), kind='image', name='anchor.png', type='image/png', fingerprint='fixture')
+    data = png()
+    store = SimpleNamespace(asset=lambda owner, key: (data, asset))
+    task = dict(kind='video', projectId='owner', prompt='Animate', videoMode='first_frame',
+                parameters={'duration': 5}, referenceIds=[asset['id']],
+                referenceRoles=[{'assetId': asset['id'], 'role': 'first_frame'}])
+    original = generation_references(store, task, H3)
+    configured = generation_references(store, task, config)
+    assert 'anchor.png' in original['prompt']
+    assert configured['prompt'] == original['prompt']
+    assert 'frameIndices' not in configured
+    assert configured['manifest'] == original['manifest']
+    provider = VllmOmniGeneration(store)
+    assert provider.form(config, task, configured) == provider.form(H3, task, original)
 
 
 def test_request_form_per_mode():

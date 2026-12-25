@@ -294,7 +294,8 @@ def generation_references(store, task, config, *, complete=True, overrides=None)
             rules['profile'], (rules.get('videoCapabilities') or {}).get('timelineGuides'))):
         raise unsupported_h3_segment()
     segment_video_limit = 1 if segment else rules.get('maxVideos', 0)
-    dual_frames = kind == 'video' and mode == 'first_frame' and (config.get('videoAdapter') == 'fasth3_dual' or config.get('videoInputs'))
+    dual_frames = (kind == 'video' and mode == 'first_frame' and rules['profile'] == 'fasth3-omni'
+                   and (config.get('videoAdapter') == 'fasth3_dual' or bool(rules.get('videoInputs'))))
     total_audio_ms, total_video_ms, media_bytes = 0, 0, 0
     source_metadata, text_context = [], []
     image_labels = {}
