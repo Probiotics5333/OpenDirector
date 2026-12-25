@@ -1088,6 +1088,17 @@ const config = (
 
 const zeta = config("video", "zeta-video");
 const alpha = config("video", "alpha-video");
+
+test("first run accepts single frame video inputs without universal references", () => {
+  const model = (modes: NonNullable<typeof alpha.inputRules.videoInputs>["modes"]): typeof alpha => ({
+    ...alpha,
+    inputRules: { ...alpha.inputRules, profile: "fasth3-omni", maxImages: 2,
+      videoModes: ["first_frame"], frameRoles: ["first_frame", "last_frame"],
+      videoInputs: { source: "manual" as const, interface: "h3" as const, sampling: "default" as const, modes } },
+  });
+  for (const input of ["first", "last"] as const) assert.ok(hasFirstCanvasModel([model([input])]));
+  assert.equal(hasFirstCanvasModel([model(["pair"])]), false);
+});
 const image = config("image", "alpha-image");
 const vision: ModelConfig = config("vision", "sam", { protocol: "openai" });
 

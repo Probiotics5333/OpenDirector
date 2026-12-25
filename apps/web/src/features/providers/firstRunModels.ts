@@ -41,7 +41,14 @@ export function hasFirstCanvasModel(models: readonly ModelConfig[]) {
 function supportsVideoProfile(model: ModelConfig, capability: "text_to_video" | "image_to_video") {
   const hasImage = capability === "image_to_video";
   const rules = model.inputRules;
-  if (rules.videoInputs && !rules.videoInputs.modes.includes(hasImage ? "image" : "text")) return false;
+  if (rules.videoInputs) {
+    const { modes } = rules.videoInputs;
+    if (hasImage && rules.videoModes.includes("first_frame") && rules.allowedKinds.includes("image") && rules.maxImages > 0) {
+      if (modes.includes("first") && rules.frameRoles?.includes("first_frame")) return true;
+      if (modes.includes("last") && rules.frameRoles?.includes("last_frame")) return true;
+    }
+    if (!modes.includes(hasImage ? "image" : "text")) return false;
+  }
   const mode = effectiveVideoMode({
     profile: rules.profile,
     mode: "reference",

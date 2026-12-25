@@ -331,9 +331,11 @@ def _adapter_rules(config):
 
 def model_input_rules(config):
     rules = _adapter_rules(config)
-    if rules['profile'] == 'fasth3-omni' and config.get('videoInputs'):
+    if rules['profile'] in {'fasth3-omni', 'vllm-omni-h3'} and config.get('videoInputs'):
         plan = config['videoInputs']
         modes = set(plan['modes'])
+        if rules['profile'] == 'vllm-omni-h3':
+            modes.intersection_update({'text', 'image', 'audio', 'first', 'continuation'})
         slots = [role for key, role in [('first', 'first_frame'), ('last', 'last_frame')]
                  if key in modes or 'pair' in modes]
         allowed = ['reference'] if modes.intersection({'text', 'image', 'video', 'audio'}) else []

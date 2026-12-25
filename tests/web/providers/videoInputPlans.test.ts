@@ -41,3 +41,14 @@ test("custom deployments retain a continuation-only declaration without upgradin
     assert.deepEqual(recommendVideo(id, flags), { videoAdapter: "auto", videoInputs: null });
   }
 });
+
+test("native H3 retains its request compiler on discovery and restore", () => {
+  for (const id of ["MiniMaxAI/MiniMax-H3", "MiniMax-H3-Ref2VA"]) {
+    assert.equal(recommendVideo(id).videoAdapter, "minimax_h3");
+    const model = recommendVideo(id, { first: true, video: true }, true);
+    assert.equal(model.videoAdapter, "minimax_h3");
+    assert.deepEqual(model.videoInputs?.modes, ["first"]);
+  }
+  assert.equal(recommendVideo("custom", {}, false, true).videoAdapter, "minimax_h3");
+  assert.equal(recommendVideo("FastH3-Omni", { first: true }).videoAdapter, "fasth3");
+});

@@ -230,7 +230,11 @@ def test_dual_h3_frame_slots_bind_actual_multipart():
         check_dual_h3_frame_slots_bind_actual_multipart(slots, indices)
 
 
-def check_dual_h3_frame_slots_bind_actual_multipart(slots, indices):
+def test_configured_fast_first_frame_keeps_indexed_upload():
+    check_dual_h3_frame_slots_bind_actual_multipart(('first_frame',), [0], configured=True)
+
+
+def check_dual_h3_frame_slots_bind_actual_multipart(slots, indices, configured=False):
     import asyncio
     from email.parser import BytesParser
     from email.policy import default
@@ -246,6 +250,10 @@ def check_dual_h3_frame_slots_bind_actual_multipart(slots, indices):
             'referenceRoles': [{'assetId': image['id'], 'role': role} for role, image in images.items()]}
     config = {'kind': 'video', 'protocol': 'vllm_omni', 'url': 'http://localhost:18091/v1',
               'modelId': 'FastH3-Omni-INT8', 'videoAdapter': 'fasth3_dual', 'apiKey': '', 'authMode': 'none'}
+
+    if configured:
+        config.update(videoAdapter='fasth3', videoInputs=dict(source='service', interface='auto',
+                      sampling='eight', modes=['first']))
 
     def handle(request):
         if request.method == 'POST':
@@ -264,9 +272,10 @@ def check_dual_h3_frame_slots_bind_actual_multipart(slots, indices):
             # frame index recorded in extra_params, including a lone tail anchor.
             assert uploads == [(role + '.png', role) for role in ('first_frame', 'last_frame') if role in slots]
             assert fields['prompt'] == b'Animate the transition'
-            assert fields['num_inference_steps'] == b'20'
+            assert fields['num_inference_steps'] == (b'8' if configured else b'20')
             extra = json.loads(fields['extra_params'])
-            assert (extra['task'], extra['frame_indices'], extra['sampler']) == ('fl2va', indices, 'res_multistep')
+            assert (extra['task'], extra['frame_indices']) == ('fl2va', indices)
+            assert extra.get('sampler') == (None if configured else 'res_multistep')
             return httpx.Response(200, json={'id': 'verified-frame-job'})
         if request.url.path.endswith('/content'):
             return httpx.Response(200, content=b'generated')

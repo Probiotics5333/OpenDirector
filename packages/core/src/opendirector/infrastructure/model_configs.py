@@ -412,7 +412,7 @@ class ModelConfigs:
             item['videoAdapter'] = video_adapter if video_adapter is not None else (existing or {}).get('videoAdapter', 'auto')
             if not inputs_supplied and video_inputs is None:
                 video_inputs = (existing or {}).get('videoInputs')
-            if video_inputs and kind == 'video' and connection['protocol'] == 'vllm_omni' and item['videoAdapter'] == 'fasth3':
+            if video_inputs and kind == 'video' and connection['protocol'] == 'vllm_omni' and item['videoAdapter'] in {'fasth3', 'minimax_h3'}:
                 item['videoInputs'] = video_inputs
             raw = video_capabilities if capabilities_supplied or video_capabilities is not None else (existing or {}).get('videoCapabilities')
             if existing and 'storage' in existing:
@@ -587,7 +587,7 @@ class ModelConfigs:
             options = model_options.get(field['modelId'], {})
             item['videoAdapter'] = options.get('videoAdapter') or video_adapter or (old or {}).get('videoAdapter', 'auto')
             video_inputs = options.get('videoInputs', (old or {}).get('videoInputs'))
-            if video_inputs and kind == 'video' and connection['protocol'] == 'vllm_omni' and item['videoAdapter'] == 'fasth3':
+            if video_inputs and kind == 'video' and connection['protocol'] == 'vllm_omni' and item['videoAdapter'] in {'fasth3', 'minimax_h3'}:
                 item['videoInputs'] = video_inputs
             modalities = options.get('inputModalities', input_modalities if input_modalities is not None else (old or {}).get('inputModalities'))
             item['inputModalities'] = agent_input_modalities(kind, modalities)
