@@ -91,6 +91,18 @@ def prepared(images=(), audios=(), continue_from=None, size=None):
     return {'prompt': '画面', 'images': list(images), 'audios': list(audios), 'continueFrom': continue_from, 'continueSize': size}
 
 
+def test_configured_native_first_frame_matches_original_form():
+    plan = dict(source='service', interface='auto', sampling='default', modes=['first'])
+    config = dict(H3, videoAdapter='minimax_h3', videoInputs=plan)
+    rules = input_rules(config)
+    assert rules['profile'] == 'vllm-omni-h3'
+    assert rules['videoModes'] == ['first_frame']
+    task = {'videoMode': 'first_frame', 'parameters': {'duration': 5}}
+    refs = prepared([data_uri(png(), 'image/png')])
+    provider = VllmOmniGeneration(None)
+    assert provider.form(config, task, refs) == provider.form(H3, task, refs)
+
+
 def test_request_form_per_mode():
     for mode, refs, extra, files in [
         ('first_frame', prepared(), {'task': 't2va', 'aspect_ratio': '9:16'}, []),

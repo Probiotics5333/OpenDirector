@@ -1827,6 +1827,10 @@ class CreationGeneration(GenerationRuntime):
             config = {**config, 'proxyMode': job.inputSnapshot.model.proxyMode}
         launch_mode = mode
         if mode == 'submit':
+            if job.inputSnapshot.spec.kind == 'video':
+                rules = job.inputSnapshot.model.inputRules
+                plan = rules.videoInputs if rules else None
+                config = {**config, 'videoInputs': plan.model_dump(mode='json') if plan else None}
             launch_mode = 'submit-explicit' if explicit else 'submit-queued' if queued_only else mode
             try:
                 await asyncio.to_thread(

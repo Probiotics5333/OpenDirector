@@ -4,7 +4,7 @@ import type { VideoInput, VideoInputs } from "../../backend/rules.ts";
 import { useT } from "../../i18n/I18nProvider.tsx";
 
 import type { ModelConfig } from "../../backend/rules.ts";
-import { all, reference, frames, recommendVideo, displayedInputs } from "./videoInputPlans.ts";
+import { nativeInputs, all, reference, frames, recommendVideo, displayedInputs } from "./videoInputPlans.ts";
 
 export function VideoSummary({options,saved}:{options:ModelOptions; saved?:ModelConfig}) {
   const t = useT();
@@ -36,13 +36,16 @@ export function VideoInputsEditor({ id, options, recommendation, disabled, chang
   };
   const sources = { existing: t("models.video.existing"), manual: t("models.video.manual"), service: t("models.video.service"),
     preset: t("models.video.preset"), pending: t("models.video.pending") };
-  const update = (patch: Partial<VideoInputs>) => plan && !legacy && change({videoAdapter:"fasth3", videoInputs:{...plan,...patch,source:"manual"}});
+  const native = options.videoAdapter === "minimax_h3";
+  const update = (patch: Partial<VideoInputs>) => plan && !legacy && change({videoAdapter:options.videoAdapter, videoInputs:{...plan,...patch,source:"manual"}});
   const toggle = (keys: VideoInput[], checked: boolean) => update({ modes: all.filter(key =>
     keys.includes(key) ? checked : plan?.modes.includes(key)) });
   const option = (key: VideoInput) => <label key={key}><input type="checkbox" disabled={legacy} checked={plan?.modes.includes(key) ?? false}
     onChange={e=>toggle([key],e.target.checked)} />{labels[key]}</label>;
   const hintId = useId();
   const group = (key: "references" | "frames" | "continuation" | "control", keys: VideoInput[]) => {
+    if (native) keys = keys.filter(key => nativeInputs.includes(key));
+    if (!keys.length) return null;
     const title = t(`models.video.${key}`);
     const id = hintId + key;
     return <div className="od-input-row">
@@ -52,14 +55,14 @@ export function VideoInputsEditor({ id, options, recommendation, disabled, chang
         {title}
       </label>
       <span role="tooltip" id={id}>{t(`models.video.hint.${key}`)}</span>
-      {keys.length > 1 && <div role="group" aria-label={title + " · " + t("models.video.types")}>
+      {(keys.length > 1 || key === "frames") && <div role="group" aria-label={title + " · " + t("models.video.types")}>
         {keys.map(option)}
       </div>}
     </div>;
   };
   const restore = (type:string) => {
     const suggested = recommendation?.videoInputs ? recommendation :
-      plan && plan.source === "service" ? options : recommendVideo(id, {}, type==="h3");
+      plan && plan.source === "service" ? options : recommendVideo(id, {}, type==="h3", saved?.videoAdapter === "minimax_h3");
     change(type==="standard" ? {videoAdapter:"standard",videoInputs:null}
       : suggested.videoInputs ? {...suggested,videoInputs:{...suggested.videoInputs,interface:type==="auto"?"auto":"h3"}} : suggested);
   };

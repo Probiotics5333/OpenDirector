@@ -271,7 +271,7 @@ export function ModelServiceForm({
     const result = await detectVideoInputs({...value,modelId:id}, connection?.id);
     if (discoveryKeyRef.current !== discoveryKey) return [];
     const updates = Object.fromEntries(result.models.map(key => [key, recommendVideo(key, result.inputs[key],
-      optionsFor(key).videoInputs?.interface === "h3")]));
+      optionsFor(key).videoInputs?.interface === "h3", savedModel(key)?.videoAdapter === "minimax_h3")]));
     setSuggestions(old => ({...old,...updates}));
     setModelOptions(old => {
       const next = {...old};
