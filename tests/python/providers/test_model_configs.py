@@ -1984,3 +1984,20 @@ def test_save_response_does_not_restore_stale_harness_verification(api, monkeypa
     save_result = client.put(endpoint, json={'runtime': 'codex', 'capabilities': ['agent', 'image']}).raise_for_status().json()
     assert save_result['connections'][0]['verified'] == []
     assert save_result['models'] == []
+
+
+def test_custom_continuation_only_service_survives_reload(tmp_path):
+    from opendirector.application.providers.model_catalog import declared_inputs
+    model_id = "my-deployed-model"
+    rows = [{"id": model_id, "videoInputCapabilities": {"continuation": True}}]
+    assert declared_inputs(model_id, rows, None) == {"continuation": True}
+    plan = dict(source="service", interface="auto", sampling="default", modes=["continuation"])
+    with make_api_case(tmp_path) as (client, _):
+        config = payload("video", modelId=model_id, protocol="vllm_omni", connectionType="self_hosted",
+                         videoAdapter="fasth3", videoInputs=plan)
+        response = client.post("/api/model-configs", json=config)
+        assert response.is_success, response.text
+    with make_api_case(tmp_path) as (client, _):
+        rules = client.get("/api/model-configs").json()[0]["inputRules"]
+        assert rules["videoInputs"] == plan
+        assert rules["videoModes"] == ["continuation"]

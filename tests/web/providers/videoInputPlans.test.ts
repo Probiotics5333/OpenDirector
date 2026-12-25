@@ -26,3 +26,18 @@ test("Pika does not imply eight steps or both frame slots", () => {
   assert.equal(recommendVideo("custom", {audio: false}).videoAdapter, "auto");
   assert.equal(recommendVideo("custom", {}, true).videoInputs?.source,"pending");
 });
+
+test("custom deployments retain a continuation-only declaration without upgrading generic inputs", () => {
+  const id = "my-deployed-model";
+  const options = recommendVideo(id, { continuation: true });
+  assert.equal(options.videoAdapter, "fasth3");
+  assert.equal(options.videoInputs?.source, "service");
+  assert.deepEqual(displayedInputs(options)?.modes, ["continuation"]);
+  const generic: Record<string, boolean>[] = [
+    {}, { continuation: false }, { text: true }, { first: true },
+    { text: true, first: true, continuation: false },
+  ];
+  for (const flags of generic) {
+    assert.deepEqual(recommendVideo(id, flags), { videoAdapter: "auto", videoInputs: null });
+  }
+});
