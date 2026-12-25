@@ -154,7 +154,7 @@ def provider_failure(value, *, stage, headers=None, http_status=None, secrets=()
         providerStatus=terminal_status))
 
 
-async def checked(response, *, stage, secrets=()):
+async def checked(response, *, stage, secrets=(), on_rejection=None):
     if 200 <= response.status_code < 300:
         return
     # Error pages may be HTML, huge, or echo credentials and signed URLs. Read a
@@ -168,6 +168,8 @@ async def checked(response, *, stage, secrets=()):
         value = json.loads(body)
     except (ValueError, UnicodeError):
         value = None
+    if on_rejection and len(body) < 65536:
+        on_rejection(response.status_code, value)
     expected_task_id = None
     if stage == 'poll' and response.status_code in _VIDEO_FAILURE_STATUSES:
         try:

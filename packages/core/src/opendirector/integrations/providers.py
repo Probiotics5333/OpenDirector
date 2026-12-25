@@ -2,12 +2,14 @@
 import asyncio
 import base64
 import json
+from functools import partial
 from pathlib import Path
 from typing import NamedTuple
 from urllib.parse import quote, urlsplit
 
 import httpx
 
+from opendirector.integrations.h3_frame_upload import FirstFrameUploads
 from opendirector.integrations.downloads import PendingDownload, download_client
 from opendirector.integrations.http_settings import MODEL_HTTP_HOOKS, auth_headers, trust_environment
 
@@ -62,6 +64,7 @@ class GenerationProviders(VolcengineGeneration):
 
     def __init__(self, store, transport=None, poll_interval=3, retry_delays=(0.5, 1.0)):
         super().__init__(store, transport, poll_interval, retry_delays)
+        self.first_frame_uploads = FirstFrameUploads()
         self.minimax_video = MinimaxVideoGeneration(store, transport, poll_interval, retry_delays)
         self.bigmodel_video = BigModelVideoGeneration(store, transport, poll_interval, retry_delays)
         self.openrouter = OpenRouterGeneration(store, transport, poll_interval, retry_delays)
@@ -144,13 +147,14 @@ class GenerationProviders(VolcengineGeneration):
         if kind == 'video' and config.get('protocol') != 'vllm_omni':
             raise ProjectError('视频模型请选择 vLLM-Omni 视频接口。')
 
-    async def _json(self, client, method, url, config, *, continuation=False, **kwargs):
+    async def _json(self, client, method, url, config, *, continuation=False, on_rejection=None, **kwargs):
         if kwargs.get('files'):
             kwargs['extensions'] = {'model_parameters': {'fields': kwargs.get('data'), 'file_count': len(kwargs['files'])}}
         async with client.stream(method, url, headers=auth_headers(config), **kwargs) as response:
             if continuation and response.status_code == 400:
                 await continuation_rejection(response, 'submit', (config.get('apiKey', ''),))
-            await checked(response, stage='poll' if method == 'GET' else 'submit', secrets=(config.get('apiKey', ''),))
+            await checked(response, stage='poll' if method == 'GET' else 'submit', secrets=(config.get('apiKey', ''),),
+                          on_rejection=on_rejection)
             data = bytearray()
             async for chunk in response.aiter_bytes():
                 data.extend(chunk)
@@ -305,7 +309,11 @@ class GenerationProviders(VolcengineGeneration):
                         files = []
                         fast = input_rules(config)['profile'] == 'fasth3-omni'
                         frame_indices = prepared.get('frameIndices')
-                        if frame_indices is not None:
+                        unified = config.get('videoAdapter') == 'h3'
+                        first_frame = unified and task.get('videoMode') == 'first_frame' and frame_indices is None and bool(prepared['images'])
+                        if first_frame:
+                            files = [('input_reference', _upload(prepared['images'][0], 'first_frame'))]
+                        elif frame_indices is not None:
                             files = [('input_references', _upload(image, 'first_frame' if index == 0 else 'last_frame'))
                                      for index, image in zip(frame_indices, prepared['images'], strict=True)]
                         else:
@@ -322,9 +330,10 @@ class GenerationProviders(VolcengineGeneration):
                             if config['protocol'] == 'vllm_omni':
                                 validate_video_duration(config, seconds)
                             form['seconds'] = str(int(seconds)) if float(seconds).is_integer() else str(seconds)
-                        if 'size' in parameters: form['size'] = parameters['size']
+                        if not fast and 'size' in parameters: form['size'] = parameters['size']
                         if fast:
                             values, extra = fasth3_generation_fields(parameters, frame_indices=frame_indices,
+                                unified=unified, first_frame=first_frame,
                                 plan=config.get('videoInputs'), text_only=not files and not prepared.get('continueFrom') and not prepared.get('guides'),
                                 continue_from=prepared.get('continueFrom'), continue_size=prepared.get('continueSize'))
                             form.update({key: str(value) for key, value in values.items()})
@@ -332,16 +341,19 @@ class GenerationProviders(VolcengineGeneration):
                         guide_fields, guide_files = timeline_guide_parts(prepared)
                         form.update(guide_fields)
                         files.extend(guide_files)
-                        # Force multipart even for an empty reference list.
-                        for attempt in range(2 if fast else 1):
-                            try:
-                                value = await self._json(client, 'POST', url, config, data=form,
-                                    files=files or {'_multipart': (None, '1')}, continuation=bool(prepared.get('continueFrom')))
-                                break
-                            except (httpx.ConnectTimeout, httpx.ConnectError, httpx.PoolTimeout):
-                                if not fast or attempt:
-                                    raise
-                                await asyncio.sleep(0.5)
+                        send = partial(self._json, client, 'POST', url, config, continuation=bool(prepared.get('continueFrom')))
+                        if first_frame and len(files) == 1 and (not hasattr(self.store, 'allows_indexed_frame')
+                                or self.store.allows_indexed_frame(config)):
+                            value = await self.first_frame_uploads.submit(config, form, files[0][1], send)
+                        else:
+                            for attempt in range(2 if fast and not first_frame else 1):
+                                try:
+                                    value = await send(data=form, files=files or {'_multipart': (None, '1')})
+                                    break
+                                except (httpx.ConnectTimeout, httpx.ConnectError, httpx.PoolTimeout):
+                                    if not fast or first_frame or attempt:
+                                        raise
+                                    await asyncio.sleep(0.5)
                         external_id = value['id']
                         if not isinstance(external_id, str) or not external_id or len(external_id) > 200:
                             raise protocol_failure(stage)

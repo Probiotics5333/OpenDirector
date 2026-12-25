@@ -12,7 +12,7 @@ from opendirector.domain.providers.bigmodel_video import cogvideo_capabilities, 
 from opendirector.domain.providers.higgsfield import magi2_capabilities, validate_outputs as validate_magi2_outputs
 from opendirector.domain.providers import higgsfield, opendev_magi, openrouter, runninghub_models
 
-VideoAdapter = Literal['auto', 'fasth3', 'fasth3_dual', 'minimax_h3', 'standard']
+VideoAdapter = Literal['auto', 'h3', 'fasth3', 'fasth3_dual', 'minimax_h3', 'standard']
 Second = Annotated[StrictInt, Field(ge=1, le=60)]
 H3_STANDARD_VIDEO_SECONDS = (4, 15)
 FASTH3_LONG_VIDEO_MAX_SECONDS = 30
@@ -180,7 +180,7 @@ def validate_kling_outputs(capabilities, model_id='kling-4.0'):
 
 
 def check_video_config(kind, protocol, adapter, capabilities, model_id=None):
-    if adapter not in {'auto', 'fasth3', 'fasth3_dual', 'minimax_h3', 'standard'}:
+    if adapter not in {'auto', 'h3', 'fasth3', 'fasth3_dual', 'minimax_h3', 'standard'}:
         raise ProjectError('无效的视频适配方式。')
     if kind != 'video' and (adapter != 'auto' or capabilities is not None):
         raise ProjectError('输出能力配置仅适用于视频模型。')
@@ -197,7 +197,7 @@ def check_video_config(kind, protocol, adapter, capabilities, model_id=None):
             capabilities = VideoCapabilities.model_validate(capabilities).model_dump(exclude_none=True)
         except ValueError:
             raise ProjectError('视频输出规格无效，请检查分辨率、尺寸、时长和默认值。') from None
-        if capabilities.get('timelineGuides') and (protocol != 'vllm_omni' or adapter not in {'auto', 'fasth3', 'fasth3_dual'}):
+        if capabilities.get('timelineGuides') and (protocol != 'vllm_omni' or adapter not in {'auto', 'h3', 'fasth3', 'fasth3_dual'}):
             raise timeline_guides_deployment_error()
         if protocol == openrouter.PROTOCOL:
             openrouter.validate_video_outputs(capabilities)
@@ -228,7 +228,7 @@ def check_video_config(kind, protocol, adapter, capabilities, model_id=None):
                    item.get('width') is not None or item.get('height') is not None for item in capabilities['outputs']):
                 raise ProjectError('MiniMax-H3 官方接口支持 480P、768P、2K 和 4—15 秒，具体取决于型号，不接受自定义像素尺寸。')
             return capabilities
-        if adapter in {'fasth3', 'fasth3_dual', 'minimax_h3'}:
+        if adapter in {'h3', 'fasth3', 'fasth3_dual', 'minimax_h3'}:
             minimum, maximum = H3_STANDARD_VIDEO_SECONDS
             if adapter == 'fasth3':
                 maximum = FASTH3_LONG_VIDEO_MAX_SECONDS
@@ -239,7 +239,7 @@ def check_video_config(kind, protocol, adapter, capabilities, model_id=None):
                 raise ProjectError('H3 输出宽高必须按 32 像素对齐（像素对齐步长须为 32）。')
         # The /videos resolver needs explicit pixels, except for the two H3 buckets
         # it derives itself; saving an unusable declaration would only fail later.
-        derived = {'480P', '768P'} if adapter in {'fasth3', 'fasth3_dual', 'minimax_h3'} else set()
+        derived = {'480P', '768P'} if adapter in {'h3', 'fasth3', 'fasth3_dual', 'minimax_h3'} else set()
         if any(item.get('width') is None and item['resolution'] not in derived for item in capabilities['outputs']):
             raise ProjectError('该适配方式需要为每个输出规格填写像素宽高（H3 的 480P、768P 可按档位推算）。')
     return capabilities

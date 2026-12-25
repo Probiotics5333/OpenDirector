@@ -294,7 +294,9 @@ def generation_references(store, task, config, *, complete=True, overrides=None)
             rules['profile'], (rules.get('videoCapabilities') or {}).get('timelineGuides'))):
         raise unsupported_h3_segment()
     segment_video_limit = 1 if segment else rules.get('maxVideos', 0)
-    dual_frames = (kind == 'video' and mode == 'first_frame' and rules['profile'] == 'fasth3-omni'
+    single_frame = (config.get('videoAdapter') == 'h3' and mode == 'first_frame'
+                    and not any(item['role'] == 'last_frame' for item in task.get('referenceRoles') or ()))
+    dual_frames = (not single_frame and kind == 'video' and mode == 'first_frame' and rules['profile'] == 'fasth3-omni'
                    and (config.get('videoAdapter') == 'fasth3_dual' or bool(rules.get('videoInputs'))))
     total_audio_ms, total_video_ms, media_bytes = 0, 0, 0
     source_metadata, text_context = [], []
@@ -523,7 +525,7 @@ def generation_references(store, task, config, *, complete=True, overrides=None)
         raise ProjectError('参考素材合计超过 100 MB，请缩小文件。', 413)
     if complete and not rules.get('audioReferenceStandalone') and result['audios'] and not (result['images'] or result['videos']) and mode != 'continuation':
         raise ProjectError('音频参考须搭配至少一张参考图片或一段参考视频。')
-    if rules['profile'] == 'fasth3-omni' and not dual_frames:
+    if rules['profile'] == 'fasth3-omni' and not dual_frames and not single_frame:
         from opendirector.integrations.fasth3 import native_prompt
         result['prompt'] = native_prompt(task, source_metadata) + ''.join(text_context)
     if h3_image and content is not None:
