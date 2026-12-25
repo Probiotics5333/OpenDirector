@@ -4,12 +4,13 @@ import type { VideoInput, VideoInputs } from "../../backend/rules.ts";
 import { useT } from "../../i18n/I18nProvider.tsx";
 
 import type { ModelConfig } from "../../backend/rules.ts";
-import { nativeInputs, all, reference, frames, recommendVideo, displayedInputs } from "./videoInputPlans.ts";
+import { needsCompiler, nativeInputs, all, reference, frames, recommendVideo, displayedInputs } from "./videoInputPlans.ts";
 
 export function VideoSummary({options,saved}:{options:ModelOptions; saved?:ModelConfig}) {
   const t = useT();
   const plan = displayedInputs(options, saved);
   if (!plan) return null;
+  if (needsCompiler(options)) return <small className="od-input-summary">{t("models.video.chooseCompiler")}</small>;
   const has = (keys:VideoInput[]) => keys.some(key=>plan.modes.includes(key));
   const names = [
     has(reference) ? t("generation.mode.reference") : has(["text"]) ? t("models.service.textVideo") : "",
@@ -27,8 +28,9 @@ export function VideoInputsEditor({ id, options, recommendation, disabled, chang
   const t = useT();
   const plan = displayedInputs(options, saved);
   const legacy = plan?.source === "existing";
-  const selected = options.videoAdapter === "standard" ? "standard" : plan?.interface ??
-    (options.videoAdapter && options.videoAdapter !== "auto" ? "h3" : "auto");
+  const selected = options.videoAdapter === "standard" ? "standard" :
+    options.videoAdapter === "minimax_h3" ? "minimax_h3" :
+    options.videoAdapter === "fasth3" || options.videoAdapter === "fasth3_dual" ? "fasth3" : "auto";
   const labels: Record<VideoInput, string> = {
     text: t("models.video.text"), image: t("models.video.image"), video: t("models.video.video"),
     audio: t("models.video.audio"), first: t("models.video.first"), last: t("models.video.last"),
@@ -60,21 +62,23 @@ export function VideoInputsEditor({ id, options, recommendation, disabled, chang
       </div>}
     </div>;
   };
-  const restore = (type:string) => {
-    const suggested = recommendation?.videoInputs ? recommendation :
-      plan && plan.source === "service" ? options : recommendVideo(id, {}, type==="h3", saved?.videoAdapter === "minimax_h3");
-    change(type==="standard" ? {videoAdapter:"standard",videoInputs:null}
-      : suggested.videoInputs ? {...suggested,videoInputs:{...suggested.videoInputs,interface:type==="auto"?"auto":"h3"}} : suggested);
+  const restore = (type: string) => {
+    const source = recommendation?.videoInputs ?? options.videoInputs;
+    const flags = source?.source === "service" ? Object.fromEntries(source.modes.map(key => [key, true])) : {};
+    const choice = type === "minimax_h3" || type === "fasth3" || type === "standard" ? type : "auto";
+    change(recommendVideo(id, flags, choice));
   };
   return <fieldset className="cw-video-profile od-inputs" disabled={disabled}>
     <div className="od-input-head">
       <strong>{t("models.video.interface")}</strong>
       <select aria-label={t("models.video.interface")} value={selected} onChange={e=>restore(e.target.value)}>
-        <option value="auto">{t("models.video.auto")}{selected==="auto" && plan ? t("models.video.autoH3") : ""}</option>
-        <option value="h3">{t("models.video.h3")}</option>
+        <option value="auto">{t("models.video.auto")}</option>
+        <option value="minimax_h3">{t("models.video.native")}</option>
+        <option value="fasth3">{t("models.video.h3")}</option>
         <option value="standard">{t("models.video.standard")}</option>
       </select>
     </div>
+    {needsCompiler(options) && <small role="alert">{t("models.video.chooseCompiler")}</small>}
     <div className="od-input-head od-input-columns">
       <strong>{t("models.video.creation")}</strong>
       {plan && <strong>{t("models.video.types")}</strong>}

@@ -7,26 +7,35 @@ export const all: VideoInput[] = ["text", ...reference, ...frames, "continuation
 
 export const nativeInputs: VideoInput[] = ["text", "image", "audio", "first", "continuation"];
 
-export function recommendVideo(id: string, flags: Record<string, boolean> = {}, force = false, savedNative = false): ModelOptions {
+function knownAdapter(name: string) {
+  if (["minimax-h3", "minimax-h3-ref2va"].includes(name)) return "minimax_h3";
+  if (name === "minimax-h3-fl2va" || /^(fasth3|pika-h3)(-|$)/.test(name)) return "fasth3";
+  return "auto";
+}
+
+export function needsCompiler(options: ModelOptions) {
+  return options.videoAdapter === "auto" && Boolean(options.videoInputs);
+}
+
+export function recommendVideo(id: string, flags: Record<string, boolean> = {}, choice: ModelOptions["videoAdapter"] = "auto"): ModelOptions {
   const name = id.split("/").pop()!.toLowerCase();
-  const native = savedNative || name === "minimax-h3" || name === "minimax-h3-ref2va";
-  const known = native || /^(minimax-h3|fasth3|pika-h3)(-|$)/.test(name);
+  const adapter = choice === "auto" ? knownAdapter(name) : choice;
   const declared = all.filter(key => flags[key] === true);
-  if (!known && !force && declared.every(key => key === "text" || key === "first"))
-    return {videoAdapter: "auto", videoInputs: null};
-  const fast = name === "fasth3-omni" || name.startsWith("fasth3-omni-");
+  if (adapter === "standard" || (adapter === "auto" && declared.every(key => key === "text" || key === "first")))
+    return {videoAdapter: adapter, videoInputs: null};
+  const native = adapter === "minimax_h3";
+  const fast = !native && /^fasth3-omni(-|$)/.test(name);
   const ref = name === "minimax-h3-ref2va";
   const fl = name === "minimax-h3-fl2va";
   const defaults: VideoInput[] = native ? (ref ? ["image", "audio"] : nativeInputs)
     : fast ? reference : fl ? ["text", ...frames] : ["text", ...reference];
-  return { videoAdapter: native ? "minimax_h3" : "fasth3", videoInputs: {
-    interface: force ? "h3" : "auto",
+  return { videoAdapter: adapter, videoInputs: {
+    interface: choice === "auto" ? "auto" : "h3",
     source: declared.length ? "service" : fast || native || ref || fl ? "preset" : "pending",
-    sampling: fast && !native ? "eight" : "default",
+    sampling: fast ? "eight" : "default",
     modes: declared.length ? declared.filter(key => !native || nativeInputs.includes(key)) : defaults.filter(key => flags[key] !== false),
   }};
 }
-
 
 export function displayedInputs(options: ModelOptions, saved?: ModelConfig) {
   if (options.videoInputs !== undefined) return options.videoInputs;
