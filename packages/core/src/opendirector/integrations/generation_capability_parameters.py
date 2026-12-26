@@ -11,7 +11,7 @@ from opendirector.integrations.ark_parameters import normalize_ark_parameters
 
 def generation_capability_parameters(config, kind, parameters, *, has_images=False,
                                      video_mode='first_frame', has_audio=False, continue_size=None, frame_indices=None,
-                                     guide_frames=(), text_only=False):
+                                     guide_frames=(), text_only=False, has_videos=False):
     profile = input_rules(config)['profile']
     if kind == 'image':
         size = parameters.get('size', '')
@@ -62,7 +62,7 @@ def generation_capability_parameters(config, kind, parameters, *, has_images=Fal
         elif profile == 'vllm-omni-h3':
             from opendirector.integrations.vllm_omni import capability_parameters, generation_fields, timeline_guide_fields
             result = capability_parameters(*generation_fields(parameters, video_mode, has_images=has_images,
-                has_audio=has_audio, has_guides=bool(guide_frames), continue_size=continue_size))
+                has_audio=has_audio, has_videos=has_videos, has_guides=bool(guide_frames), continue_size=continue_size))
             result.update(timeline_guide_fields(guide_frames))
         elif profile == 'fasth3-omni':
             from opendirector.integrations.fasth3 import generation_fields
