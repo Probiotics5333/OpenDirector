@@ -18,7 +18,7 @@ import pytest
 
 from opendirector.application.creation.creation_generation import CreationGeneration
 from opendirector.application.media_tools.creation_tool_assets import CreationToolAssets
-from opendirector.application.providers.model_availability import ModelAvailability
+from opendirector.application.providers.model_availability import ModelAvailability, generation_request
 from generation_helpers import new_project, command as generation_command, prepared as prepare_command, tasks
 from opendirector.domain.input_rules import input_rules
 from opendirector.domain.creation.commands import parse_command
@@ -31,7 +31,7 @@ from opendirector.integrations.reference_inputs import generation_references
 from opendirector.integrations.capability_probe import CapabilityProbe
 from opendirector.integrations.vllm_omni import VllmOmniGeneration, generation_fields, video_frame_parameters
 from opendirector.integrations.volcengine import VolcengineGeneration
-from test_model_availability import document
+from test_model_availability import NOW, document
 from test_creation_canvas_service import send, ver
 from opendirector_api.main import create_app
 from opendirector_api.localization import localized_error_for_language
@@ -109,6 +109,33 @@ def test_discovered_alias_uses_saved_native_payload(tmp_path):
     assert fields['model'] == alias
     assert json.loads(fields['extra_params']) == {'task': 'fl2va'}
     assert [key for key, _ in files] == ['input_reference']
+
+
+@pytest.mark.parametrize("modes", [["text"], ["text", "image"], ["text", "first"]])
+def test_native_text_request_keeps_ratio_independent_of_frame_slots(modes):
+    plan = dict(source='manual', interface='auto', sampling='default', modes=modes)
+    config = dict(H3, videoAdapter='minimax_h3', videoInputs=plan)
+    mode = 'first_frame' if 'first_frame' in input_rules(config)['videoModes'] else 'reference'
+    parameters = {'duration': 5, 'ratio': '9:16'}
+    spec = SimpleNamespace(kind='video', parameters=SimpleNamespace(videoMode=mode))
+    request = generation_request(config, spec, [], parameters=parameters)
+    task = {'videoMode': mode, 'parameters': parameters}
+    fields, files = VllmOmniGeneration(None).form(config, task, prepared())
+    assert request.profile == 'text_to_video'
+    assert files == []
+    expected = {'task': 't2va', 'aspect_ratio': '9:16'}
+    assert json.loads(fields['extra_params']) == expected
+    assert dict(request.parameters).items() >= expected.items()
+
+
+def test_native_keyframe_is_not_a_text_only_request():
+    spec = SimpleNamespace(kind='video', parameters=SimpleNamespace(videoMode='reference'))
+    guide = SimpleNamespace(asset=SimpleNamespace(kind='image'), transmission='content', role='keyframe', frameTimeMs=0)
+    request = generation_request(H3, spec, [guide], parameters={})
+    refs = dict(prepared(), guides=[dict(frame=0, name='guide.png', data=png(), mime='image/png')])
+    fields, files = VllmOmniGeneration(None).form(H3, {'videoMode': 'reference', 'parameters': {}}, refs)
+    assert dict(request.parameters)['task'] == json.loads(fields['extra_params'])['task'] == 'ref2va'
+    assert files[0][0] == 'guide_files'
 
 
 def test_configured_native_first_frame_matches_original_form():
@@ -200,10 +227,15 @@ def test_canvas_continues_a_previous_h3_clip_by_its_job_id(project, tmp_path):
     server = FakeOmni(clip.read_bytes())
     configs = ModelConfigs(store.local.repository)
     config = configs.save('video', H3['url'], H3['modelId'], 'token', connection_type='self_hosted', protocol='vllm_omni', auth_mode='bearer')
-    declaration = document('video_generation', 'text_to_video', '/v1/videos', 'video', model=H3['modelId'])
+    declaration = document('video_generation', 'text_to_video', '/v1/videos', 'video', model=H3['modelId'], now=NOW)
     operation = declaration['models'][0]['operations']['video_generation']
     operation['profiles'].append({'id': 'video_to_video', 'support': 'unsupported'})
-    probe = CapabilityProbe(transport=httpx.MockTransport(lambda _: httpx.Response(200, json=declaration)))
+
+    def fresh_probe():
+        return CapabilityProbe(transport=httpx.MockTransport(lambda _: httpx.Response(200, json=declaration)),
+                               clock=lambda: NOW, wall_clock=lambda: NOW)
+
+    probe = fresh_probe()
     availability = ModelAvailability(configs, probe)
 
     async def generate(inputs):
@@ -227,7 +259,7 @@ def test_canvas_continues_a_previous_h3_clip_by_its_job_id(project, tmp_path):
         declaration['routes'][0]['exposure'] = 'disabled'
         command = generation_command((store, value['id'], session), config,
             prompt='关闭接口时接续', parameters={'videoMode': 'continuation'}, references=[first['assetId']])
-        api_probe = CapabilityProbe(transport=httpx.MockTransport(lambda _: httpx.Response(200, json=declaration)))
+        api_probe = fresh_probe()
         try:
             app = create_app(store.local, generation_provider=manager.provider, capability_probe=api_probe)
             with TestClient(app, headers={'X-OpenDirector-Request': '1', 'X-OpenDirector-Session': session}) as client:

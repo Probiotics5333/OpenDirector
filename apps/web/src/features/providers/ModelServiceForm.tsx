@@ -25,7 +25,7 @@ import {
   type ServiceModelConfig,
   type ModelKind,
 } from "../../backend/rules.ts";
-import { needsCompiler, recommendVideo, type VideoSuggestion } from "./videoInputPlans.ts";
+import { needsCompiler, recommendVideo, videoInputIssue, type VideoSuggestion } from "./videoInputPlans.ts";
 import { VideoSummary } from "./VideoInputsEditor";
 import { ModelCapabilityCard } from "./ModelCapabilityCard";
 import { ModelRowDetails } from "./ModelRowDetails";
@@ -303,7 +303,7 @@ export function ModelServiceForm({
     catch (failure) { setDiscoveryError(errorMessage(failure)); }
     finally { setDiscovering(false); }
   };
-  const canSave = (!videoOmni || !selectedModels.some(id => modelOptions[id]?.videoInputs?.modes.length === 0 || needsCompiler(modelOptions[id] ?? {}))) && canFetch && selectedModels.length > 0 && selectedModels.length <= 200 &&
+  const canSave = (!videoOmni || !selectedModels.some(id => videoInputIssue(modelOptions[id]?.videoInputs?.modes) || needsCompiler(modelOptions[id] ?? {}))) && canFetch && selectedModels.length > 0 && selectedModels.length <= 200 &&
     !selectedTestFailed && !selectedModels.some((id) => modelErrors[id]) && !storageInvalid;
   const keepResumeReceipts = () =>
     setConnectionResume((current) => {
@@ -935,7 +935,7 @@ export function ModelServiceForm({
           primary={choosePrimary ? currentPrimary : undefined}
           onPrimaryChange={choosePrimary ? setPrimaryModelId : undefined}
           compact
-          renderSummary={videoOmni ? id => <VideoSummary saved={savedModel(id)} options={optionsFor(id)} /> : undefined}
+          renderSummary={videoOmni ? id => <VideoSummary saved={savedModel(id)} options={optionsFor(id)} recommendation={suggestions[id]} /> : undefined}
           renderRowTest={(id) => (
             <ModelRowDetails
               modelId={id}

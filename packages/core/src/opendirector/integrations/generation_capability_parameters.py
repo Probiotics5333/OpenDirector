@@ -62,7 +62,7 @@ def generation_capability_parameters(config, kind, parameters, *, has_images=Fal
         elif profile == 'vllm-omni-h3':
             from opendirector.integrations.vllm_omni import capability_parameters, generation_fields, timeline_guide_fields
             result = capability_parameters(*generation_fields(parameters, video_mode, has_images=has_images,
-                has_audio=has_audio, continue_size=continue_size))
+                has_audio=has_audio, has_guides=bool(guide_frames), continue_size=continue_size))
             result.update(timeline_guide_fields(guide_frames))
         elif profile == 'fasth3-omni':
             from opendirector.integrations.fasth3 import generation_fields

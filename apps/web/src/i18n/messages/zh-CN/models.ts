@@ -33,6 +33,7 @@ export const models = {
   "models.video.refresh": "重新检测",
   "models.video.references": "全能参考",
   "models.video.frames": "首尾帧",
+  "models.video.audioOnly": "音频不能单独用于视频生成。请同时启用图片或视频参考。",
   "models.video.empty": "请至少启用一种输入方式。",
   "models.video.presetHint": "根据模型名称推荐，尚未验证实际部署。",
   "models.video.manualHint": "刷新列表会保留手动设置。",

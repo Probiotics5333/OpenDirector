@@ -16,6 +16,17 @@ function knownAdapter(name: string) {
 
 export type VideoSuggestion = ModelOptions & { flags?: Record<string, boolean> };
 
+export function genericSource(options: ModelOptions, suggestion?: VideoSuggestion) {
+  if (options.videoAdapter === "standard") return "manual";
+  return suggestion?.flags?.text || suggestion?.flags?.first ? "service" : "pending";
+}
+
+export function videoInputIssue(modes?: readonly VideoInput[]) {
+  if (!modes) return;
+  if (!modes.length) return "models.video.empty";
+  if (modes.every(key => key === "audio")) return "models.video.audioOnly";
+}
+
 export function needsCompiler(options: ModelOptions) {
   return options.videoAdapter === "auto" && Boolean(options.videoInputs);
 }

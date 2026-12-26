@@ -4,13 +4,20 @@ import type { VideoInput, VideoInputs } from "../../backend/rules.ts";
 import { useT } from "../../i18n/I18nProvider.tsx";
 
 import type { ModelConfig } from "../../backend/rules.ts";
-import { type VideoSuggestion, needsCompiler, nativeInputs, all, reference, frames, recommendVideo, displayedInputs } from "./videoInputPlans.ts";
+import { type VideoSuggestion, genericSource, videoInputIssue, needsCompiler, nativeInputs, all, reference, frames, recommendVideo, displayedInputs } from "./videoInputPlans.ts";
 
-export function VideoSummary({options,saved}:{options:ModelOptions; saved?:ModelConfig}) {
+export function VideoSummary({ options, saved, recommendation }: {
+  options: ModelOptions; saved?: ModelConfig; recommendation?: VideoSuggestion;
+}) {
   const t = useT();
   const plan = displayedInputs(options, saved);
-  if (!plan) return null;
-  if (needsCompiler(options)) return <small className="od-input-summary">{t("models.video.chooseCompiler")}</small>;
+  const source = plan?.source ?? genericSource(options, recommendation);
+  const badge = <span data-source={source}>{t(`models.video.${source}`)}</span>;
+  const summary = (message: string) => <small className="od-input-summary">{badge}{message}</small>;
+  if (!plan) return summary(t("models.video.standard"));
+  if (needsCompiler(options)) return summary(t("models.video.chooseCompiler"));
+  const issue = videoInputIssue(plan.modes);
+  if (issue) return summary(t(issue));
   const has = (keys:VideoInput[]) => keys.some(key=>plan.modes.includes(key));
   const names = [
     has(reference) ? t("generation.mode.reference") : has(["text"]) ? t("models.service.textVideo") : "",
@@ -18,7 +25,7 @@ export function VideoSummary({options,saved}:{options:ModelOptions; saved?:Model
     has(["continuation"]) && t("generation.mode.continuation"),
     has(["control"]) && t("generation.mode.control"),
   ].filter(Boolean);
-  return <small className="od-input-summary"><span data-source={plan.source}>{t(`models.video.${plan.source}`)}</span>{names.join("  ·  ")}</small>;
+  return summary(names.join("  ·  "));
 }
 
 export function VideoInputsEditor({ id, options, recommendation, disabled, change, refresh, saved }:{
@@ -27,6 +34,8 @@ export function VideoInputsEditor({ id, options, recommendation, disabled, chang
 }) {
   const t = useT();
   const plan = displayedInputs(options, saved);
+  const source = plan?.source ?? genericSource(options, recommendation);
+  const issue = videoInputIssue(plan?.modes);
   const legacy = plan?.source === "existing";
   const h3 = Boolean(options.videoAdapter && options.videoAdapter !== "auto" && options.videoAdapter !== "standard");
   const selected = options.videoAdapter === "standard" ? "standard" :
@@ -91,7 +100,7 @@ export function VideoInputsEditor({ id, options, recommendation, disabled, chang
     <div className="od-input-head od-input-columns">
       <strong>{t("models.video.creation")}</strong>
       {plan && <strong>{t("models.video.types")}</strong>}
-      {plan && <span data-source={plan.source}>{sources[plan.source]}</span>}
+      <span data-source={source}>{sources[source]}</span>
       <button type="button" onClick={()=>refresh()}>{t("models.video.refresh")}</button>
     </div>
     {plan ? <>
@@ -100,7 +109,7 @@ export function VideoInputsEditor({ id, options, recommendation, disabled, chang
       {group("continuation", ["continuation"])}
       {group("control", ["control"])}
       {legacy && <small>{t("models.video.legacy")}</small>}
-      {!plan.modes.length && <small role="alert">{t("models.video.empty")}</small>}
+      {issue && <small role="alert">{t(issue)}</small>}
       {plan.source==="pending" && <small>{t("models.video.pendingHint")}</small>}
       {plan.source==="preset" && <small>{t("models.video.presetHint")}</small>}
       {plan.source==="manual" && <small>{t("models.video.manualHint")}</small>}

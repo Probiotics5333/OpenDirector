@@ -2004,3 +2004,18 @@ def test_custom_continuation_only_service_survives_reload(tmp_path, adapter):
         rules = saved["inputRules"]
         assert rules["videoInputs"] == plan
         assert rules["videoModes"] == ["continuation"]
+
+
+def test_reject_audio_only_video_selection(tmp_path):
+    with make_api_case(tmp_path) as (client, _):
+        plan = dict(source="manual", interface="h3", sampling="default", modes=["audio"])
+        options = dict(videoAdapter="h3", videoInputs=plan)
+        model = "custom-h3"
+        config = payload("video", modelId=model, protocol="vllm_omni", connectionType="self_hosted")
+        single = client.post("/api/model-configs", json={**config, **options})
+        assert single.status_code == 422
+        batch = dict(config, modelIds=[model], modelOptions={model: options})
+        assert client.post("/api/model-configs/batch", json=batch).status_code == 422
+        assert not client.get("/api/model-configs").json()
+        plan["modes"].append("image")
+        assert client.post("/api/model-configs/batch", json=batch).is_success
