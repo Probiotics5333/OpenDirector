@@ -17,6 +17,10 @@ export function generationPrompt(node: CanvasNode) {
     : node.data.prompt;
 }
 
+export function generationInputNodes(document: CanvasDocument, target?: CanvasNode) {
+  return incomingReferenceNodes(document, target?.id, target?.type === "video");
+}
+
 /** Match provider numbering to first inline occurrence, then relationship order. */
 export function incomingReferenceNodes(
   document: CanvasDocument,
