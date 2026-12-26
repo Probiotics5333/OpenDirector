@@ -105,6 +105,10 @@ def local_error(code, status=409):
     return ProjectError(ERRORS[code][0], status, code=code)
 
 
+def recipe_requirement(recipe: ModelRecipe) -> str:
+    return recipe.get('requirement', 'macOS 15+ · Apple Silicon · Python 3.12')
+
+
 def load_catalog() -> ModelCatalog:
     value: ModelCatalog = json.loads(files('opendirector.domain').joinpath('local-model-recipes.json').read_text())
     assert value['version'] == 1

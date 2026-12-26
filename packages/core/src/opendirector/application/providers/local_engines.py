@@ -16,7 +16,7 @@ from filelock import FileLock, Timeout
 from .deployment_logs import DeploymentLogs
 from opendirector.application.providers.local_models import LocalModels
 from opendirector.domain.providers.local_catalog import ActionName, Recipe, model_library
-from opendirector.domain.providers.local_models import CachedWeight, local_error
+from opendirector.domain.providers.local_models import CachedWeight, local_error, recipe_requirement
 from opendirector.domain.projects import ProjectError
 from opendirector.local_h3 import catalog, h3_image, moss
 from opendirector.local_h3.errors import LocalH3Error
@@ -268,18 +268,14 @@ class OmniEngine:
         recipes = []
         for item in (*self.service.recipes.values(), *self.other_platform_recipes):
             is_local = item['id'] in self.service.recipes
-            if is_local and 'optionalAdapter' in item:
-                acceleration = self.service.backend.acceleration(item)
-            else:
-                acceleration = None
-            adapter_bytes = item['optionalAdapter']['bytes'] if acceleration == 'missing' else 0
+            download_bytes, adapter_bytes, acceleration = self.service.recipe_download(item)
             recipes.append(Recipe(id=item['id'], model_id=item['modelId'], name=item['name'], kind=item['kind'],
                    engine='vllm-omni', backend=item.get('backend', 'metal'), capabilities=(item['operation'],),
                    actions=('deploy', 'start', 'stop', 'restart', 'remove'),
-                   requirement=item.get('requirement', 'macOS 15+ · Apple Silicon · Python 3.12'),
+                   requirement=recipe_requirement(item),
                    setup=item.get('setup', 'standard'),
                    platform_supported=is_local and self.service.device['supported'],
-                   download_bytes=item['downloadBytes'] + adapter_bytes, adapter_bytes=adapter_bytes,
+                   download_bytes=download_bytes, adapter_bytes=adapter_bytes,
                    dependencies=tuple(dep['modelId'] for dep in item.get('dependencies', ())),
                    acceleration=acceleration,
                     experimental=item['experimental'], reference_audio=item['referenceAudio']))

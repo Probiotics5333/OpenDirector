@@ -1701,3 +1701,19 @@ def test_device_snapshot_reports_os_label(tmp_path, monkeypatch):
     with application(tmp_path) as (client, service, backend):
         device = client.get('/api/local-models').json()['device']
         assert device['os'] == 'Windows 11'
+
+
+@pytest.mark.parametrize(('vram', 'reason'), [(None, 'no_visible_gpu'), (16384, 'insufficient_vram'), (24576, None)])
+def test_cuda_preflight_explains_the_manager_device_decision(tmp_path, monkeypatch, vram, reason):
+    monkeypatch.setattr(local_hardware, 'host', lambda: SimpleNamespace(system='Linux', arch='x86_64', memory_bytes=1))
+    monkeypatch.setattr(local_hardware, 'nvidia_gpus', lambda: ())
+    backend = CudaInferenceBackend(tmp_path)
+    if vram:
+        backend.gpu = local_hardware.NvidiaGpu(uuid='GPU-test', name='Test', vram_mb=vram, driver='620')
+    with application(tmp_path, backend) as (client, service, _):
+        status = client.get('/api/local-models').json()
+        assert status['device']['supported'] is (reason is None)
+        assert status['device'].get('unsupportedReason') == reason
+        assert status['recipes'][0]['requirement'] == 'Linux x86_64 · NVIDIA CUDA · 24 GiB'
+        assert status['runtime']['versions']['vllm'] == backend.spec['versions']['vllm']
+        assert not service.tasks and not service.records and not backend.runtime.exists()
