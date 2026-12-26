@@ -1,7 +1,26 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { displayedInputs, needsCompiler, recommendVideo } from "../../../apps/web/src/features/providers/videoInputPlans.ts";
+import { displayedInputs, genericSource, needsCompiler, recommendVideo, videoInputIssue } from "../../../apps/web/src/features/providers/videoInputPlans.ts";
 import type { ModelConfig, VideoAdapter } from "../../../apps/web/src/backend/rules.ts";
+
+test("generic model source is visible without turning discovery into an H3 plan", () => {
+  const options = recommendVideo("custom");
+  assert.equal(genericSource(options), "pending");
+  assert.equal(genericSource(options, { flags: {} }), "pending");
+  assert.equal(genericSource(options, { flags: { text: false, first: true } }), "service");
+  assert.equal(genericSource(options, { flags: { text: true } }), "service");
+  assert.equal(genericSource({ videoAdapter: "standard" }, { flags: { first: true } }), "manual");
+  assert.equal(options.videoInputs, null);
+});
+
+test("an audio-only video selection cannot be saved", () => {
+  assert.equal(videoInputIssue([]), "models.video.empty");
+  assert.equal(videoInputIssue(["audio"]), "models.video.audioOnly");
+  assert.equal(videoInputIssue(["image", "audio"]), undefined);
+  assert.equal(videoInputIssue(["video", "audio"]), undefined);
+  assert.equal(videoInputIssue(["continuation"]), undefined);
+  assert.equal(videoInputIssue(undefined), undefined);
+});
 
 test("legacy modes follow the saved profile without changing save options", () => {
   for (const adapter of ["standard", "auto", "fasth3", "fasth3_dual", "minimax_h3"] as VideoAdapter[]) {

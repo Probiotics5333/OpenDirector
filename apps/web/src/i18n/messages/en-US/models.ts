@@ -33,6 +33,7 @@ export const models = {
   "models.video.refresh": "Check again",
   "models.video.references": "References",
   "models.video.frames": "Endpoint frames",
+  "models.video.audioOnly": "Audio alone cannot generate video. Enable an image or video reference too.",
   "models.video.empty": "Select at least one input.",
   "models.video.presetHint": "Suggested by name. Deployment unverified.",
   "models.video.manualHint": "Refreshing keeps manual choices.",
