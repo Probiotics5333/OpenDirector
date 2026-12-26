@@ -7,9 +7,7 @@ import { CanvasNodeView } from "../CanvasNodeView";
 import type { ServiceResult } from "../linkedResults";
 import { type ActiveGeneration } from "../generationActivity";
 
-import { incomingReferenceNodes } from "../generationReferenceContent.ts";
 import {
-  type CanvasDocument,
   type CanvasNodeData,
   type CanvasNodeKind,
   type Point,
@@ -219,13 +217,6 @@ export function IconButton({
       <CanvasIcon name={name} size={size} />
     </TooltipButton>
   );
-}
-
-export function incomingNodes(
-  document: CanvasDocument,
-  nodeId: string | null | undefined,
-) {
-  return incomingReferenceNodes(document, nodeId);
 }
 
 export type SaveStatus =

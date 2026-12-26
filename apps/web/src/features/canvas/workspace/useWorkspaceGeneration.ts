@@ -36,7 +36,7 @@ import {
 } from "../linkedResults";
 import { newNodeGenerationSettings } from "../../providers/modelResolution.ts";
 import { type CanvasNode } from "../../providers/model";
-import { incomingReferenceNodes } from "../generationReferenceContent.ts";
+import { generationInputNodes, incomingReferenceNodes } from "../generationReferenceContent.ts";
 import { getNodeGenerationSettings } from "../NodeComposer";
 import {
   presetReferenceSources,
@@ -50,7 +50,7 @@ import { CANVAS_TOOLS, toolModelConfigIds, type CanvasToolTask } from "../../med
 import { translateToolText } from "../../media-tools/toolText.ts";
 import { imagePresetsFromFields, presetImageTitles, presetSkillText } from "../../assistant/promptSkill.ts";
 import type { WorkspaceRuntime } from "./runtimeTypes.ts";
-import { toolOutputKind, jobTime, incomingNodes } from "./workspaceChrome.tsx";
+import { toolOutputKind, jobTime } from "./workspaceChrome.tsx";
 import type { ServiceRun } from "./workspaceChrome.tsx";
 
 export type PipelineCachePolicy = "reuse" | "force_from_node" | "force_all";
@@ -398,7 +398,7 @@ export function useWorkspaceGeneration(
         return;
       }
       const target = result.document.nodes.at(-1)!;
-      const incoming = incomingNodes(result.document, target.id);
+      const incoming = generationInputNodes(result.document, target);
       if (!incoming.some((item) => item.id === origin.nodeId)) {
         notify(t("canvas.workspace.error.referenceBatchStale"));
         return;
@@ -785,7 +785,7 @@ export function useWorkspaceGeneration(
     )
       return none;
     if (!node) return none;
-    const incoming = incomingNodes(current, nodeId);
+    const incoming = generationInputNodes(current, node);
     if (node.type === "text") {
       const plan = textGenerationPlan({
         document: current,

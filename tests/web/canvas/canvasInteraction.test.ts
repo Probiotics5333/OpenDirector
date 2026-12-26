@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { setActiveLocale } from "../../../apps/web/src/i18n/messages.ts";
 import { buildCanvasArchive, readCanvasArchive } from "../../../apps/web/src/features/library/canvasArchive.ts";
+import { generationInputNodes } from "../../../apps/web/src/features/canvas/generationReferenceContent.ts";
+import { projectFrameCommand } from "../../../apps/web/src/features/canvas/generationReferenceEdit.ts";
 import { generationDefaults } from "../../../apps/web/src/features/canvas/generationCatalog.ts";
 import {
   beginTransaction,
@@ -365,6 +367,27 @@ import type { MessageKey } from "../../../apps/web/src/i18n/types.ts";
       assert.equal(plan.status, "ready", plan.status === "blocked" ? (plan.message ?? "") : "");
       if (plan.status === "ready") assert.equal(plan.request.prompt, "");
     }
+  });
+
+  test("video submission includes a first frame selected from the project library", () => {
+    const video = model("video");
+    const frame = ready("image");
+    const target = createNode("video", undefined, {
+      prompt: "Slow pan",
+      settings: { ...generationDefaults("video"), modelConfigId: video.id, videoMode: "first-last" },
+    });
+    const initial = { ...createDocument(), nodes: [target] };
+    const document = applyCommand(initial, projectFrameCommand(initial, target, frame, "firstFrameNodeId", video.protocol));
+    const node = document.nodes[0]!;
+    assert.equal(document.hiddenNodes?.[0]?.id, frame.id);
+    const plan = serviceGenerationPlan({
+      document, node, incoming: generationInputNodes(document, node), models: [video], assets: [],
+    });
+    assert.equal(plan.status, "ready");
+    if (plan.status !== "ready") return;
+    assert.equal(plan.request.videoMode, "first_frame");
+    assert.deepEqual(plan.request.references.map((ref) => [ref.nodeId, ref.contextOnly]), [[frame.id, false]]);
+    assert.deepEqual(generationInputNodes({ ...document, edges: [] }, node), []);
   });
 
   test("generation submission marks unused inputs context-only and keeps one audio run", () => {

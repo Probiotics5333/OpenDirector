@@ -37,7 +37,7 @@ import { useGenerationJobs } from "../useGenerationJobs";
 import { liveCanvasSources } from "../../library/liveCanvasSources";
 import { useProjectMentionAssets } from "../../library/useProjectMentionAssets";
 import type { WorkspaceRuntime } from "./runtimeTypes.ts";
-import { incomingReferenceNodes } from "../generationReferenceContent.ts";
+import { generationInputNodes } from "../generationReferenceContent.ts";
 import type { FlowNode, ServiceRun } from "./workspaceChrome.tsx";
 
 import { useWorkspaceStore } from "./state.ts";
@@ -260,8 +260,8 @@ export function useWorkspaceRuntime(): WorkspaceRuntime {
       : [];
   const composerNode = doc.nodes.find((node) => node.id === composerNodeId);
   const composerIncoming = useMemo(
-    () => incomingReferenceNodes(doc, composerNodeId, composerNode?.type === "video"),
-    [doc.nodes, doc.hiddenNodes, doc.edges, composerNodeId],
+    () => generationInputNodes(doc, composerNode),
+    [doc.nodes, doc.hiddenNodes, doc.edges, composerNode],
   );
   const referenceAssets = useProjectMentionAssets(doc.id, ready && Boolean(composerNodeId));
   const actionSource = actionSession
