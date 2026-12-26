@@ -186,7 +186,9 @@ export function ModelCapabilityCard({
               ? "models.service.sandMagiSummary"
             : connection.protocol === "opendev_magi"
               ? "models.service.opendevMagiSummary"
-              : klingPreview || officialPreview
+              : officialPreview
+              ? "models.service.klingOfficialPreviewSummary"
+              : klingPreview
               ? "models.service.klingPreviewSummary"
               : muse
               ? "models.service.museSummary"

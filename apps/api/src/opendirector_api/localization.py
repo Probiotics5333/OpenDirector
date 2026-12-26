@@ -256,7 +256,7 @@ ENGLISH_BY_CODE = {
     'higgsfield_draft_account': 'Restore the original Higgsfield Open connection and API Key ID for this draft.',
     'runninghub_expired': 'Draft conversion is available for 14 days after successful generation.',
     'runninghub_account': 'Restore the original RunningHub connection and API key for this draft.',
-    'kling_preview_mode': 'Kling 4.5 Preview supports text or first/last frames only.',
+    'kling_preview_mode': 'Kling 4.5 Preview accepts up to 9 reference images.',
     'kling_preview_prompt': 'Enter a Kling 4.5 prompt. English allows 52,000 characters and other text 22,000. Mixed text shares the limits proportionally.',
     'kling_draft_account': 'Restore the original Kling Open Platform connection and API key for this draft.',
     'kling_model': 'This Kling protocol does not support the selected model.',

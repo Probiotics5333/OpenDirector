@@ -43,9 +43,10 @@ for (const first of [true, false]) {
     const shell = join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
     execFileSync(shell, ['-NoProfile', '-NonInteractive', '-Command', `
 $ErrorActionPreference = 'Stop'
+$env:PSModulePath = [IO.Path]::Combine($PSHOME, 'Modules')
 $user = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
 foreach ($dir in @($env:OD_INFERENCE, (Join-Path $env:OD_INFERENCE 'logs'))) {
-  $acl = Get-Acl -LiteralPath $dir
+  $acl = [System.IO.Directory]::GetAccessControl($dir)
   $rules = $acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])
   if (!$acl.AreAccessRulesProtected) { throw "Inherited ACL on $dir" }
   $expected = @($user, 'S-1-5-18', 'S-1-5-32-544')
