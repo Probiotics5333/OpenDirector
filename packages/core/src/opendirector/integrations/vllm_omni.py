@@ -36,7 +36,7 @@ def video_frame_parameters(seconds: float, fps: int = FPS, num_frames: int | Non
     return {'fps': fps, 'num_frames': num_frames if num_frames is not None else round(seconds * fps)}
 
 
-def generation_fields(parameters, mode, *, has_images=False, has_audio=False, has_guides=False, continue_size=None):
+def generation_fields(parameters, mode, *, has_images=False, has_audio=False, has_videos=False, has_guides=False, continue_size=None):
     """Prepare the same non-media fields for admission and multipart execution."""
     fields = video_frame_parameters(parameters.get('duration', 5), parameters.get('fps', FPS), parameters.get('num_frames'))
     if parameters.get('resolution') and parameters.get('size'):
@@ -47,7 +47,7 @@ def generation_fields(parameters, mode, *, has_images=False, has_audio=False, ha
         width, height = continue_size or (None, None)
         if width and height:
             fields['size'] = f'{width}x{height}'
-    elif mode == 'reference' and (has_images or has_audio or has_guides):
+    elif mode == 'reference' and (has_images or has_audio or has_videos or has_guides):
         extra['task'] = 'ref2va'
     elif has_images:
         extra['task'] = 'fl2va'
@@ -152,6 +152,7 @@ class VllmOmniGeneration:
         else:
             values, extra = generation_fields(task['parameters'], mode, has_images=bool(prepared['images']),
                                              has_audio=bool(prepared['audios']), continue_size=prepared['continueSize'],
+                                             has_videos=bool(prepared.get('videos')),
                                              has_guides=bool(prepared.get('guides') or task.get('h3Guide')))
         fields = {'model': config['modelId'], 'prompt': prepared['prompt'],
                   **{key: str(value) for key, value in values.items()}}

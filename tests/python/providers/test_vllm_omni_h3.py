@@ -128,6 +128,18 @@ def test_native_text_request_keeps_ratio_independent_of_frame_slots(modes):
     assert dict(request.parameters).items() >= expected.items()
 
 
+def test_native_segment_with_a_source_video_stays_on_reference_task():
+    segment = H3Segment()
+    spec = SimpleNamespace(kind='video', parameters=SimpleNamespace(videoMode='reference', h3Segment=segment))
+    source = SimpleNamespace(asset=SimpleNamespace(kind='video'), transmission='content', role='reference')
+    request = generation_request(H3, spec, [source], parameters={})
+    refs = dict(prepared(), videos=[data_uri(b'video', 'video/mp4')])
+    fields, files = VllmOmniGeneration(None).form(H3, {'videoMode': 'reference', 'parameters': {}}, refs)
+    assert request.profile == 'video_to_video'
+    assert dict(request.parameters)['task'] == json.loads(fields['extra_params'])['task'] == 'ref2va'
+    assert [(key, upload[0]) for key, upload in files] == [('input_references', 'video_1.mp4')]
+
+
 def test_native_keyframe_is_not_a_text_only_request():
     spec = SimpleNamespace(kind='video', parameters=SimpleNamespace(videoMode='reference'))
     guide = SimpleNamespace(asset=SimpleNamespace(kind='image'), transmission='content', role='keyframe', frameTimeMs=0)
@@ -233,7 +245,7 @@ def test_canvas_continues_a_previous_h3_clip_by_its_job_id(project, tmp_path):
 
     def fresh_probe():
         return CapabilityProbe(transport=httpx.MockTransport(lambda _: httpx.Response(200, json=declaration)),
-                               clock=lambda: NOW, wall_clock=lambda: NOW)
+                               wall_clock=lambda: NOW)
 
     probe = fresh_probe()
     availability = ModelAvailability(configs, probe)
