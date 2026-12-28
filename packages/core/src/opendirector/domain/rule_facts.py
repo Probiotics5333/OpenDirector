@@ -206,7 +206,6 @@ def resolution_choices(spec):
 
 
 def effective_video_mode(spec):
-    """Backend video mode for a canvas mode and the media that would actually be sent."""
     mode = spec.get('mode')
     if mode in {'continuation', 'control', 'edit', 'extend'}:
         return mode

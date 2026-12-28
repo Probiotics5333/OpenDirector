@@ -1,4 +1,3 @@
-"""Negotiate the single first-frame multipart field for H3 services."""
 import json
 import re
 from collections import OrderedDict

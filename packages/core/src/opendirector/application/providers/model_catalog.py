@@ -243,7 +243,6 @@ class ModelCatalog:
 
 
 def declared_inputs(key, rows, document):
-    """Read explicit declarations only. A generic video editor does not imply Ref2VA."""
     row = next((item for item in rows if item['id'] == key), {})
     data = row.get('videoInputCapabilities')
     flags = {}

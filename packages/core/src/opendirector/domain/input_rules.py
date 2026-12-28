@@ -9,6 +9,7 @@ from .providers.moss_image import MOSS_IMAGE_PROMPT_CHARACTERS, is_moss_image
 from .providers.moss_speech import is_moss_speech
 from .providers.minimax_speech import MINIMAX_SPEECH_MODELS, MINIMAX_SPEECH_TEXT_CHARACTERS, is_minimax_speech
 from .projects import ProjectError
+from .creation.contract_messages import contract_text
 from .providers.higgsfield import AUDIO_BYTES, IMAGE_BYTES, VIDEO_BYTES, PROFILE, RATIOS, validate_model
 from .providers import higgsfield, opendev_magi, runninghub_models
 from .providers.kling_models import KLING_MODELS, KLING_RATIOS, PREVIEW, PREVIEW_RATIOS, kling_capabilities
@@ -20,6 +21,19 @@ VideoMode = Literal['first_frame', 'reference', 'continuation', 'edit', 'extend'
 H3_KEYFRAMES = 8
 H3_REFERENCE_IMAGE_EDGES = {'min': 256, 'max': 5760}
 H3_IMAGE_PROFILES = frozenset({'minimax-h3-image', 'vllm-omni-minimax-h3-image', 'comfyui-h3-image'})
+NATIVE_H3_INPUT_MODES = frozenset({'text', 'image', 'audio', 'first', 'continuation'})
+
+
+def normalize_video_inputs(config):
+    plan = config.get('videoInputs')
+    if not plan:
+        return plan
+    if _adapter_rules(config)['profile'] != 'vllm-omni-h3':
+        return plan
+    modes = [mode for mode in plan['modes'] if mode in NATIVE_H3_INPUT_MODES]
+    if not modes:
+        raise ProjectError(contract_text('video_input_modes'), 422, code='video_input_modes')
+    return {**plan, 'modes': modes}
 
 
 def _adapter_rules(config):
@@ -337,7 +351,7 @@ def _adapter_rules(config):
 def model_input_rules(config):
     rules = _adapter_rules(config)
     if rules['profile'] in {'fasth3-omni', 'vllm-omni-h3'} and config.get('videoInputs'):
-        plan = config['videoInputs']
+        plan = normalize_video_inputs(config)
         modes = set(plan['modes'])
         if rules['profile'] == 'vllm-omni-h3':
             modes.intersection_update({'text', 'image', 'audio', 'first', 'continuation'})

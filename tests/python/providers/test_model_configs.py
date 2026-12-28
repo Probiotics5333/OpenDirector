@@ -2006,6 +2006,22 @@ def test_custom_continuation_only_service_survives_reload(tmp_path, adapter):
         assert rules["videoModes"] == ["continuation"]
 
 
+def test_native_h3_plan_is_normalized_to_effective_modes_on_save(tmp_path):
+    plan = dict(source="manual", interface="h3", sampling="default",
+                modes=["text", "image", "video", "audio", "first", "last", "pair", "continuation", "control"])
+    with make_api_case(tmp_path) as (client, _):
+        config = payload("video", modelId="MiniMaxAI/MiniMax-H3", protocol="vllm_omni",
+                         connectionType="self_hosted", videoAdapter="minimax_h3", videoInputs=plan)
+        response = client.post("/api/model-configs", json=config)
+        assert response.is_success, response.text
+        modes = response.json()["inputRules"]["videoInputs"]["modes"]
+        assert modes == ["text", "image", "audio", "first", "continuation"]
+        assert response.json()["inputRules"]["videoModes"] == ["reference", "first_frame", "continuation"]
+    with make_api_case(tmp_path) as (client, _):
+        saved = client.get("/api/model-configs").json()[0]
+        assert saved["inputRules"]["videoInputs"]["modes"] == ["text", "image", "audio", "first", "continuation"]
+
+
 def test_reject_audio_only_video_selection(tmp_path):
     with make_api_case(tmp_path) as (client, _):
         plan = dict(source="manual", interface="h3", sampling="default", modes=["audio"])
