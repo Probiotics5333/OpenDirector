@@ -754,6 +754,7 @@ def validate_generation(spec: GenerationSpec, model: ModelConfigPublic, referenc
         raise ValueError('提示词引用了未解析的参考素材。')
     h3_segment = spec.parameters.h3Segment if spec.kind == 'video' else None
     guide_id = h3_segment.guideReferenceId if h3_segment else None
+    guide = None
     if h3_segment is not None:
         timeline_guides = rules.videoCapabilities is not None and rules.videoCapabilities.timelineGuides
         if not supports_h3_segments(rules.profile, timeline_guides) or spec.parameters.videoMode != 'reference':
@@ -781,7 +782,8 @@ def validate_generation(spec: GenerationSpec, model: ModelConfigPublic, referenc
                  else rules.audioBytes if ref.asset.kind == 'audio' and rules.audioBytes is not None else rules.requestBytes)
         if ref.metadata.size > limit:
             raise ValueError('参考文件超过模型的单文件大小限制。')
-    kinds = [ref.asset.kind for ref in references if ref.transmission != 'context_only']
+    kinds = [ref.asset.kind for ref in references
+             if ref.transmission != 'context_only' and ref.referenceId != guide_id]
     plan_kinds = [ref.asset.kind for ref in transmitted]
     if spec.kind == 'audio' and rules.profile == 'vllm-omni-music':
         # Count connected recordings even where the policy would leave them
@@ -892,7 +894,7 @@ def validate_generation(spec: GenerationSpec, model: ModelConfigPublic, referenc
         enabled = rules.videoInputs.modes
         if params.videoMode == 'reference':
             media = set(plan_kinds) - {'text'}
-            if not media and 'text' not in enabled:
+            if not media and 'text' not in enabled and guide is None:
                 raise ProjectError('Text-only generation is disabled. Add reference media.', 422, code='video_input_text')
             if media.difference(enabled):
                 raise ProjectError('This reference type is disabled for this model.', 422, code='video_input_media')

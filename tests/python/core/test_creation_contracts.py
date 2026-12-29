@@ -513,7 +513,7 @@ def test_configured_native_h3_segment_ignores_its_source_video_in_plan_media():
     from opendirector.domain.creation.generation import H3Segment, ResolvedReference
     from opendirector.domain.creation.models import InputRules
     plan = {
-        'source': 'manual', 'interface': 'h3', 'sampling': 'default', 'modes': ['text', 'first'],
+        'source': 'manual', 'interface': 'h3', 'sampling': 'default', 'modes': ['image', 'audio'],
     }
     config = model('video', videoAdapter='minimax_h3').model_copy(update={
         'inputRules': InputRules.model_validate(input_rules({
@@ -526,6 +526,22 @@ def test_configured_native_h3_segment_ignores_its_source_video_in_plan_media():
     spec = video_spec(videoMode='reference', durationSeconds=5,
                       h3Segment=H3Segment(guideReferenceId=guide.referenceId, sourceFrames=(0, 21)))
     validate_generation(spec, config, (guide,), submitting=True)
+
+
+def test_configured_native_h3_text_only_request_still_requires_text_mode():
+    from opendirector.domain.creation.models import InputRules
+    plan = {
+        'source': 'manual', 'interface': 'h3', 'sampling': 'default', 'modes': ['image', 'audio'],
+    }
+    config = model('video', videoAdapter='minimax_h3').model_copy(update={
+        'inputRules': InputRules.model_validate(input_rules({
+            'kind': 'video', 'url': 'https://models.example/v1', 'modelId': 'example',
+            'connectionType': 'api', 'protocol': 'vllm_omni', 'authMode': 'none',
+            'videoAdapter': 'minimax_h3', 'videoInputs': plan,
+        })),
+    })
+    with pytest.raises(ProjectError, match='Text-only generation is disabled'):
+        validate_generation(video_spec(videoMode='reference', durationSeconds=5), config, (), submitting=True)
 
 
 def check_transmitted_text_reference_implicitly_supplies_a_blank_prompt():
