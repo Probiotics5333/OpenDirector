@@ -31,7 +31,7 @@ def normalize_video_inputs(config):
     if _adapter_rules(config)['profile'] != 'vllm-omni-h3':
         return plan
     modes = [mode for mode in plan['modes'] if mode in NATIVE_H3_INPUT_MODES]
-    if not modes:
+    if not modes or set(modes) == {'audio'}:
         raise ProjectError(contract_text('video_input_modes'), 422, code='video_input_modes')
     return {**plan, 'modes': modes}
 

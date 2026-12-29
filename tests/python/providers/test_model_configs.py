@@ -2035,3 +2035,22 @@ def test_reject_audio_only_video_selection(tmp_path):
         assert not client.get("/api/model-configs").json()
         plan["modes"].append("image")
         assert client.post("/api/model-configs/batch", json=batch).is_success
+
+
+@pytest.mark.parametrize("modes", [["audio", "video"], ["audio", "pair"]])
+def test_native_h3_rejects_audio_only_after_mode_normalization(tmp_path, modes):
+    with make_api_case(tmp_path) as (client, _):
+        plan = dict(source="manual", interface="h3", sampling="default", modes=modes)
+        options = dict(videoAdapter="minimax_h3", videoInputs=plan)
+        model = "MiniMaxAI/MiniMax-H3"
+        config = payload("video", modelId=model, protocol="vllm_omni", connectionType="self_hosted")
+
+        single = client.post("/api/model-configs", json={**config, **options})
+        assert single.status_code == 422
+        assert single.json()["code"] == "video_input_modes"
+
+        batch = dict(config, modelIds=[model], modelOptions={model: options})
+        failed = client.post("/api/model-configs/batch", json=batch)
+        assert failed.status_code == 422
+        assert failed.json()["code"] == "video_input_modes"
+        assert not client.get("/api/model-configs").json()
