@@ -17,7 +17,7 @@ from opendirector.domain.creation.assets import Asset, AssetRef
 from opendirector.domain.creation.canvas import CanvasItemBase, VideoCanvasItem
 from opendirector.domain.creation.commands import CommandReceipt, command_fingerprint
 from opendirector.domain.creation.generation import InputSnapshot, Job, ResultVersion
-from opendirector.domain.creation.models import InputRules, ModelConfigPublic, ModelConfigWrite, ModelSnapshot
+from opendirector.domain.creation.models import ModelConfigPublic, ModelConfigWrite, ModelSnapshot
 from opendirector.domain.creation.project import ViewState
 from opendirector.domain.input_rules import input_rules
 
@@ -41,7 +41,7 @@ def model(kind='image', **fields):
                   connectionType='api', protocol='vllm_omni' if kind == 'video' else 'openai',
                   authMode='none', videoAdapter='auto')
     config.update(fields)
-    return ModelConfigPublic.from_service(dict(config, id=uid(20)), InputRules.model_validate(input_rules(config)))
+    return ModelConfigPublic(id=uid(20), inputRules=input_rules(config), **config)
 
 
 def model_snapshot(config):
@@ -512,8 +512,9 @@ def check_video_capabilities_and_reference_rules_reuse_existing_profiles():
 def test_native_segment_source_does_not_enable_ordinary_video_or_text():
     from opendirector.domain.creation.generation import H3Segment, ResolvedReference
     from opendirector.domain.projects import ProjectError
-    config = model('video', videoAdapter='minimax_h3',
-                   videoInputs=dict(source='manual', interface='h3', modes=['image', 'audio']))
+    service = model('video', videoAdapter='minimax_h3').model_dump(exclude={'inputRules'})
+    service['videoInputs'] = dict(source='manual', interface='h3', modes=['image', 'audio'])
+    config = ModelConfigPublic.from_service(service, input_rules(service))
     source = ResolvedReference(**resolved('video'))
     spec = video_spec(videoMode='reference', durationSeconds=5)
     segment = video_spec(videoMode='reference', durationSeconds=5, h3Segment=H3Segment())
