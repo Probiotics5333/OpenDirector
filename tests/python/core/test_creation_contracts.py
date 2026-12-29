@@ -530,6 +530,7 @@ def test_configured_native_h3_segment_ignores_its_source_video_in_plan_media():
 
 def test_configured_native_h3_text_only_request_still_requires_text_mode():
     from opendirector.domain.creation.models import InputRules
+    from opendirector.domain.projects import ProjectError
     plan = {
         'source': 'manual', 'interface': 'h3', 'sampling': 'default', 'modes': ['image', 'audio'],
     }
