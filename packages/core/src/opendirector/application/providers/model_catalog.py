@@ -4,6 +4,7 @@ A saved credential is reused only for the address it belongs to. These
 probes never write configuration. Tool setup saves only after discovery.
 """
 import asyncio
+from dataclasses import replace
 import time
 from urllib.parse import urlsplit
 
@@ -194,10 +195,25 @@ class ModelCatalog:
             if not model_id:
                 raise
             rows = []
-        observation = await asyncio.to_thread(self.availability.probe.query, config, manual=True)
-        ids = [model_id] if model_id else list(dict.fromkeys(row['id'] for row in rows))
-        document = observation.document if observation else None
-        return {'models': ids, 'inputs': {key: declared_inputs(key, rows, document) for key in ids}}
+        await asyncio.to_thread(self.availability.probe.query, config, manual=True)
+        models = {row['id']: row for row in rows}
+        ids = [model_id] if model_id else list(models)
+        profiles = {request.profile: request for request in requests_for(config)}
+        candidates = {
+            'text': replace(profiles['text_to_video'], inputs=frozenset({'text'})),
+            'first': replace(profiles['image_to_video'], inputs=frozenset({'text', 'image', 'first_frame'}),
+                             required_roles=frozenset({'first_frame'})),
+        }
+        inputs = {}
+        for key in ids:
+            flags = declared_inputs(models.get(key, {}))
+            selected = {**config, 'modelId': key}
+            for mode, candidate in candidates.items():
+                status = self.availability.decision(selected, candidate)['declaration']['status']
+                if status != 'unknown':
+                    flags[mode] = status == 'available'
+            inputs[key] = flags
+        return {'models': ids, 'inputs': inputs}
 
     async def discover(self, kind, url, model_id, api_key, config_id=None, *, connection_type='api', protocol=None,
                        auth_mode=None, proxy_mode=None):
@@ -242,8 +258,7 @@ class ModelCatalog:
         return await read_video_capabilities(config)
 
 
-def declared_inputs(key, rows, document):
-    row = next((item for item in rows if item['id'] == key), {})
+def declared_inputs(row):
     data = row.get('videoInputCapabilities')
     flags = {}
     if isinstance(data, dict):
@@ -256,16 +271,4 @@ def declared_inputs(key, rows, document):
             for mode in ('image', 'video', 'audio'):
                 if isinstance(reference.get(mode), bool):
                     flags[mode] = reference[mode]
-    model = next((item for item in document.models if item.id == key), None) if document else None
-    op = model.operations.get('video_generation') if model else None
-    if op and op.support != 'unsupported' and op.exposure != 'disabled':
-        for profile in op.profiles:
-            mode = {'text_to_video': 'text', 'image_to_video': 'first'}.get(profile.id)
-            if not mode or profile.support == 'unknown':
-                continue
-            routes = [r for r in profile.routes if r.transport == 'http' and r.path == '/v1/videos' and r.method == 'POST']
-            if profile.support == 'unsupported':
-                flags[mode] = False
-            elif any(r.exposure != 'disabled' for r in routes):
-                flags[mode] = True
     return flags

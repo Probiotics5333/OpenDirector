@@ -28,6 +28,7 @@ def normalize_video_inputs(config, *, profile=None):
     plan = config.get('videoInputs')
     if not plan:
         return plan
+    plan = {'sampling': 'default', **plan}
     if (profile or _adapter_rules(config)['profile']) != 'vllm-omni-h3':
         return plan
     modes = [mode for mode in plan['modes'] if mode in NATIVE_H3_INPUT_MODES]

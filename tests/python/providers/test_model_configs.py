@@ -1990,8 +1990,7 @@ def test_save_response_does_not_restore_stale_harness_verification(api, monkeypa
 def test_custom_continuation_only_service_survives_reload(tmp_path, adapter):
     from opendirector.application.providers.model_catalog import declared_inputs
     model_id = "my-deployed-model"
-    rows = [{"id": model_id, "videoInputCapabilities": {"continuation": True}}]
-    assert declared_inputs(model_id, rows, None) == {"continuation": True}
+    assert declared_inputs({"id": model_id, "videoInputCapabilities": {"continuation": True}}) == {"continuation": True}
     plan = dict(source="service", interface="auto", sampling="default", modes=["continuation"])
     with make_api_case(tmp_path) as (client, _):
         config = payload("video", modelId=model_id, protocol="vllm_omni", connectionType="self_hosted",
@@ -2054,3 +2053,23 @@ def test_native_h3_rejects_audio_only_after_mode_normalization(tmp_path, modes):
         assert failed.status_code == 422
         assert failed.json()["code"] == "video_input_modes"
         assert not client.get("/api/model-configs").json()
+
+
+def test_batch_video_inputs_inherit_override_and_clear(api):
+    from opendirector.integrations.generation_capability_parameters import generation_capability_parameters
+    client, store = api
+    default = dict(source="manual", interface="h3", modes=["first"])
+    config = payload("video", protocol="vllm_omni", connectionType="self_hosted", videoAdapter="h3",
+                     modelIds=["inherited", "fast", "cleared"], videoInputs=default, modelOptions={
+                         "fast": dict(videoAdapter="fasth3", videoInputs={**default, "modes": ["text"]}),
+                         "cleared": dict(videoInputs=None)})
+    response = client.post("/api/model-configs/batch", json=config)
+    assert response.is_success, response.text
+    configs = ModelConfigs(store.repository)
+    saved = {row["modelId"]: configs.resolve(row["id"], "video") for row in configs.list()}
+    params = generation_capability_parameters(saved["fast"], "video", {"duration": 5},
+                                              video_mode="reference", text_only=True)
+    assert params["task"] == "t2va" and "num_inference_steps" not in params
+    assert saved["fast"]["videoInputs"]["sampling"] == "default"
+    assert saved["inherited"]["videoInputs"] == {**default, "sampling": "default"}
+    assert not saved["cleared"].get("videoInputs")

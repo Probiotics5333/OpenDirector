@@ -96,8 +96,7 @@ def prepared(images=(), audios=(), continue_from=None, size=None):
 def test_discovered_alias_uses_saved_native_payload(tmp_path):
     from opendirector.application.providers.model_catalog import declared_inputs
     alias = 'custom-h3'
-    rows = [{'id': alias, 'videoInputCapabilities': {'reference': {'image': True}, 'firstFrame': True}}]
-    flags = declared_inputs(alias, rows, None)
+    flags = declared_inputs({'id': alias, 'videoInputCapabilities': {'reference': {'image': True}, 'firstFrame': True}})
     plan = dict(source='service', interface='h3', sampling='default', modes=sorted(k for k, v in flags.items() if v))
     saved = ModelConfigs(tmp_path).save('video', H3['url'], alias, 'token', connection_type='self_hosted',
         protocol='vllm_omni', video_adapter='minimax_h3', video_inputs=plan, inputs_supplied=True)

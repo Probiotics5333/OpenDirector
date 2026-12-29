@@ -47,7 +47,7 @@ def generation_fields(parameters, *, frame_indices=None, continue_from=None, con
     if unified or plan:
         if text_only:
             extra.update(task='t2va', aspect_ratio=parameters.get('ratio') or '16:9')
-        if unified or plan['sampling'] == 'default':
+        if unified or plan.get('sampling', 'default') == 'default':
             for key in ('num_inference_steps', 'guidance_scale'):
                 fields.pop(key, None)
             for key in ('sampler', 'audio_flow_shift'):

@@ -688,3 +688,28 @@ def check_batch_refresh_keeps_worker_and_queue_limits(tmp_path):
     finally:
         finish.set()
         probe.close()
+
+
+@pytest.mark.parametrize("role,exposure,declared,expected", [
+    ({"support": "unsupported"}, "enabled", True, False),
+    ({"support": "supported", "max_count": 0}, "enabled", None, False),
+    ({"support": "supported", "min_count": 2}, "enabled", None, False),
+    ({"support": "supported"}, "enabled", None, True),
+    ({"support": "supported"}, "unknown", None, None),
+    ({"support": "supported"}, "disabled", None, False),
+    (None, "enabled", False, False),
+    (None, "enabled", None, None),
+])
+def test_video_discovery_requires_first_frame_role(service, monkeypatch, role, exposure, declared, expected):
+    configs, _, state, availability = service
+    state['document'] = document('video_generation', 'image_to_video', '/v1/videos', 'video', now=NOW)
+    route = state['document']['models'][0]['operations']['video_generation']['profiles'][0]['routes'][0]
+    route.update(exposure=exposure, request={'inputs': {'first_frame': role} if role else {}})
+
+    async def models(config):
+        return [{'id': 'demo', 'videoInputCapabilities': {'firstFrame': declared}}]
+
+    monkeypatch.setattr('opendirector.application.providers.model_catalog.read_service_models', models)
+    result = asyncio.run(ModelCatalog(configs, availability=availability).video_inputs(
+        'http://models.test/v1', '', '', None, connection_type='self_hosted', auth_mode='none', proxy_mode=None))
+    assert result['inputs']['demo'].get('first') is expected
