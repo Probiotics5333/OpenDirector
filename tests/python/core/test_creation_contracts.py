@@ -17,7 +17,7 @@ from opendirector.domain.creation.assets import Asset, AssetRef
 from opendirector.domain.creation.canvas import CanvasItemBase, VideoCanvasItem
 from opendirector.domain.creation.commands import CommandReceipt, command_fingerprint
 from opendirector.domain.creation.generation import InputSnapshot, Job, ResultVersion
-from opendirector.domain.creation.models import ModelConfigPublic, ModelConfigWrite, ModelSnapshot
+from opendirector.domain.creation.models import InputRules, ModelConfigPublic, ModelConfigWrite, ModelSnapshot
 from opendirector.domain.creation.project import ViewState
 from opendirector.domain.input_rules import input_rules
 
@@ -41,7 +41,7 @@ def model(kind='image', **fields):
                   connectionType='api', protocol='vllm_omni' if kind == 'video' else 'openai',
                   authMode='none', videoAdapter='auto')
     config.update(fields)
-    return ModelConfigPublic(id=uid(20), inputRules=input_rules(config), **config)
+    return ModelConfigPublic.from_service(dict(config, id=uid(20)), InputRules.model_validate(input_rules(config)))
 
 
 def model_snapshot(config):
@@ -509,40 +509,19 @@ def check_video_capabilities_and_reference_rules_reuse_existing_profiles():
         validate_generation(video_spec(), config, (image,))
 
 
-def test_configured_native_h3_segment_ignores_its_source_video_in_plan_media():
+def test_native_segment_source_does_not_enable_ordinary_video_or_text():
     from opendirector.domain.creation.generation import H3Segment, ResolvedReference
-    from opendirector.domain.creation.models import InputRules
-    plan = {
-        'source': 'manual', 'interface': 'h3', 'sampling': 'default', 'modes': ['image', 'audio'],
-    }
-    config = model('video', videoAdapter='minimax_h3').model_copy(update={
-        'inputRules': InputRules.model_validate(input_rules({
-            'kind': 'video', 'url': 'https://models.example/v1', 'modelId': 'example',
-            'connectionType': 'api', 'protocol': 'vllm_omni', 'authMode': 'none',
-            'videoAdapter': 'minimax_h3', 'videoInputs': plan,
-        })),
-    })
-    guide = ResolvedReference(**resolved('video'))
-    spec = video_spec(videoMode='reference', durationSeconds=5,
-                      h3Segment=H3Segment(guideReferenceId=guide.referenceId, sourceFrames=(0, 21)))
-    validate_generation(spec, config, (guide,), submitting=True)
-
-
-def test_configured_native_h3_text_only_request_still_requires_text_mode():
-    from opendirector.domain.creation.models import InputRules
     from opendirector.domain.projects import ProjectError
-    plan = {
-        'source': 'manual', 'interface': 'h3', 'sampling': 'default', 'modes': ['image', 'audio'],
-    }
-    config = model('video', videoAdapter='minimax_h3').model_copy(update={
-        'inputRules': InputRules.model_validate(input_rules({
-            'kind': 'video', 'url': 'https://models.example/v1', 'modelId': 'example',
-            'connectionType': 'api', 'protocol': 'vllm_omni', 'authMode': 'none',
-            'videoAdapter': 'minimax_h3', 'videoInputs': plan,
-        })),
-    })
+    config = model('video', videoAdapter='minimax_h3',
+                   videoInputs=dict(source='manual', interface='h3', modes=['image', 'audio']))
+    source = ResolvedReference(**resolved('video'))
+    spec = video_spec(videoMode='reference', durationSeconds=5)
+    segment = video_spec(videoMode='reference', durationSeconds=5, h3Segment=H3Segment())
+    validate_generation(segment, config, (source,), submitting=True)
+    with pytest.raises(ValueError, match='视频参考素材数量超过上限'):
+        validate_generation(spec, config, (source,), submitting=True)
     with pytest.raises(ProjectError, match='Text-only generation is disabled'):
-        validate_generation(video_spec(videoMode='reference', durationSeconds=5), config, (), submitting=True)
+        validate_generation(spec, config, (), submitting=True)
 
 
 def check_transmitted_text_reference_implicitly_supplies_a_blank_prompt():

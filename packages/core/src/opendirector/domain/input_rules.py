@@ -24,11 +24,11 @@ H3_IMAGE_PROFILES = frozenset({'minimax-h3-image', 'vllm-omni-minimax-h3-image',
 NATIVE_H3_INPUT_MODES = frozenset({'text', 'image', 'audio', 'first', 'continuation'})
 
 
-def normalize_video_inputs(config):
+def normalize_video_inputs(config, *, profile=None):
     plan = config.get('videoInputs')
     if not plan:
         return plan
-    if _adapter_rules(config)['profile'] != 'vllm-omni-h3':
+    if (profile or _adapter_rules(config)['profile']) != 'vllm-omni-h3':
         return plan
     modes = [mode for mode in plan['modes'] if mode in NATIVE_H3_INPUT_MODES]
     if not modes or set(modes) == {'audio'}:
@@ -351,10 +351,8 @@ def _adapter_rules(config):
 def model_input_rules(config):
     rules = _adapter_rules(config)
     if rules['profile'] in {'fasth3-omni', 'vllm-omni-h3'} and config.get('videoInputs'):
-        plan = normalize_video_inputs(config)
+        plan = normalize_video_inputs(config, profile=rules['profile'])
         modes = set(plan['modes'])
-        if rules['profile'] == 'vllm-omni-h3':
-            modes.intersection_update({'text', 'image', 'audio', 'first', 'continuation'})
         slots = [role for key, role in [('first', 'first_frame'), ('last', 'last_frame')]
                  if key in modes or 'pair' in modes]
         allowed = ['reference'] if modes.intersection({'text', 'image', 'video', 'audio'}) else []

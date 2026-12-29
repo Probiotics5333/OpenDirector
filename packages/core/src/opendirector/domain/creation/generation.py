@@ -784,7 +784,6 @@ def validate_generation(spec: GenerationSpec, model: ModelConfigPublic, referenc
             raise ValueError('参考文件超过模型的单文件大小限制。')
     kinds = [ref.asset.kind for ref in references
              if ref.transmission != 'context_only' and ref.referenceId != guide_id]
-    plan_kinds = [ref.asset.kind for ref in transmitted]
     if spec.kind == 'audio' and rules.profile == 'vllm-omni-music':
         # Count connected recordings even where the policy would leave them
         # unsent: a music piece silently ignoring its reference would mislead.
@@ -891,9 +890,11 @@ def validate_generation(spec: GenerationSpec, model: ModelConfigPublic, referenc
     if params.videoMode not in rules.videoModes:
         raise ValueError(f"当前模型不支持视频模式 {params.videoMode}；允许值：{', '.join(rules.videoModes)}。")
     if submitting and rules.videoInputs:
-        enabled = rules.videoInputs.modes
+        enabled = set(rules.videoInputs.modes)
         if params.videoMode == 'reference':
-            media = set(plan_kinds) - {'text'}
+            media = {ref.asset.kind for ref in transmitted if ref.asset.kind != 'text'}
+            if h3_segment is not None and rules.profile == 'vllm-omni-h3':
+                enabled.add('video')
             if not media and 'text' not in enabled and guide is None:
                 raise ProjectError('Text-only generation is disabled. Add reference media.', 422, code='video_input_text')
             if media.difference(enabled):
