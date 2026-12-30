@@ -51,6 +51,14 @@ def _validate_local_capabilities(item):
         raise ProjectError('本地模型能力配置无效。', 409, code='local_h3_capabilities')
 
 
+def _set_video_inputs(item, plan):
+    if not plan or item['kind'] != 'video' or item['protocol'] != 'vllm_omni':
+        return
+    normalized = normalize_video_inputs({**item, 'videoInputs': plan})
+    if item['videoAdapter'] != 'fasth3_dual':
+        item['videoInputs'] = normalized
+
+
 def _validate_model(item):
     _validate_local_capabilities(item)
     settings = {key: item[key] for key in ('kind', 'modelId', 'url', 'protocol', 'connectionType',
@@ -416,8 +424,7 @@ class ModelConfigs:
             item['videoAdapter'] = video_adapter if video_adapter is not None else (existing or {}).get('videoAdapter', 'auto')
             if not inputs_supplied and video_inputs is None:
                 video_inputs = (existing or {}).get('videoInputs')
-            if video_inputs and kind == 'video' and connection['protocol'] == 'vllm_omni' and item['videoAdapter'] != 'fasth3_dual':
-                item['videoInputs'] = normalize_video_inputs({**item, 'videoInputs': video_inputs})
+            _set_video_inputs(item, video_inputs)
             raw = video_capabilities if capabilities_supplied or video_capabilities is not None else (existing or {}).get('videoCapabilities')
             if existing and 'storage' in existing:
                 item['storage'] = existing['storage']
@@ -591,8 +598,7 @@ class ModelConfigs:
             options = model_options.get(field['modelId'], {})
             item['videoAdapter'] = options.get('videoAdapter') or video_adapter or (old or {}).get('videoAdapter', 'auto')
             video_inputs = options.get('videoInputs', (old or {}).get('videoInputs'))
-            if video_inputs and kind == 'video' and connection['protocol'] == 'vllm_omni' and item['videoAdapter'] != 'fasth3_dual':
-                item['videoInputs'] = normalize_video_inputs({**item, 'videoInputs': video_inputs})
+            _set_video_inputs(item, video_inputs)
             modalities = options.get('inputModalities', input_modalities if input_modalities is not None else (old or {}).get('inputModalities'))
             item['inputModalities'] = agent_input_modalities(kind, modalities)
             caps = options.get('videoCapabilities', video_capabilities if capabilities_supplied or video_capabilities is not None else (old or {}).get('videoCapabilities'))

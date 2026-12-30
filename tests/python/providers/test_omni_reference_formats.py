@@ -34,7 +34,9 @@ def test_video_formats_round_trip_and_reject_incompatible_batch(tmp_path):
     with make_api_case(tmp_path) as (client, _):
         result = client.post('/api/model-configs', json={**config, **mixed})
         assert result.is_success, result.text
-        batch = dict(config, modelIds=[model, 'audio-model'], modelOptions={model: mixed, 'audio-model': audio})
+        config_id = result.json()['id']
+        batch = dict(config, configId=config_id, modelIds=[model, 'audio-model'],
+                     modelOptions={model: mixed, 'audio-model': audio})
         result = client.post('/api/model-configs/batch', json=batch)
         assert result.is_success, result.text
     with make_api_case(tmp_path) as (client, _):
@@ -51,13 +53,31 @@ def test_video_formats_round_trip_and_reject_incompatible_batch(tmp_path):
             {**options('omni_references', ['image']), 'videoAdapter': 'magi2'},
             {**options('standard', ['first']), 'videoAdapter': 'minimax_h3'},
             {**options('h3', ['first']), 'videoAdapter': 'standard'},
+            {**options('magi2', ['image']), 'videoAdapter': 'fasth3_dual'},
+            {**options('h3', ['audio']), 'videoAdapter': 'fasth3_dual'},
         ]:
-            single = client.post('/api/model-configs', json={**config, **invalid})
+            single = client.patch(f'/api/model-configs/{config_id}', json={**config, **invalid})
             assert single.status_code == 422
             batch['modelOptions'] = {model: options('standard', ['text']), 'audio-model': invalid}
             failed = client.post('/api/model-configs/batch', json=batch)
             assert failed.status_code == 422
             assert {row['modelId']: row for row in client.get('/api/model-configs').json()} == saved
+
+
+def test_legacy_dual_without_input_plan_keeps_both_frame_roles(tmp_path):
+    config = payload("video", modelId="legacy", protocol="vllm_omni", connectionType="self_hosted",
+                     videoAdapter="fasth3_dual")
+    with make_api_case(tmp_path) as (client, _):
+        created = client.post('/api/model-configs', json=config)
+        assert created.is_success, created.text
+        batch = dict(config, configId=created.json()['id'], modelIds=[config['modelId']])
+        updated = client.post('/api/model-configs/batch', json=batch)
+        assert updated.is_success, updated.text
+    with make_api_case(tmp_path) as (client, _):
+        saved, = client.get('/api/model-configs').json()
+        assert saved['videoAdapter'] == 'fasth3_dual'
+        assert not saved['inputRules'].get('videoInputs')
+        assert saved['inputRules']['frameRoles'] == ['first_frame', 'last_frame']
 
 
 @pytest.mark.parametrize("adapter,mode,kinds,field,extra", [
