@@ -1426,6 +1426,7 @@
   display: contents;
 }
 
+.cw-generation-mode-tooltip,
 .cw-preset-select {
   display: inline-flex;
   align-items: center;

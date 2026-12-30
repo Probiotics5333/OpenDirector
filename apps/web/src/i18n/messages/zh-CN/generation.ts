@@ -44,7 +44,7 @@ export const generation = {
 
   "generation.mode.firstOnly": "首帧生成",
   "generation.mode.dualHint": "请分别选择首帧和尾帧。只用文字生成时，请切回全能参考。",
-  "generation.mode.singleHint": "添加一张图片指定开场画面，留空时使用文字生成。",
+  "generation.mode.singleHint": "只支持首帧，即支持添加一张图片指定开场画面，留空时使用文字生成。",
   "generation.mode.controlHint": "添加控制视频，用它引导画面结构与动作。",
   "generation.mode.continueHint": "选择要接续的原视频，再描述接下来发生的事。",
   "generation.mode.referenceHint": "输入文字即可生成。添加的素材作为参考，不会自动指定为首帧。",

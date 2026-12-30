@@ -31,7 +31,7 @@ import type { MessageKey } from "../../i18n/types.ts";
 import type { CanvasNode, CanvasNodeData, GenerationSettings } from "../providers/model";
 import { LOCAL_DEMO_MODEL, usableVideoNode } from "../providers/model";
 import { CanvasIcon } from "./CanvasIcon";
-import { TooltipButton } from "./TooltipButton";
+import { TooltipButton, TooltipRegion } from "./TooltipButton";
 import { ComposerPopover } from "./ComposerPopover";
 import type { ComposerPreviewSpace } from "./composerPopoverGeometry";
 import { DubbingControls } from "./DubbingControls";
@@ -786,11 +786,15 @@ export function NodeComposer({
   const single = omni && serviceModes.includes("first_frame") && !config?.inputRules.frameRoles?.includes("last_frame");
   const frameHint = inputs ? (["first","last","pair"] as const).filter(k => inputs.includes(k)).map(k =>
     t(k==="first" ? "generation.mode.onlyFirst" : k==="last" ? "generation.mode.onlyLast" : "generation.mode.both")).join(" / ") : "";
-  const modeHint = firstLast
-    ? frameHint || t(dual ? "generation.mode.dualHint" : "generation.mode.singleHint")
-    : settings.videoMode === "control" ? t("generation.mode.controlHint")
-    : settings.videoMode === "continuation" ? t("generation.mode.continueHint")
-    : t(inputs && !inputs.includes("text") ? "generation.mode.needsMedia" : "generation.mode.referenceHint");
+  const modeHint = (value: ComposerSettings["videoMode"]) => {
+    if (!omni) return undefined;
+    if (value === "first-last")
+      return frameHint || t(dual ? "generation.mode.dualHint" : "generation.mode.singleHint");
+    if (value === "control") return t("generation.mode.controlHint");
+    if (value === "continuation") return t("generation.mode.continueHint");
+    return t(inputs && !inputs.includes("text") ? "generation.mode.needsMedia" : "generation.mode.referenceHint");
+  };
+  const selectedModeHint = modeHint(settings.videoMode);
   const videoModes = [
     ...(!omni || serviceModes.includes("reference")
       ? [["reference", t(muse ? "generation.mode.museReference" : "generation.mode.reference")] as const] : []),
@@ -1359,9 +1363,9 @@ export function NodeComposer({
                 : mode === "image"
                   ? t("generation.prompt.imagePlaceholder")
                   : mode === "video"
-                    ? firstLast
-                      ? t("generation.prompt.videoPlaceholder")
-                      : t("generation.prompt.videoReferencePlaceholder")
+                    ? selectedModeHint
+                      ? `${t("generation.prompt.videoPlaceholder")} ${selectedModeHint}`
+                      : t(firstLast ? "generation.prompt.videoPlaceholder" : "generation.prompt.videoReferencePlaceholder")
                     : reading
                       ? t("generation.prompt.readingPlaceholder")
                       : music
@@ -1369,9 +1373,6 @@ export function NodeComposer({
                         : t("generation.prompt.audioPlaceholder")
           }
         />
-        {mode === "video" && omni && (
-          <p className="cw-audio-task-note" role="note">{modeHint}</p>
-        )}
         {separation && (
           <p className="cw-audio-task-note" role="note">
             {t("generation.separation.hint")}
@@ -1699,43 +1700,45 @@ export function NodeComposer({
               </span>
             )}
             {mode === "video" && config?.protocol !== "opendev_magi" && (
-              <select
-                aria-label={t("generation.videoMode")}
-                title={omni ? modeHint : undefined}
-                value={settings.videoMode ?? "reference"}
-                disabled={settingsDisabled}
-                onChange={(event) =>
-                  updateSettings({
-                    videoMode: event.target
-                      .value as ComposerSettings["videoMode"],
-                  })
-                }
-              >
-                {videoModes.map(([value, label]) => (
-                  <option
-                    key={value}
-                    value={value}
-                    disabled={modeUnsupported(value)}
-                    title={
-                      value === "first-last" &&
+              <TooltipRegion className="cw-generation-mode-tooltip" label={selectedModeHint ?? ""}>
+                <select
+                  aria-label={t("generation.videoMode")}
+                  aria-description={selectedModeHint}
+                  value={settings.videoMode ?? "reference"}
+                  disabled={settingsDisabled}
+                  onChange={(event) =>
+                    updateSettings({
+                      videoMode: event.target
+                        .value as ComposerSettings["videoMode"],
+                    })
+                  }
+                >
+                  {videoModes.map(([value, label]) => (
+                    <option
+                      key={value}
+                      value={value}
+                      disabled={modeUnsupported(value)}
+                      aria-description={
+                        value === "first-last" &&
+                        frameImageLimitIssue(
+                          { ...settings, videoMode: "first-last" },
+                          incomingNodes,
+                        )
+                          ? frameImageLimitMessage()
+                          : modeHint(value)
+                      }
+                    >
+                      {value === "first-last" &&
                       frameImageLimitIssue(
                         { ...settings, videoMode: "first-last" },
                         incomingNodes,
                       )
-                        ? frameImageLimitMessage()
-                        : undefined
-                    }
-                  >
-                    {value === "first-last" &&
-                    frameImageLimitIssue(
-                      { ...settings, videoMode: "first-last" },
-                      incomingNodes,
-                    )
-                      ? t("generation.frame.limitTwo", { label })
-                      : label}
-                  </option>
-                ))}
-              </select>
+                        ? t("generation.frame.limitTwo", { label })
+                        : label}
+                    </option>
+                  ))}
+                </select>
+              </TooltipRegion>
             )}
             {followsReference && (
               <select

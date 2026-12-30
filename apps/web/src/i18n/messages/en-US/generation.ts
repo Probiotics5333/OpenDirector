@@ -46,7 +46,7 @@ export const generation = {
 
   "generation.mode.firstOnly": "Start frame",
   "generation.mode.dualHint": "Choose both frames. For text alone, switch to Omni reference.",
-  "generation.mode.singleHint": "Add a starting image or leave it empty to generate from text.",
+  "generation.mode.singleHint": "Only the first frame is supported. Add a starting image or leave it empty to generate from text.",
   "generation.mode.controlHint": "Add a control video to guide composition and movement.",
   "generation.mode.continueHint": "Choose a video and describe what happens next.",
   "generation.mode.referenceHint": "Type a prompt to generate. Reference media do not set the starting frame.",
