@@ -288,7 +288,7 @@ export function useBackendModels(projectId: string) {
     const record = (status: RuntimeInfo["status"]) => {
       if (!abort.signal.aborted) setHarnessCheck({ projectId, runtime: activeHarness, attempt: harnessAttempt, status });
     };
-    void chatRuntimeStatus(projectId, activeHarness, abort.signal, true)
+    void chatRuntimeStatus(projectId, activeHarness, abort.signal, "background")
       .then(status => record(status.available ? status.status : "not_installed"))
       .catch(() => record("unknown"));
     return () => abort.abort();

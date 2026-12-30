@@ -730,7 +730,7 @@ class NativeRuntime:
                 native_calls = {}
                 workspace_blocked = False
                 pi_state = {}
-                pending_login = None
+                pending_login = []
                 antigravity_state = {'redact': lambda text: redacted(text, config, token)}
                 with (run_dir / f'{turn_id}.{runtime}.jsonl').open('a', encoding='utf-8') as trace:
                     while (event := await queue.get()) is not None:
@@ -739,13 +739,14 @@ class NativeRuntime:
                         trace.flush()
                         if 'native' in event:
                             codex_turn_failed = runtime == 'codex' and event['native'].get('type') == 'turn.failed'
-                            if pending_login and event['native'].get('type') in {'assistant', 'user', 'result', 'error'}:
+                            if pending_login and event['native'].get('type') in {'result', 'error'}:
                                 raw = event['native']
                                 if workbuddy.login_failure(raw) or (cli_turn_failed(raw)
                                         and not any(raw.get(key) for key in ('error', 'errors', 'errors_info', 'result'))):
                                     raise workbuddy.login_error()
-                                yield pending_login
-                                pending_login = None
+                                for delta in pending_login:
+                                    yield delta
+                                pending_login.clear()
                             if reported := reported_model(runtime, event['native']):
                                 yield {'type': 'model', 'model': reported}
                             for item in (deepseek.events(event['native'], native_calls) if runtime == 'deepseek'
@@ -753,9 +754,9 @@ class NativeRuntime:
                                     else antigravity.events(event['native'], antigravity_state) if runtime == 'antigravity'
                                     else text_events(runtime, event['native'])):
                                 if (runtime == 'workbuddy' and item['type'] == 'delta'
-                                        and len(event['native']['message']['content']) == 1
-                                        and workbuddy.login_echo(item['text'])):
-                                    pending_login = item
+                                        and (pending_login or (len(event['native']['message']['content']) == 1
+                                             and workbuddy.login_echo(item['text'])))):
+                                    pending_login.append(item)
                                     continue
                                 if runtime == 'deepseek' and item['type'] == 'tool':
                                     workspace_blocked = deepseek.workspace_denied(event['native'], work)
@@ -769,8 +770,8 @@ class NativeRuntime:
                                 workspace_blocked = False
                             yield event
                     completed_session = await pump
-                    if pending_login:
-                        yield pending_login
+                    for delta in pending_login:
+                        yield delta
                     if runtime == 'pi':
                         pi.finish(pi_state)
                     if workspace_blocked:

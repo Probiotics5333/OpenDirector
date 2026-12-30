@@ -12,6 +12,7 @@ from opendirector.domain.projects import ProjectError
 
 INITIALIZE_TIMEOUT = 30
 SETTING_SOURCES = 'user'
+_HTTP_401 = re.compile(r'\b(?:http(?:/\d(?:\.\d)?)?\s+401|401\s+unauthorized)\b', re.I)
 _LOGIN = re.compile(
     r'(?:error:\s*)?(?:authentication (?:required|failed)\b|(?:http(?:/\d\.\d)?\s+)?401\b|'
     r'unauthorized\b|auth(?:entication)?_(?:required|failed|error)\b|invalid_api_key\b|token_expired\b)', re.I)
@@ -34,7 +35,9 @@ def auth_error(detail) -> bool:
                     'status_code', 'statusCode', 'message', 'result', 'details'))
     if isinstance(detail, list):
         return any(auth_error(item) for item in detail)
-    return detail == 401 or isinstance(detail, str) and bool(_LOGIN.match(detail.strip()))
+    if isinstance(detail, str):
+        return bool(_LOGIN.match(detail.strip()) or _HTTP_401.search(detail))
+    return detail == 401
 
 
 def login_failure(event: dict) -> bool:
@@ -49,7 +52,7 @@ def login_failure(event: dict) -> bool:
 def login_echo(text: str) -> bool:
     return bool(re.fullmatch(
         r'(?:error:\s*)?(?:authentication (?:required|failed)\. Please use /login command to sign in to your account'
-        r'|(?:HTTP )?401 Unauthorized)\.?', text.strip(), re.I))
+        r'|(?:HTTP(?:/\d(?:\.\d)?)? )?401 Unauthorized)\.?', text.strip(), re.I))
 
 
 def login_error() -> ProjectError:
@@ -97,7 +100,7 @@ async def initialize(binary: str) -> tuple[str, list | None]:
         try:
             event = json.loads(line)
         except ValueError:
-            if auth_error(line):
+            if not line.lstrip().startswith('"') and auth_error(line):
                 return 'needs_login', None
             continue
         if not isinstance(event, dict):

@@ -347,13 +347,14 @@ import {
       group: "harness", modelSource: "cli", modelOverride: true,
     };
     let calls = 0;
+    let status = "ready";
     t.mock.method(globalThis, "fetch", async (url: string) => {
       if (url.endsWith("?probe=false")) return Response.json([runtime]);
       assert.ok(url.endsWith("/workbuddy/status"));
       calls++;
-      return Response.json({ ...runtime, status: "ready" });
+      return Response.json({ ...runtime, status });
     });
-    const probe = (force = false) => chatRuntimeStatus("p", "workbuddy", undefined, force);
+    const probe = (force: boolean | "background" = false) => chatRuntimeStatus("p", "workbuddy", undefined, force);
     const initial = probe();
     recordRuntimeLoginFailure("workbuddy");
     assert.equal((await chatRuntimeInventory("other"))[0].status, "needs_login");
@@ -364,9 +365,18 @@ import {
     assert.equal((await pending).status, "needs_login");
     assert.equal((await probe()).status, "needs_login");
     assert.equal((await chatRuntimeInventory("other"))[0].status, "needs_login");
+    const later = Date.now() + 60_000;
+    t.mock.method(Date, "now", () => later);
+    assert.equal((await chatRuntimeInventory("other"))[0].status, "needs_login");
+    assert.equal((await probe()).status, "needs_login");
+    assert.equal((await probe("background")).status, "needs_login");
     assert.equal(calls, 3);
+    status = "unknown";
+    assert.equal((await probe(true)).status, "needs_login");
+    status = "ready";
+    assert.equal((await probe()).status, "needs_login");
     assert.equal((await probe(true)).status, "ready");
-    assert.equal(calls, 4);
+    assert.equal(calls, 5);
   });
 
   test("canvas changes reuse a known runtime status without probing the other harnesses", async (t) => {

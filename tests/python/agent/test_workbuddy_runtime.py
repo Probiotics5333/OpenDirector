@@ -88,6 +88,7 @@ def test_probe_rejects_inconclusive_zero_exit(tmp_path, monkeypatch, output, exp
     {'type': 'result', 'is_error': True, 'errors': [LOGIN_GATE]},
     {'type': 'result', 'is_error': True, 'errors': ['401 Fixture: unauthorized']},
     {'type': 'result', 'is_error': True, 'result': 'HTTP 401 Unauthorized'},
+    {'type': 'result', 'is_error': True, 'result': 'Request failed with HTTP 401 Unauthorized'},
     {'type': 'result', 'is_error': True, 'errors_info': [{'category': 'custom_model_auth', 'status': 401}]},
     {'type': 'result', 'is_error': True, 'errors_info': [{'category': 'authentication_required'}]},
     {'type': 'result', 'is_error': True, 'errors_info': [{'details': 'Error: 401 Unauthorized'}]},
@@ -211,12 +212,15 @@ sys.stdin.read()
 
 
 @pytest.mark.parametrize('failed', [True, False])
-@pytest.mark.parametrize('echo', ['401 Unauthorized', 'Error: ' + LOGIN_GATE.replace('required', 'failed')])
+@pytest.mark.parametrize('echo', ['401 Unauthorized', 'HTTP/1.1 401 Unauthorized',
+                                   'Error: ' + LOGIN_GATE.replace('required', 'failed')])
 def test_login_echo_depends_on_terminal_outcome(tmp_path, monkeypatch, failed, echo):
     events = [
         {'type': 'assistant', 'message': {'content': [{'type': 'text', 'text': echo}]}},
         {'type': 'system', 'subtype': 'usage_update'},
-        {'type': 'result', 'is_error': failed, 'errors': [echo] if failed else []},
+        {'type': 'user', 'message': {'content': []}},
+        {'type': 'assistant', 'message': {'content': [{'type': 'text', 'text': ' (example)'}]}},
+        {'type': 'result', 'is_error': failed, 'errors': [echo] if failed and echo != '401 Unauthorized' else []},
     ]
     cli = python_cli(tmp_path / 'codebuddy', f"""import json, sys
 json.loads(sys.stdin.readline())
@@ -236,7 +240,7 @@ for event in {events!r}:
         assert response.status_code == 200
         stream = [json.loads(line[6:]) for line in response.text.splitlines() if line.startswith('data: ')]
         reply = stream[-1]['conversation']['messages'][-1]
-        assert reply['text'] == ('' if failed else echo)
+        assert reply['text'] == ('' if failed else echo + ' (example)')
         assert reply.get('errorCode') == ('agent_cli_login' if failed else None)
         if not failed:
             assert reply['status'] == 'complete'
