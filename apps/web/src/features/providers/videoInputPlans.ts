@@ -47,11 +47,16 @@ export function needsCompiler(options: ModelOptions) {
   return options.videoAdapter === "auto" && Boolean(options.videoInputs?.modes.some(mode => !basic.includes(mode)));
 }
 
-function resolve(id: string, choice: VideoAdapter, modes: VideoInput[]): VideoAdapter {
+function fallback(modes: VideoInput[]): VideoAdapter {
+  return modes.every(mode => basic.includes(mode)) ? "standard" : "auto";
+}
+
+function resolve(id: string, choice: VideoAdapter, modes: VideoInput[], current?: VideoAdapter): VideoAdapter {
+  if ((choice === "auto" || choice === "h3") &&
+      (current === "minimax_h3" || current === "fasth3" || current === "h3")) return current;
   if (choice !== "auto") return choice;
   const known = knownAdapter(id.split("/").pop()!.toLowerCase());
-  if (known !== "auto") return known;
-  return modes.every(mode => basic.includes(mode)) ? "standard" : "auto";
+  return known === "auto" ? fallback(modes) : known;
 }
 
 function defaultInputs(name: string, adapter: VideoAdapter): VideoInput[] {
@@ -62,10 +67,11 @@ function defaultInputs(name: string, adapter: VideoAdapter): VideoInput[] {
   return supportedInputs(adapter);
 }
 
-export function recommendVideo(id: string, flags: Record<string, boolean> = {}, choice: VideoAdapter = "auto"): { videoAdapter: VideoAdapter; videoInputs: VideoInputs } {
+export function recommendVideo(id: string, flags: Record<string, boolean> = {}, choice: VideoAdapter = "auto",
+  current?: VideoAdapter): { videoAdapter: VideoAdapter; videoInputs: VideoInputs } {
   const name = id.split("/").pop()!.toLowerCase();
   const declared = all.filter(key => flags[key] === true);
-  const adapter = resolve(id, choice, declared);
+  const adapter = resolve(id, choice, declared, current);
   const defaults = defaultInputs(name, adapter);
   const modes = declared.length ? declared.filter(key => supportedInputs(adapter).includes(key))
     : defaults.filter(key => flags[key] !== false);
@@ -75,9 +81,12 @@ export function recommendVideo(id: string, flags: Record<string, boolean> = {}, 
 }
 
 export function editInputs(id: string, plan: VideoInputs, modes: VideoInput[], choice = plan.interface, current?: VideoAdapter): ModelOptions {
-  const adapter = current && choice === "auto" && (current === "standard" || current === "auto")
-    ? modes.every(mode => basic.includes(mode)) ? "standard" : "auto"
-    : current ?? resolve(id, choice, modes);
+  let adapter: VideoAdapter;
+  if (current && choice === "auto" && plan.interface === "auto") {
+    adapter = current === "standard" || current === "auto" ? fallback(modes) : current;
+  } else {
+    adapter = resolve(id, choice, modes, choice === "h3" ? current : undefined);
+  }
   return {
     videoAdapter: adapter,
     videoInputs: { ...plan, interface: choice, source: "manual", modes },

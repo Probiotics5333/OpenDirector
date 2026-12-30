@@ -85,10 +85,10 @@ export function VideoInputsEditor({ id, options, recommendation, disabled, chang
   };
   const choose = (format: RequestFormat) => {
     if (plan.source === "existing" || plan.source === "pending") {
-      change(recommendVideo(id, recommendation?.flags, format));
+      change(recommendVideo(id, recommendation?.flags, format, format === "h3" ? options.videoAdapter : undefined));
       return;
     }
-    change(editInputs(id, plan, plan.modes, format));
+    change(editInputs(id, plan, plan.modes, format, options.videoAdapter));
   };
   const showFormat = () => {
     if (details.current) details.current.open = true;

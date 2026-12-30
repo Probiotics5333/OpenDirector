@@ -44,9 +44,14 @@ def test_video_formats_round_trip_and_reject_incompatible_batch(tmp_path):
         assert rules['videoModes'] == ['reference', 'first_frame']
         assert rules['allowedKinds'] == ['text', 'image', 'video']
         assert saved['audio-model']['inputRules']['audioReferenceStandalone']
-        for adapter, modes in [('standard', ['image']), ('omni_references', ['last']), ('auto', ['video']),
-                               ('omni_references', ['text', 'audio']), ('magi2', ['pair'])]:
-            invalid = options(adapter, modes)
+        for invalid in [
+            options('standard', ['image']), options('omni_references', ['last']), options('auto', ['video']),
+            options('omni_references', ['text', 'audio']), options('magi2', ['pair']),
+            {**options('magi2', ['image']), 'videoAdapter': 'omni_references'},
+            {**options('omni_references', ['image']), 'videoAdapter': 'magi2'},
+            {**options('standard', ['first']), 'videoAdapter': 'minimax_h3'},
+            {**options('h3', ['first']), 'videoAdapter': 'standard'},
+        ]:
             single = client.post('/api/model-configs', json={**config, **invalid})
             assert single.status_code == 422
             batch['modelOptions'] = {model: options('standard', ['text']), 'audio-model': invalid}

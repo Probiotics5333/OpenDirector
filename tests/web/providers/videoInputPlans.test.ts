@@ -106,6 +106,23 @@ test("custom deployments retain a continuation-only declaration without upgradin
   }
 });
 
+test("rechecking and selecting the H3 family preserve the deployed request format", () => {
+  for (const adapter of ["minimax_h3", "fasth3", "h3"] as const) {
+    for (const choice of ["auto", "h3"] as const) {
+      const checked = recommendVideo("custom", {image: true}, choice, adapter);
+      assert.equal(checked.videoAdapter, adapter);
+      assert.equal(checked.videoInputs.interface, choice);
+      assert.equal(checked.videoInputs.source, "service");
+      assert.equal(needsCompiler(checked), false);
+    }
+    const plan = recommendVideo("custom", {image: true}, adapter).videoInputs;
+    const explicit = editInputs("custom", {...plan, interface: "auto"}, ["image"], "h3", adapter);
+    assert.equal(explicit.videoAdapter, adapter);
+    assert.equal(editInputs("custom", plan, ["image"], "magi2", adapter).videoAdapter, "magi2");
+    assert.equal(editInputs("custom", plan, ["image"], "auto", adapter).videoAdapter, "auto");
+  }
+});
+
 test("native H3 retains its request compiler on discovery and restore", () => {
   for (const id of ["MiniMaxAI/MiniMax-H3", "MiniMax-H3-Ref2VA"]) {
     assert.equal(recommendVideo(id).videoAdapter, "minimax_h3");

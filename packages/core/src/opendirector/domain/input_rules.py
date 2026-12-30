@@ -36,6 +36,10 @@ def normalize_video_inputs(config, *, profile=None):
         plan = dict(interface=adapter, source='preset', modes=list(REFERENCE_VIDEO_INPUTS))
     modes = list(dict.fromkeys(plan['modes']))
     profile = profile or _adapter_rules(config)['profile']
+    family = 'h3' if profile in {'fasth3-omni', 'vllm-omni-h3'} else (
+        adapter if adapter in REFERENCE_ADAPTERS else 'standard')
+    if plan.get('interface', 'auto') not in {'auto', family}:
+        raise ProjectError(contract_text('video_input_format'), 422, code='video_input_format')
     if profile == 'vllm-omni-h3':
         modes = [mode for mode in modes if mode in NATIVE_H3_INPUT_MODES]
         if not modes or set(modes) == {'audio'}:

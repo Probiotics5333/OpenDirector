@@ -271,9 +271,9 @@ export function ModelServiceForm({
     const result = await detectVideoInputs({...value,modelId:id}, connection?.id);
     if (discoveryKeyRef.current !== discoveryKey) return [];
     const updates = Object.fromEntries(result.models.map(key => {
-      const { videoInputs } = optionsFor(key);
-      const suggestion = recommendVideo(key, result.inputs[key], restore ? "auto" : videoInputs?.interface);
-      if (suggestion.videoInputs && videoInputs && !restore)
+      const { videoAdapter, videoInputs } = restore ? {} : optionsFor(key);
+      const suggestion = recommendVideo(key, result.inputs[key], videoInputs?.interface, videoAdapter);
+      if (videoInputs)
         suggestion.videoInputs.sampling = videoInputs.sampling;
       return [key, suggestion];
     }));
