@@ -88,6 +88,10 @@ def test_probe_rejects_inconclusive_zero_exit(tmp_path, monkeypatch, output, exp
     {'type': 'result', 'is_error': True, 'errors': [LOGIN_GATE]},
     {'type': 'result', 'is_error': True, 'errors': ['401 Fixture: unauthorized']},
     {'type': 'result', 'is_error': True, 'result': 'HTTP 401 Unauthorized'},
+    {'type': 'result', 'is_error': True, 'errors_info': [{'category': 'custom_model_auth', 'status': 401}]},
+    {'type': 'result', 'is_error': True, 'errors_info': [{'category': 'authentication_required'}]},
+    {'type': 'result', 'is_error': True, 'errors_info': [{'details': 'Error: 401 Unauthorized'}]},
+    {'type': 'error', 'error': {'type': 'authentication_error'}},
     {'type': 'error', 'error': {'status': 401}},
     {'type': 'error', 'message': 'Authentication failed. Please use /login command to sign in to your account'},
 ])
@@ -103,6 +107,10 @@ def test_login_classification_preserves_normal_replies_and_other_failures():
         event = {'type': 'assistant', 'message': {'content': [{'type': 'text', 'text': text}]}}
         assert native.text_events('workbuddy', event) == [{'type': 'delta', 'text': text}]
         assert native.text_events('workbuddy', {'type': 'result', 'is_error': False, 'result': text}) == []
+    with pytest.raises(ProjectError) as failure:
+        native.text_events('workbuddy', {'type': 'result', 'is_error': True,
+            'errors_info': [{'category': 'custom_model_auth', 'details': 'model unavailable'}]})
+    assert failure.value.status == 502
     for runtime, text in [('workbuddy', '429 limit'), ('workbuddy', 'could not open file 401'),
                           ('claude', '401 Unauthorized')]:
         with pytest.raises(ProjectError) as error:
@@ -203,11 +211,12 @@ sys.stdin.read()
 
 
 @pytest.mark.parametrize('failed', [True, False])
-def test_login_echo_depends_on_terminal_outcome(tmp_path, monkeypatch, failed):
+@pytest.mark.parametrize('echo', ['401 Unauthorized', 'Error: ' + LOGIN_GATE.replace('required', 'failed')])
+def test_login_echo_depends_on_terminal_outcome(tmp_path, monkeypatch, failed, echo):
     events = [
-        {'type': 'assistant', 'message': {'content': [{'type': 'text', 'text': '401 Unauthorized'}]}},
+        {'type': 'assistant', 'message': {'content': [{'type': 'text', 'text': echo}]}},
         {'type': 'system', 'subtype': 'usage_update'},
-        {'type': 'result', 'is_error': failed, 'errors': ['401 Unauthorized'] if failed else []},
+        {'type': 'result', 'is_error': failed, 'errors': [echo] if failed else []},
     ]
     cli = python_cli(tmp_path / 'codebuddy', f"""import json, sys
 json.loads(sys.stdin.readline())
@@ -227,7 +236,7 @@ for event in {events!r}:
         assert response.status_code == 200
         stream = [json.loads(line[6:]) for line in response.text.splitlines() if line.startswith('data: ')]
         reply = stream[-1]['conversation']['messages'][-1]
-        assert reply['text'] == ('' if failed else '401 Unauthorized')
+        assert reply['text'] == ('' if failed else echo)
         assert reply.get('errorCode') == ('agent_cli_login' if failed else None)
         if not failed:
             assert reply['status'] == 'complete'

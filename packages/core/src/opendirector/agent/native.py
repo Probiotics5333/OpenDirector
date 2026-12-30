@@ -742,7 +742,7 @@ class NativeRuntime:
                             if pending_login and event['native'].get('type') in {'assistant', 'user', 'result', 'error'}:
                                 raw = event['native']
                                 if workbuddy.login_failure(raw) or (cli_turn_failed(raw)
-                                        and not any(raw.get(key) for key in ('error', 'errors', 'result'))):
+                                        and not any(raw.get(key) for key in ('error', 'errors', 'errors_info', 'result'))):
                                     raise workbuddy.login_error()
                                 yield pending_login
                                 pending_login = None

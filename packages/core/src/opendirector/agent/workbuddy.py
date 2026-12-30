@@ -13,8 +13,8 @@ from opendirector.domain.projects import ProjectError
 INITIALIZE_TIMEOUT = 30
 SETTING_SOURCES = 'user'
 _LOGIN = re.compile(
-    r'(?:authentication (?:required|failed)\b|(?:http(?:/\d\.\d)?\s+)?401\b|'
-    r'unauthorized\b|authentication_failed\b|invalid_api_key\b|token_expired\b)', re.I)
+    r'(?:error:\s*)?(?:authentication (?:required|failed)\b|(?:http(?:/\d\.\d)?\s+)?401\b|'
+    r'unauthorized\b|auth(?:entication)?_(?:required|failed|error)\b|invalid_api_key\b|token_expired\b)', re.I)
 
 
 def launcher(binary: str) -> list[str]:
@@ -30,7 +30,8 @@ def launcher(binary: str) -> list[str]:
 def auth_error(detail) -> bool:
     if isinstance(detail, dict):
         return any(auth_error(detail.get(key)) for key in
-                   ('error', 'errors', 'code', 'status', 'status_code', 'statusCode', 'message', 'result'))
+                   ('error', 'errors', 'errors_info', 'category', 'type', 'code', 'status',
+                    'status_code', 'statusCode', 'message', 'result', 'details'))
     if isinstance(detail, list):
         return any(auth_error(item) for item in detail)
     return detail == 401 or isinstance(detail, str) and bool(_LOGIN.match(detail.strip()))
@@ -47,7 +48,7 @@ def login_failure(event: dict) -> bool:
 
 def login_echo(text: str) -> bool:
     return bool(re.fullmatch(
-        r'(?:authentication (?:required|failed)\. Please use /login command to sign in to your account'
+        r'(?:error:\s*)?(?:authentication (?:required|failed)\. Please use /login command to sign in to your account'
         r'|(?:HTTP )?401 Unauthorized)\.?', text.strip(), re.I))
 
 
