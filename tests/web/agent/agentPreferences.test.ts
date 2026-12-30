@@ -354,15 +354,19 @@ import {
       return Response.json({ ...runtime, status: "ready" });
     });
     const probe = (force = false) => chatRuntimeStatus("p", "workbuddy", undefined, force);
-    assert.equal((await probe()).status, "ready");
+    const initial = probe();
+    recordRuntimeLoginFailure("workbuddy");
+    assert.equal((await chatRuntimeInventory("other"))[0].status, "needs_login");
+    assert.equal((await initial).status, "needs_login");
+    assert.equal((await probe(true)).status, "ready");
     const pending = probe(true);
     recordRuntimeLoginFailure("workbuddy");
     assert.equal((await pending).status, "needs_login");
     assert.equal((await probe()).status, "needs_login");
     assert.equal((await chatRuntimeInventory("other"))[0].status, "needs_login");
-    assert.equal(calls, 2);
-    assert.equal((await probe(true)).status, "ready");
     assert.equal(calls, 3);
+    assert.equal((await probe(true)).status, "ready");
+    assert.equal(calls, 4);
   });
 
   test("canvas changes reuse a known runtime status without probing the other harnesses", async (t) => {
