@@ -310,10 +310,19 @@ export const deleteConversation = (projectId: string, id: string) =>
 const runtimeStatuses = new Map<AgentRuntime, { value: RuntimeInfo; expires: number }>();
 const discoveryTtlMs = 30_000;
 
+export function recordRuntimeLoginFailure(runtime: AgentRuntime) {
+  const cached = runtimeStatuses.get(runtime);
+  if (cached) runtimeStatuses.set(runtime, {
+    value: { ...cached.value, status: "needs_login" }, expires: Date.now() + discoveryTtlMs,
+  });
+}
+
 export async function chatRuntimeStatus(id: string, runtime: AgentRuntime, signal?: AbortSignal, refresh = false) {
   const cached = runtimeStatuses.get(runtime);
   if (!refresh && cached && cached.expires > Date.now()) return cached.value;
   const value = await request<RuntimeInfo>(path(id) + `/runtimes/${runtime}/status`, { signal });
+  const latest = runtimeStatuses.get(runtime);
+  if (latest !== cached && latest?.value.status === "needs_login") return latest.value;
   runtimeStatuses.set(runtime, { value, expires: Date.now() + discoveryTtlMs });
   return value;
 }

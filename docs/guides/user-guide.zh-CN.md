@@ -73,7 +73,7 @@
 
 Antigravity 目前只在 macOS 上验证过；在 Linux 与 Windows 上，agy 是否执行 OpenDirector 的沙箱策略尚未验证。Antigravity 的会话保存在 `~/.gemini/antigravity-cli/` 下的 agy 全局历史中。
 
-WorkBuddy Code 使用 `codebuddy` 或 `cbc` 可执行程序。可独立安装 npm CLI（`npm install -g @tencent-ai/codebuddy-code`），或使用 WorkBuddy 桌面应用内置的 CLI。在终端运行 `codebuddy` 后执行 `/login` 完成登录，再回到 OpenDirector 重新检查。
+WorkBuddy Code 使用 `codebuddy` 或 `cbc` 可执行程序。可独立安装 npm CLI（`npm install -g @tencent-ai/codebuddy-code`），或使用 WorkBuddy 桌面应用内置的 CLI。在运行 OpenDirector 的电脑上打开终端，运行 `codebuddy` 后执行 `/login`。使用 API 密钥时，请检查 CLI 使用的密钥。在 Agent 菜单中选择 WorkBuddy Code，点击“重新检查”。检查只读取 CLI 的账号状态，不会发送测试消息。若模型服务拒绝凭据，修正后请重新检查并手动发送消息。
 
 打开“设置 → 模型接入”，按用途添加对话、图片、视频或音频模型。
 

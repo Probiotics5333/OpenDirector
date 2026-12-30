@@ -887,6 +887,16 @@ test("Assistant Failure — translates a stored failure code in the language sho
   }
 });
 
+test("WorkBuddy login failures name the CLI and recovery steps in either language", () => {
+  const message = { runtime: "workbuddy", errorCode: "agent_cli_login", error: "raw diagnostic" } as const;
+  const zh = inLocale("zh-CN", () => assistantFailureText(message, tNow));
+  const en = inLocale("en-US", () => assistantFailureText(message, tNow));
+  assert.match(zh, /codebuddy.*\/login.*重新检查/);
+  assert.match(en, /codebuddy.*\/login.*Check again/);
+  assert.doesNotMatch(zh + en, /raw diagnostic/);
+  assert.doesNotMatch(assistantFailureText({ ...message, runtime: "claude" }), /codebuddy/);
+});
+
 test("Codex recovery uses the failed turn's runtime and code, never the raw diagnostic", () => {
   const cases = [
     ["agent_cli_login", /codex login/, /codex login/],

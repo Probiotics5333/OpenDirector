@@ -15,6 +15,7 @@ import {
   type Conversation,
   chatRuntimeInventory,
   chatRuntimeStatus,
+  recordRuntimeLoginFailure,
   streamPlanConfirmation,
   type RuntimeInfo,
 } from "../../../apps/web/src/backend/chat.ts";
@@ -340,6 +341,30 @@ import {
 
 // Chat Runtimes
 {
+  test("a WorkBuddy rejection wins over cached and in-flight checks until an explicit recheck", async (t) => {
+    const runtime: RuntimeInfo = {
+      id: "workbuddy", label: "WorkBuddy Code", status: "checking", available: true,
+      group: "harness", modelSource: "cli", modelOverride: true,
+    };
+    let calls = 0;
+    t.mock.method(globalThis, "fetch", async (url: string) => {
+      if (url.endsWith("?probe=false")) return Response.json([runtime]);
+      assert.ok(url.endsWith("/workbuddy/status"));
+      calls++;
+      return Response.json({ ...runtime, status: "ready" });
+    });
+    const probe = (force = false) => chatRuntimeStatus("p", "workbuddy", undefined, force);
+    assert.equal((await probe()).status, "ready");
+    const pending = probe(true);
+    recordRuntimeLoginFailure("workbuddy");
+    assert.equal((await pending).status, "needs_login");
+    assert.equal((await probe()).status, "needs_login");
+    assert.equal((await chatRuntimeInventory("other"))[0].status, "needs_login");
+    assert.equal(calls, 2);
+    assert.equal((await probe(true)).status, "ready");
+    assert.equal(calls, 3);
+  });
+
   test("canvas changes reuse a known runtime status without probing the other harnesses", async (t) => {
     const codex: RuntimeInfo = {
       id: "codex", label: "Codex", status: "checking", available: true,

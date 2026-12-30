@@ -186,6 +186,7 @@ export const assistant = {
   "assistant.reply.task": "任务：",
   "assistant.reply.plan": "计划",
   "assistant.reply.empty": "本次回复未生成内容。",
+  "assistant.workbuddy.login": "WorkBuddy 未登录或凭据被拒绝。请在运行 OpenDirector 的电脑上打开终端，运行 codebuddy 后输入 /login。使用 API 密钥时请检查密钥。然后在 Agent 菜单中选择 WorkBuddy Code，点击“重新检查”。",
   "assistant.codex.login": "Codex 未登录或凭据被拒绝。请在运行 OpenDirector 的电脑上打开终端，执行 codex login。使用自定义服务时，请检查该服务的凭据。",
   "assistant.codex.configuration": "Codex 无法读取配置。请在运行 OpenDirector 的电脑上执行 codex login status，按终端提示修正 config.toml 后重新检查。",
   "assistant.codex.model": "Codex 无法使用所选模型。请选择其他可用模型或改用 CLI 默认模型。",
