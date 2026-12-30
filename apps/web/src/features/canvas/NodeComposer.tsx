@@ -788,11 +788,18 @@ export function NodeComposer({
     t(k==="first" ? "generation.mode.onlyFirst" : k==="last" ? "generation.mode.onlyLast" : "generation.mode.both")).join(" / ") : "";
   const modeHint = (value: ComposerSettings["videoMode"]) => {
     if (!omni) return undefined;
-    if (value === "first-last")
+    if (value === "first-last") {
+      if (single && inputs?.includes("first"))
+        return t(inputs.includes("text") ? "generation.mode.singleHint" : "generation.mode.frameRequired");
       return frameHint || t(dual ? "generation.mode.dualHint" : "generation.mode.singleHint");
+    }
     if (value === "control") return t("generation.mode.controlHint");
     if (value === "continuation") return t("generation.mode.continueHint");
-    return t(inputs && !inputs.includes("text") ? "generation.mode.needsMedia" : "generation.mode.referenceHint");
+    if (!inputs) return t("generation.mode.referenceHint");
+    const types = (["image", "video", "audio"] as const)
+      .filter(kind => inputs.includes(kind)).map(kind => t(`models.video.${kind}`)).join(" / ");
+    if (!types) return t("generation.mode.textOnly");
+    return t(inputs.includes("text") ? "generation.mode.mediaOptional" : "generation.mode.mediaRequired", { types });
   };
   const selectedModeHint = modeHint(settings.videoMode);
   const videoModes = [

@@ -271,13 +271,10 @@ export function ModelServiceForm({
     const result = await detectVideoInputs({...value,modelId:id}, connection?.id);
     if (discoveryKeyRef.current !== discoveryKey) return [];
     const updates = Object.fromEntries(result.models.map(key => {
-      const { videoAdapter, videoInputs } = optionsFor(key);
-      const choice = videoAdapter === "minimax_h3" || videoAdapter === "fasth3" || videoAdapter === "h3" ? videoAdapter : "auto";
-      const suggestion = recommendVideo(key, result.inputs[key], choice);
-      if (suggestion.videoInputs && videoInputs && !restore) {
+      const { videoInputs } = optionsFor(key);
+      const suggestion = recommendVideo(key, result.inputs[key], restore ? "auto" : videoInputs?.interface);
+      if (suggestion.videoInputs && videoInputs && !restore)
         suggestion.videoInputs.sampling = videoInputs.sampling;
-        suggestion.videoInputs.interface = videoInputs.interface;
-      }
       return [key, suggestion];
     }));
     setSuggestions(old => ({...old, ...Object.fromEntries(result.models.map(key =>
@@ -287,7 +284,7 @@ export function ModelServiceForm({
       for (const key of result.models) {
         const saved = savedModel(key);
         const current = old[key]?.videoInputs ?? saved?.inputRules.videoInputs;
-        if (!restore && (current?.source === "manual" || old[key]?.videoAdapter === "standard" ||
+        if (!restore && (current?.source === "manual" ||
             (saved && !saved.inputRules.videoInputs) || (current?.source === "service" && updates[key]?.videoInputs?.source !== "service"))) continue;
         next[key] = {...old[key],...updates[key]};
       }
@@ -303,7 +300,10 @@ export function ModelServiceForm({
     catch (failure) { setDiscoveryError(errorMessage(failure)); }
     finally { setDiscovering(false); }
   };
-  const canSave = (!videoOmni || !selectedModels.some(id => videoInputIssue(modelOptions[id]?.videoInputs?.modes) || needsCompiler(modelOptions[id] ?? {}))) && canFetch && selectedModels.length > 0 && selectedModels.length <= 200 &&
+  const canSave = (!videoOmni || !selectedModels.some(id => {
+    const options = optionsFor(id);
+    return videoInputIssue(options.videoInputs?.modes, options.videoAdapter) || needsCompiler(options);
+  })) && canFetch && selectedModels.length > 0 && selectedModels.length <= 200 &&
     !selectedTestFailed && !selectedModels.some((id) => modelErrors[id]) && !storageInvalid;
   const keepResumeReceipts = () =>
     setConnectionResume((current) => {
@@ -568,8 +568,8 @@ export function ModelServiceForm({
     setConnectionOpen(false);
   };
   const connections = matchingConnections(catalog.models, kind, value);
-  const savedModel = (id: string) =>
-    catalog.models.find(
+  function savedModel(id: string) {
+    return catalog.models.find(
       (model) =>
         model.modelId === id &&
         connection &&
@@ -577,6 +577,7 @@ export function ModelServiceForm({
           ? model.providerId === connection.providerId
           : model.id === connection.id),
     );
+  }
   function optionsFor(id: string): ModelOptions {
     if (videoOmni) {
       const saved = savedModel(id);
@@ -935,7 +936,7 @@ export function ModelServiceForm({
           primary={choosePrimary ? currentPrimary : undefined}
           onPrimaryChange={choosePrimary ? setPrimaryModelId : undefined}
           compact
-          renderSummary={videoOmni ? id => <VideoSummary saved={savedModel(id)} options={optionsFor(id)} recommendation={suggestions[id]} /> : undefined}
+          renderSummary={videoOmni ? id => <VideoSummary saved={savedModel(id)} options={optionsFor(id)} /> : undefined}
           renderRowTest={(id) => (
             <ModelRowDetails
               modelId={id}

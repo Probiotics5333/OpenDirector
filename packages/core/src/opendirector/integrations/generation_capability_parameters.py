@@ -75,6 +75,10 @@ def generation_capability_parameters(config, kind, parameters, *, has_images=Fal
             result = {**fields, **extra, **timeline_guide_fields(guide_frames)}
         else:
             result = {key: parameters[key] for key in ('size',) if key in parameters}
+            if config.get('videoAdapter') == 'magi2' and (has_images or has_videos or has_audio):
+                result['first_frame'] = 0 if video_mode == 'first_frame' else False
+                if video_mode == 'reference':
+                    result['reference_groups'] = True
             if 'duration' in parameters:
                 result['seconds'] = parameters['duration']
     else:
@@ -85,6 +89,4 @@ def generation_capability_parameters(config, kind, parameters, *, has_images=Fal
             result['width'], result['height'] = map(int, size.split('x'))
         except ValueError:
             pass
-    # Keep frame-index presence so an explicit refusal applies to that upload
-    # mode too. The remote declaration's parameter schema remains scalar-only.
     return {key: value for key, value in result.items() if type(value) in {str, int, float, bool} or key == 'frame_indices'}

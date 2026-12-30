@@ -14,7 +14,7 @@ from opendirector.integrations.downloads import PendingDownload, download_client
 from opendirector.integrations.http_settings import MODEL_HTTP_HOOKS, auth_headers, trust_environment
 
 from opendirector.domain.library.assets import MAX_ASSET_BYTES
-from opendirector.domain.input_rules import input_rules
+from opendirector.domain.input_rules import REFERENCE_ADAPTERS, input_rules
 from opendirector.domain.providers import bailian
 from opendirector.domain.providers.local_models import local_error
 from opendirector.domain.providers.video_capabilities import validate_video_duration
@@ -42,6 +42,27 @@ from opendirector.integrations.model_adapters import (BailianImages, BailianSpee
 from opendirector.domain.providers.capabilities import ImageRequest, MusicRequest, ScoreRequest, SpeechRequest
 from opendirector.media.probe import require_ffprobe
 from opendirector.ports.execution import report_generation_activity
+
+
+def _reference_parts(adapter, mode, uploads):
+    """Compile ordered /videos file parts. Only MAGI-2 needs per-kind indices."""
+    if not uploads:
+        return [], {}
+    opening = mode == 'first_frame'
+    magi = adapter == 'magi2'
+    field = 'input_reference' if opening and not magi else 'input_references'
+    files = [(field, (item['name'], item['data'], item['mime'])) for item in uploads]
+    if not magi:
+        return files, {}
+    if opening:
+        return files, {'first_frame': 0}
+    counts, groups = {}, []
+    for item in uploads:
+        kind = item['kind']
+        index = counts.get(kind, 0)
+        groups.append({kind: index})
+        counts[kind] = index + 1
+    return files, {'first_frame': False, 'reference_groups': groups}
 
 
 class GeneratedArtifact(NamedTuple):
@@ -318,7 +339,11 @@ class GenerationProviders(VolcengineGeneration):
                         frame_indices = prepared.get('frameIndices')
                         unified = config.get('videoAdapter') == 'h3'
                         first_frame = unified and task.get('videoMode') == 'first_frame' and frame_indices is None and bool(prepared['images'])
-                        if first_frame:
+                        adapter = config.get('videoAdapter')
+                        extra = {}
+                        if adapter in REFERENCE_ADAPTERS:
+                            files, extra = _reference_parts(adapter, task.get('videoMode', 'first_frame'), prepared['uploads'])
+                        elif first_frame:
                             files = [('input_reference', _upload(prepared['images'][0], 'first_frame'))]
                         elif frame_indices is not None:
                             files = [('input_references', _upload(image, 'first_frame' if index == 0 else 'last_frame'))
@@ -344,6 +369,7 @@ class GenerationProviders(VolcengineGeneration):
                                 plan=config.get('videoInputs'), text_only=not files and not prepared.get('continueFrom') and not prepared.get('guides'),
                                 continue_from=prepared.get('continueFrom'), continue_size=prepared.get('continueSize'))
                             form.update({key: str(value) for key, value in values.items()})
+                        if extra or fast:
                             form['extra_params'] = json.dumps(extra)
                         guide_fields, guide_files = timeline_guide_parts(prepared)
                         form.update(guide_fields)

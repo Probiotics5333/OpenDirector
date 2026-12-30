@@ -1281,9 +1281,18 @@
 }
 .od-inputs .od-input-columns {
   grid-template-columns: 112px minmax(0,1fr) auto auto;
+  border-bottom: 1px solid var(--settings-border);
+  padding-bottom: 10px;
+}
+.od-video-format {
   border-top: 1px solid var(--settings-border);
   padding-top: 12px;
 }
+.od-video-format summary { cursor: pointer; color: var(--settings-muted); font-size: 13px; }
+.od-video-format .od-input-head { margin: 12px 0 8px; }
+.od-video-format small, .od-input-head small span { display: block; line-height: 1.6; }
+.od-inputs .od-format-warning { border-left: 3px solid var(--cw-control-accent); padding: 8px 10px; background: var(--settings-hover); }
+.od-inputs label:has(input:disabled) { cursor: default; opacity: .55; }
 .od-inputs .od-input-columns strong { margin: 0; }
 .od-inputs .od-input-row > div { gap: 4px 18px; }
 .od-inputs .od-input-row > div label { min-height: 26px; min-width: 60px; }

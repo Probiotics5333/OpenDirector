@@ -7,7 +7,7 @@ import re
 
 from PIL import Image, ImageOps
 
-from opendirector.domain.input_rules import input_rules
+from opendirector.domain.input_rules import REFERENCE_ADAPTERS, input_rules
 from opendirector.domain.rule_facts import (
     CONTROL_VIDEO_SECONDS, FASTH3_MEDIA_REFERENCE_LIMIT, REFERENCE_MEDIA_SECONDS, SEED_AUDIO_DUBBING_MS, SEED_AUDIO_SEPARATION_MS, SEED_AUDIO_SEPARATION_TOTAL_MS, SEED_AUDIO_REFERENCE_BYTES, SEED_AUDIO_SUBTITLE_BYTES, SEED_AUDIO_REFERENCE_MS,
     SEED_AUDIO_REFERENCE_TOTAL_MS, TEXT_REFERENCE_BYTES, keyframe_frame,
@@ -534,6 +534,11 @@ def generation_references(store, task, config, *, complete=True, overrides=None)
     if rules['profile'] == 'fasth3-omni' and not dual_frames and not single_frame:
         from opendirector.integrations.fasth3 import native_prompt
         result['prompt'] = native_prompt(task, source_metadata) + ''.join(text_context)
+    if rules['profile'] == 'standard-video' and config.get('videoAdapter') in REFERENCE_ADAPTERS:
+        if config['videoAdapter'] == 'magi2' and mode == 'reference' and content is not None:
+            labels = {item['assetId']: f'ref_{index}' for index, item in enumerate(result['uploads'], 1)}
+            prompt = project_content(content, reference_labels=labels)[0]
+        result['prompt'] = prompt + ''.join(text_context)
     if image_label and content is not None:
         prompt = project_content(content, reference_labels=image_labels)[0]
         result['prompt'] = prompt + ''.join(text_context)

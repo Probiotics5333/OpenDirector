@@ -1,6 +1,6 @@
 """Editable output contracts. A declaration is data, never executable provider code."""
 import re
-from typing import Annotated, Literal
+from typing import Annotated, Literal, get_args
 
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, model_validator
 
@@ -12,7 +12,7 @@ from opendirector.domain.providers.bigmodel_video import cogvideo_capabilities, 
 from opendirector.domain.providers.higgsfield import magi2_capabilities, validate_outputs as validate_magi2_outputs
 from opendirector.domain.providers import higgsfield, opendev_magi, openrouter, runninghub_models
 
-VideoAdapter = Literal['auto', 'h3', 'fasth3', 'fasth3_dual', 'minimax_h3', 'standard']
+VideoAdapter = Literal['auto', 'h3', 'fasth3', 'fasth3_dual', 'minimax_h3', 'standard', 'omni_references', 'magi2']
 Second = Annotated[StrictInt, Field(ge=1, le=60)]
 H3_STANDARD_VIDEO_SECONDS = (4, 15)
 FASTH3_LONG_VIDEO_MAX_SECONDS = 30
@@ -180,7 +180,7 @@ def validate_kling_outputs(capabilities, model_id='kling-4.0'):
 
 
 def check_video_config(kind, protocol, adapter, capabilities, model_id=None):
-    if adapter not in {'auto', 'h3', 'fasth3', 'fasth3_dual', 'minimax_h3', 'standard'}:
+    if adapter not in get_args(VideoAdapter):
         raise ProjectError('无效的视频适配方式。')
     if kind != 'video' and (adapter != 'auto' or capabilities is not None):
         raise ProjectError('输出能力配置仅适用于视频模型。')

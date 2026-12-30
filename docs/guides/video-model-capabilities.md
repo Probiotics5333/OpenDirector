@@ -7,10 +7,29 @@ Generation history shows the requested video duration and the measured result du
 ## Interface
 
 1. Open "Model connections", add or edit a video model, and fill in the base URL, Model ID and authentication.
-2. Expand the collapsed "Video adapter" section for advanced settings. Choose the adapter for the `/videos` API. FastH3 uses eight steps and multi-asset references; each generation draws a new seed, keeps it with the job and reuses it when the job is recovered. It also continues a clip the same configuration generated, pins up to eight images at chosen times of the output as keyframes in reference mode, and provides the video-edit tools (Partial reshoot, Video edit, Subtitle erasure). FastH3 first/last frames (`fasth3_dual`) offers two generation modes on one model: its reference mode matches FastH3, while first/last-frame mode takes at most one first-frame and one last-frame anchor image, submits `fl2va` with `res_multistep` at 20 steps, and lands on the native 17n+5 frame grid, keeping the tail anchor at the grid's last frame instead of trimming to the requested duration. First/last-frame mode requires both anchors, rejects video and audio references, and is not combined with multi-asset references. Native H3 supports a first frame, asset references with keyframes, and continuation. The generic adapter sends only text and a single first frame, without H3 sampling parameters. When a model uses a custom name, choose the adapter explicitly.
+2. Open the video model’s capabilities in vLLM-Omni settings and select the creation modes and inputs the deployment accepts. Service declarations take precedence over model presets. Rechecking preserves manual choices. Restoring recommendations reapplies detection results or defaults.
 3. Known models offer "Load adapter preset". Models without a declared capability show only "Auto" and "Service default duration".
 4. Enable "Custom output specs" and fill in the resolution, supported durations and optional landscape pixel width and height for each tier. Durations accept `4-10,15`, meaning 4 to 10 seconds plus 15 seconds; tiers may declare different duration sets.
 5. Set the default resolution, default duration and pixel alignment step, then save. Adapters that send explicit dimensions require sizes. For adapters that send a resolution tier and let the service choose the size, those fields can be left blank. Known H3 tiers can use the adapter's built-in dimensions with 32-pixel alignment.
+
+### Request formats for self-hosted video
+
+A reference image can guide appearance or composition. A first frame sets the opening picture.
+
+Advanced compatibility defaults to Automatic. Unknown models start with text and a single opening image. If additional inputs require format confirmation, check the deployment’s `/videos` documentation. Selecting a format cannot add inference capabilities to the model.
+
+| Request format | When to use it |
+| --- | --- |
+| Basic video | Text or one opening image in `input_reference`. |
+| Multiple references | Ordered files in repeated `input_references` fields, with a single first frame in `input_reference`. Pair audio with an image or video. |
+| MAGI family compatible | Uses `reference_groups` and `first_frame` following the [vLLM-Omni MAGI-2 examples](https://github.com/vllm-project/vllm-omni/blob/main/recipes/SandAI/MAGI-2/MAGI-2-requests.md). Allows standalone audio references. |
+| H3 family compatible | The service accepts H3 media and frame position parameters. Existing H3 deployments keep their saved adapters. |
+
+A final model ID component of `MAGI-2` or `magi2` suggests the corresponding preset. Without declared inputs, self-hosted `MAGI-2.5` and `magi-2-5` default to text and a single first frame. Select **MAGI family compatible** in the advanced settings only if the deployment accepts `reference_groups` and `first_frame`. Input limits depend on your deployment. Click Done and save the service after editing.
+
+### H3 compatibility
+
+FastH3 uses eight steps and multi-asset references; each generation draws a new seed, keeps it with the job and reuses it when the job is recovered. It also continues a clip the same configuration generated, pins up to eight images at chosen times of the output as keyframes in reference mode, and provides the video-edit tools (Partial reshoot, Video edit, Subtitle erasure). FastH3 first/last frames (`fasth3_dual`) offers two generation modes on one model: its reference mode matches FastH3, while first/last-frame mode takes at most one first-frame and one last-frame anchor image, submits `fl2va` with `res_multistep` at 20 steps, and lands on the native 17n+5 frame grid, keeping the tail anchor at the grid's last frame instead of trimming to the requested duration. First/last-frame mode requires both anchors, rejects video and audio references, and is not combined with multi-asset references. Native H3 supports a first frame, asset references with keyframes, and continuation.
 
 H3 presets offer 4–15 seconds. For a service that supports long video continuation, declare up to 30 seconds in the custom output specs for the FastH3 reference adapter (`fasth3`). OpenDirector requests continuation automatically for selections above 15 seconds, and the service returns one video. Requests of 15 seconds or less use standard generation.
 

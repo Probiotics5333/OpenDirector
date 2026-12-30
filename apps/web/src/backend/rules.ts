@@ -37,7 +37,7 @@ import type { ModelAvailability } from "../contracts/generated.ts";
 /** Model configurations and input rules published by the local API. */
 export type ModelKind = "agent" | "image" | "video" | "audio" | "vision";
 export type BackendVideoMode = "first_frame" | "reference" | "continuation" | "control" | "edit" | "extend";
-export type VideoAdapter = "auto" | "h3" | "fasth3" | "fasth3_dual" | "minimax_h3" | "standard";
+export type VideoAdapter = "auto" | "h3" | "fasth3" | "fasth3_dual" | "minimax_h3" | "standard" | "omni_references" | "magi2";
 export interface VideoCapabilities {
   outputs: {
     resolution: string;
@@ -53,7 +53,7 @@ export interface VideoCapabilities {
 export type VideoInput = "text" | "image" | "video" | "audio" | "first" | "last" | "pair" | "continuation" | "control";
 export interface VideoInputs {
   source: "service" | "preset" | "manual" | "pending";
-  interface: "auto" | "h3";
+  interface: "auto" | "h3" | "standard" | "omni_references" | "magi2";
   sampling: "default" | "eight";
   modes: VideoInput[];
 }

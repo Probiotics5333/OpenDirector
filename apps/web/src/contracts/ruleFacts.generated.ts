@@ -179,6 +179,7 @@ export function effectiveVideoMode(input: {
   if (input.mode === "first-last" || input.mode === "first_frame") {
     return "first_frame";
   }
+  if (input.profile === "standard-video" && input.allowedModes?.includes("reference")) return "reference";
   if (input.profile === "fasth3-omni") return "reference";
   if (input.configured && !input.allowedModes.includes("first_frame")) {
     return "reference";
@@ -974,6 +975,21 @@ export const RULE_DERIVATION_VECTORS = [
       "mode": "reference",
       "allowedModes": [
         "reference"
+      ],
+      "hasNonTextMedia": false,
+      "configured": true
+    },
+    "expected": "reference"
+  },
+  {
+    "name": "configured-reference-without-media",
+    "fn": "effectiveVideoMode",
+    "input": {
+      "profile": "standard-video",
+      "mode": "reference",
+      "allowedModes": [
+        "reference",
+        "first_frame"
       ],
       "hasNonTextMedia": false,
       "configured": true

@@ -44,16 +44,8 @@ class AvailabilityRefresh(Model):
     manual: bool = False
 
 
-class VideoInputSelection(VideoInputs):
-    @model_validator(mode='after')
-    def require_usable_input(self):
-        if set(self.modes) == {'audio'}:
-            raise ValueError('Audio alone cannot be used for video generation.')
-        return self
-
-
 class ModelConfigInput(ModelConnection):
-    videoInputs: VideoInputSelection | None = None
+    videoInputs: VideoInputs | None = None
     kind: Literal["agent", "image", "video", "audio", "vision"]
     url: str = Field(max_length=2048)
     modelId: str = Field(max_length=200)
@@ -67,7 +59,7 @@ class ModelConfigInput(ModelConnection):
 
 
 class ModelOptions(Model):
-    videoInputs: VideoInputSelection | None = None
+    videoInputs: VideoInputs | None = None
     inputModalities: list[AgentInputModality] | None = Field(default=None, min_length=1, max_length=4)
     videoAdapter: VideoAdapter | None = None
     videoCapabilities: VideoCapabilities | None = None

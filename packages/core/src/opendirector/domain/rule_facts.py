@@ -211,6 +211,8 @@ def effective_video_mode(spec):
         return mode
     if mode in {'first-last', 'first_frame'}:
         return 'first_frame'
+    if spec.get('profile') == 'standard-video' and 'reference' in (spec.get('allowedModes') or []):
+        return 'reference'
     if spec.get('profile') == 'fasth3-omni':
         return 'reference'
     if spec.get('configured') and 'first_frame' not in (spec.get('allowedModes') or []):
@@ -377,6 +379,9 @@ _CASES = (
         'mode': 'first_frame', 'allowedModes': ['first_frame', 'reference'], 'hasNonTextMedia': False, 'configured': True}),
     ('reference-without-first-frame-support', 'effectiveVideoMode', {
         'mode': 'reference', 'allowedModes': ['reference'], 'hasNonTextMedia': False, 'configured': True}),
+    ('configured-reference-without-media', 'effectiveVideoMode', {
+        'profile': 'standard-video', 'mode': 'reference', 'allowedModes': ['reference', 'first_frame'],
+        'hasNonTextMedia': False, 'configured': True}),
     ('dual-text-keeps-reference', 'effectiveVideoMode', {
         'profile': 'fasth3-omni', 'mode': 'reference', 'allowedModes': ['first_frame', 'reference'],
         'hasNonTextMedia': False, 'configured': True}),
@@ -537,6 +542,7 @@ export function effectiveVideoMode(input: {
   if (input.mode === "first-last" || input.mode === "first_frame") {
     return "first_frame";
   }
+  if (input.profile === "standard-video" && input.allowedModes?.includes("reference")) return "reference";
   if (input.profile === "fasth3-omni") return "reference";
   if (input.configured && !input.allowedModes.includes("first_frame")) {
     return "reference";

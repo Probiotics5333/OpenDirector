@@ -12082,7 +12082,9 @@
               "fasth3",
               "fasth3_dual",
               "minimax_h3",
-              "standard"
+              "standard",
+              "omni_references",
+              "magi2"
             ],
             "title": "Videoadapter",
             "type": "string"
@@ -12287,7 +12289,9 @@
               "fasth3",
               "fasth3_dual",
               "minimax_h3",
-              "standard"
+              "standard",
+              "omni_references",
+              "magi2"
             ],
             "title": "Videoadapter",
             "type": "string"
@@ -12479,7 +12483,9 @@
               "fasth3",
               "fasth3_dual",
               "minimax_h3",
-              "standard"
+              "standard",
+              "omni_references",
+              "magi2"
             ],
             "title": "Videoadapter",
             "type": "string"
@@ -12688,7 +12694,9 @@
               "fasth3",
               "fasth3_dual",
               "minimax_h3",
-              "standard"
+              "standard",
+              "omni_references",
+              "magi2"
             ],
             "title": "Videoadapter",
             "type": "string"
@@ -22651,7 +22659,10 @@
             "description": "Selected interface family.",
             "enum": [
               "auto",
-              "h3"
+              "h3",
+              "standard",
+              "omni_references",
+              "magi2"
             ],
             "title": "Interface",
             "type": "string"
@@ -37670,7 +37681,9 @@
               "fasth3",
               "fasth3_dual",
               "minimax_h3",
-              "standard"
+              "standard",
+              "omni_references",
+              "magi2"
             ],
             "title": "Videoadapter",
             "type": "string"
@@ -37866,7 +37879,9 @@
               "fasth3",
               "fasth3_dual",
               "minimax_h3",
-              "standard"
+              "standard",
+              "omni_references",
+              "magi2"
             ],
             "title": "Videoadapter",
             "type": "string"
@@ -38064,7 +38079,9 @@
               "fasth3",
               "fasth3_dual",
               "minimax_h3",
-              "standard"
+              "standard",
+              "omni_references",
+              "magi2"
             ],
             "title": "Videoadapter",
             "type": "string"
@@ -38277,7 +38294,9 @@
               "fasth3",
               "fasth3_dual",
               "minimax_h3",
-              "standard"
+              "standard",
+              "omni_references",
+              "magi2"
             ],
             "title": "Videoadapter",
             "type": "string"
@@ -48598,7 +48617,10 @@
             "description": "Selected interface family.",
             "enum": [
               "auto",
-              "h3"
+              "h3",
+              "standard",
+              "omni_references",
+              "magi2"
             ],
             "title": "Interface",
             "type": "string"

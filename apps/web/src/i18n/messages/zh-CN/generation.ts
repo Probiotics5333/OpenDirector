@@ -44,6 +44,10 @@ export const generation = {
 
   "generation.mode.firstOnly": "首帧生成",
   "generation.mode.dualHint": "请分别选择首帧和尾帧。只用文字生成时，请切回全能参考。",
+  "generation.mode.textOnly": "输入文字生成视频。当前模型的全能参考仅支持纯文字。",
+  "generation.mode.mediaOptional": "可直接输入文字，也可添加{types}作为参考。",
+  "generation.mode.mediaRequired": "请添加参考素材，支持{types}。",
+  "generation.mode.frameRequired": "请添加图片指定开场画面。",
   "generation.mode.singleHint": "只支持首帧，即支持添加一张图片指定开场画面，留空时使用文字生成。",
   "generation.mode.controlHint": "添加控制视频，用它引导画面结构与动作。",
   "generation.mode.continueHint": "选择要接续的原视频，再描述接下来发生的事。",
