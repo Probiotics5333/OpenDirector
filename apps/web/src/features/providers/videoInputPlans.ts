@@ -73,8 +73,7 @@ export function recommendVideo(id: string, flags: Record<string, boolean> = {}, 
   const declared = all.filter(key => flags[key] === true);
   const adapter = resolve(id, choice, declared, current);
   const defaults = defaultInputs(name, adapter);
-  const modes = declared.length ? declared.filter(key => supportedInputs(adapter).includes(key))
-    : defaults.filter(key => flags[key] !== false);
+  const modes = declared.length ? declared : defaults.filter(key => flags[key] !== false);
   const source = declared.length ? "service" : choice !== "auto" ? "manual"
     : knownAdapter(name) === "auto" ? "pending" : "preset";
   return { videoAdapter: adapter, videoInputs: { interface: formatOf(choice), source, sampling: "default", modes } };

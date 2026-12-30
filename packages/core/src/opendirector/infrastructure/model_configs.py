@@ -14,6 +14,7 @@ from opendirector.workspace_directories import WorkspaceDirectories, ensure_priv
 from opendirector.domain.projects import ProjectError, identifier
 from opendirector.domain.providers import bailian
 from opendirector.domain.providers.happywan import validate_connection as validate_happywan_connection
+from opendirector.domain.creation.contract_messages import contract_text
 from opendirector.domain.creation.models import STORAGE_KEYS, storage_ready
 from opendirector.domain.input_rules import input_rules, model_input_rules, normalize_video_inputs
 from opendirector.domain.providers.capabilities import agent_input_modalities
@@ -54,9 +55,9 @@ def _validate_local_capabilities(item):
 def _set_video_inputs(item, plan):
     if not plan or item['kind'] != 'video' or item['protocol'] != 'vllm_omni':
         return
-    normalized = normalize_video_inputs({**item, 'videoInputs': plan})
-    if item['videoAdapter'] != 'fasth3_dual':
-        item['videoInputs'] = normalized
+    if item['videoAdapter'] == 'fasth3_dual':
+        raise ProjectError(contract_text('video_input_format'), 422, code='video_input_format')
+    item['videoInputs'] = normalize_video_inputs({**item, 'videoInputs': plan})
 
 
 def _validate_model(item):

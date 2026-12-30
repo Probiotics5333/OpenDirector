@@ -55,9 +55,11 @@ def test_video_formats_round_trip_and_reject_incompatible_batch(tmp_path):
             {**options('h3', ['first']), 'videoAdapter': 'standard'},
             {**options('magi2', ['image']), 'videoAdapter': 'fasth3_dual'},
             {**options('h3', ['audio']), 'videoAdapter': 'fasth3_dual'},
+            {**options('h3', ['image']), 'videoAdapter': 'fasth3_dual'},
         ]:
             single = client.patch(f'/api/model-configs/{config_id}', json={**config, **invalid})
             assert single.status_code == 422
+            assert {row['modelId']: row for row in client.get('/api/model-configs').json()} == saved
             batch['modelOptions'] = {model: options('standard', ['text']), 'audio-model': invalid}
             failed = client.post('/api/model-configs/batch', json=batch)
             assert failed.status_code == 422

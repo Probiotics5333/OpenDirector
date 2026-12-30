@@ -42,6 +42,21 @@ test("MAGI-2 is an exact preset and declared inputs take precedence", () => {
   assert.equal(recommendVideo("magi2", {}, "standard").videoAdapter, "standard");
 });
 
+test("mixed service declarations stay visible until the user resolves the format conflict", () => {
+  const suggested = recommendVideo("magi2", { image: true, last: true });
+  const { videoAdapter, videoInputs } = suggested;
+  assert.equal(videoInputs.source, "service");
+  assert.deepEqual(videoInputs.modes, ["image", "last"]);
+  assert.equal(videoInputIssue(videoInputs.modes, videoAdapter), "models.video.incompatible");
+  const confirmed = editInputs("magi2", videoInputs, videoInputs.modes, "h3", videoAdapter);
+  assert.equal(videoInputIssue(confirmed.videoInputs?.modes, confirmed.videoAdapter), undefined);
+  assert.deepEqual(confirmed.videoInputs?.modes, ["image", "last"]);
+  const narrowed = editInputs("magi2", videoInputs, ["image"], "auto", videoAdapter);
+  assert.equal(narrowed.videoInputs?.source, "manual");
+  assert.equal(videoInputIssue(narrowed.videoInputs?.modes, narrowed.videoAdapter), undefined);
+  assert.deepEqual(videoInputs.modes, ["image", "last"]);
+});
+
 test("MAGI-2.5 on a self-hosted service only uses MAGI fields by explicit choice", () => {
   for (const id of ["magi-2-5", "MAGI-2.5", "sand-ai/MAGI-2.5"]) {
     const automatic = recommendVideo(id);
@@ -128,7 +143,8 @@ test("native H3 retains its request compiler on discovery and restore", () => {
     assert.equal(recommendVideo(id).videoAdapter, "minimax_h3");
     const model = recommendVideo(id, { first: true, video: true });
     assert.equal(model.videoAdapter, "minimax_h3");
-    assert.deepEqual(model.videoInputs?.modes, ["first"]);
+    assert.deepEqual(model.videoInputs.modes, ["video", "first"]);
+    assert.equal(videoInputIssue(model.videoInputs.modes, model.videoAdapter), "models.video.incompatible");
   }
   assert.equal(recommendVideo("custom", {}, "minimax_h3").videoAdapter, "minimax_h3");
   assert.equal(recommendVideo("FastH3-Omni", { first: true }).videoAdapter, "fasth3");
