@@ -102,6 +102,7 @@ one), a catalog preset used as a prompt skill, or the
   imagePreset?: string;
   /** The preset's alternate framing; only meaningful for presets offering it. */
   faceEmphasis?: boolean;
+  qwenImage?: NonNullable<ImageParameters["qwenImage"]>;
   imageQuality?: ImageParameters["quality"];
   /** A model configured in the local API; catalog models leave it unset. */
   modelConfigId?: string;

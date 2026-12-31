@@ -70,6 +70,14 @@ The OpenCode hang tracked as #162 is unrelated and was not verified here.
 
 Issue #1417 的线上日志确认了等待 `owner.reload()` 进入画布时超时并停在 `App.tsx` 加载页的现象，但不能证明具体 pending 模块。本地在受支持 Node v24.22.1（前 10 轮达到 3 次失败上限）与容器 Node v22.24.0（3/20）上，使用 Playwright 1.58.2 自带 Chromium 145.0.7632.6 headless shell 复现（系统 Chromium 156.0.8078.149 未复现）：一次性 `owner.route(..., { times: 1 })` 在 reload 期间被移除时，个别 Vite 模块请求会停留在 CDP pending 状态且不被 Playwright request 事件报告；移除拦截或改用 `addInitScript` 延迟 `fetch("/open-canvas")` 后连续多轮通过。该机制说明测试环境的失败类型，不等同于证明所有历史线上超时均由同一批 pending 请求导致。
 
+## Home draft-save failure injection / 首页草稿写入故障注入
+
+[Release run 52701179518, isolated shard 3/6](https://github.com/ThinkFlowLab/OpenDirector/actions/runs/52701179518/job/163128277789) timed out waiting for the Home error alert after a synthetic draft-save HTTP 503. The screen remained on “Opening canvas…”. Local replay of the unchanged test on PR #1493 head `923eb75b` with Playwright 1.58.2 and Chromium 147 reproduced the same failure: exactly one `PUT /assistant/draft` was intercepted and returned 503; the subsequent session-release DELETE was observed by Playwright but remained pending for nearly 30 seconds, without a matching completion in the isolated server log. The Home code waits for release before presenting the error. This is consistent with the route-removal failure mechanism established for #1417, but does not prove the precise cause of every hosted timeout.
+
+Keep the browser interception configuration unchanged: inject the one failure through the page fetch wrapper, scoped to the intended same-origin draft PUT, not another verb or endpoint. Distinguish a save rejected before reaching the server from a successful save whose response was lost. Assert the intercepted project path, actual persisted draft (empty or saved), and absence of messages before reload. Preserve the alert, retry, original project ID and no-duplicate assertions, and the later conflict test that preserves the existing draft while creating a separate project. Do not hide a product error or merely extend the locator timeout.
+
+线上首页在模拟草稿写入 HTTP 503 后等待错误提示超时，仍显示“正在打开画布…”。本地在相同 PR 提交复现：目标 PUT 被拦截并返回 503，后续释放会话的 DELETE 被 Playwright 记录但近 30 秒无响应，隔离服务端日志无对应完成记录。此现象与 #1417 已验证的单次路由移除竞态一致，不据此断定所有线上超时原因。通过页面 fetch 包装器仅对同源目标 PUT 注入一次失败，分别检查未写入和写入成功但响应丢失的服务端草稿；保留错误提示、刷新、重试、原工程不重复创建及冲突保护等验证。
+
 ## Workspace keyboard upload / 工作区键盘上传
 
 [Nightly #34](https://github.com/ThinkFlowLab/OpenDirector/actions/runs/47300922130/job/144931968554)
@@ -205,3 +213,9 @@ A successful analysis means GitHub processed the results. Also check the open al
 
 - 2026-11-07 前，Release checks 为单 job 顺序执行：Python 套件失败会静默跳过后续的契约检查、生产构建、wheel 验证与浏览器阶段（#158 之前，run 42224427798 印证）。现各步骤独立运行，失败不再互相掩盖。
 - Release checks 现为可复用工作流 [`release-checks.yml`](../../.github/workflows/release-checks.yml)，由 [`ci.yml`](../../.github/workflows/ci.yml) 与 nightly 共用；修改检查内容时两处入口自动一致。
+
+## Home canvas search fixture token collision / 首页画布搜索测试词元碰撞
+
+[PR #1480 browser shard 5/6](https://github.com/ThinkFlowLab/OpenDirector/actions/runs/52701256480/job/163101398643) observed two results while the fixture expected one. Search matches all whitespace-separated terms by substring, so a random hexadecimal project-name prefix containing `10` matches the query `<prefix> 10` for both `<prefix> 2` and `<prefix> 10`. Force a prefix containing `10` to reproduce the ambiguity. Encode the random prefix with letters only, retaining its entropy, and wait for the exact intended project ID before asserting the result set. Wait for the empty-state marker before asserting zero results. The hosted log did not record the prefix, so the controlled collision does not prove the cause of that particular run.
+
+[PR #1480 浏览器第 5/6 分片](https://github.com/ThinkFlowLab/OpenDirector/actions/runs/52701256480/job/163101398643) 记录了预期一项结果却出现两项。搜索按空白分隔词元并匹配子串，因此随机十六进制工程名前缀包含 `10` 时，查询 `<prefix> 10` 会同时匹配 `<prefix> 2` 和 `<prefix> 10`。强制前缀包含 `10` 可复现歧义；将随机前缀编码为纯字母并保持其随机性，等待精确的工程 ID 再断言结果集，等待空状态后再断言无结果。线上日志未记录前缀，此受控复现不证明那一次运行的具体原因。

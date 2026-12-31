@@ -52,6 +52,10 @@ test("image_quality_test", async () => {
           apiKey: "", connectionType: "self_hosted", authMode: "none", protocol: "openai",
         }));
       }
+      const qwen = await call("/api/model-configs", {
+        kind: "image", modelId: "qwen-image-3.5", url: "https://ws-qwen35.cn-beijing.maas.aliyuncs.com/api/v1",
+        apiKey: "fixture", connectionType: "api", authMode: "bearer", protocol: "bailian_image",
+      });
       const id = crypto.randomUUID();
       await call(`/api/creation/projects/${id}/commands`, {
         commandId: crypto.randomUUID(), projectId: id,
@@ -141,12 +145,40 @@ test("image_quality_test", async () => {
         await page.reload();
         await page.getByText(labels.saved, { exact: true }).waitFor();
         assert.equal((await state()).jobs.length, 2);
+        await page.locator(".react-flow__node").first().click();
+        await chooseGenerationModel(page, `config:${qwen.id}`);
+        await open();
+        const transparent = panel.getByRole("button", { name: locale === "zh-CN" ? "透明背景" : "Transparent", exact: true });
+        await transparent.click();
+        await panel.getByRole("button", { name: locale === "zh-CN" ? "直接" : "Direct", exact: true }).click();
+        await panel.getByRole("spinbutton", { name: locale === "zh-CN" ? "随机种子" : "Seed" }).fill("0");
+        await until(async () => (await state()).generationSpecs[0]?.parameters.qwenImage?.seed === 0);
+        await page.screenshot({ path: `${output}/qwen35-${locale}.png` });
+        await close();
+        await page.getByRole("button", { name: labels.generate, exact: true }).click();
+        await until(async () => (await state()).jobs[2]?.status === "succeeded");
+        await page.reload();
+        await page.getByText(labels.saved, { exact: true }).waitFor();
+        const job35 = (await state()).jobs[2];
+        assert.deepEqual(job35.execution.qwenImage, { mode: "rgba", rewrite: "direct", thinking: true, seed: 0 });
+        assert.equal(job35.adopted, true);
+        await page.locator(".react-flow__node img").first().evaluate((image) => image.decode());
+        await page.locator(".react-flow__node").first().click();
+        await open();
+        assert.equal(await transparent.getAttribute("aria-pressed"), "true");
+        await close();
+        await chooseGenerationModel(page, `config:${models[1].id}`);
+        await until(async () => (await state()).generationSpecs[0]?.parameters.qwenImage === undefined);
         console.log(`PASS ${locale}: quality controls, save/reopen, frozen request, real PNG, Auto and compatible model`);
       } catch (error) {
         await page.screenshot({ path: `${output}/image-quality-${locale}-failure.png`, fullPage: true }).catch(() => {});
         throw error;
       } finally {
         await page.close();
+        const remove = await fetch(api + "/api/model-configs/" + qwen.id, {
+          method: "DELETE", headers: { "X-OpenDirector-Request": "1" },
+        });
+        assert.ok(remove.ok, await remove.text());
       }
     }
     assert.deepEqual(errors, []);

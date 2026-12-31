@@ -2,6 +2,10 @@
 export const errors = {
   "errors.generationFailure.higgsfieldAccount": "原请求的 Higgsfield API Key ID 已变化，请恢复原连接后再恢复任务。",
   "errors.rules.referenceDuration": "参考视频和音频每段须为 {minimum}–{maximum} 秒，同类素材总时长不能超过 {maximum} 秒。",
+  "errors.rules.qwenReference": "持续编辑需要参考图，请连接上一轮结果或其他底图。",
+  "errors.rules.qwenModel": "这些参数仅适用于千问图像 3.5。",
+  "errors.rules.qwenBounds": "请使用边长不超过 8000 像素、宽高比在 1:10 至 10:1 之间的有效参考图。",
+  "errors.rules.qwenRatio": "千问图像 3.5 输出宽高比须在 1:8 至 8:1 之间。",
   "errors.rules.imageQualityUnsupported": "当前模型不支持所选图片质量，请选择自动或切换模型。",
   "errors.generationFailure.policy": "供应商因内容政策拒绝了提示词或参考图片，请调整输入后再生成。",
   "errors.archive.identityConflict":

@@ -72,6 +72,7 @@ const SETTINGS_KEYS = [
   "durationFromReference",
   "imagePreset",
   "faceEmphasis",
+  "qwenImage",
   "imageQuality",
   "modelConfigId",
 ] as const;
@@ -221,6 +222,16 @@ export function isGenerationSettings(
         /^[a-z0-9-]{1,40}$/.test(value.imagePreset))) &&
     (value.faceEmphasis === undefined ||
       typeof value.faceEmphasis === "boolean") &&
+    (value.qwenImage === undefined ||
+      (record(value.qwenImage) &&
+        typeof value.qwenImage.mode === "string" &&
+        ["standard", "consistent", "rgba"].includes(value.qwenImage.mode) &&
+        typeof value.qwenImage.rewrite === "string" &&
+        ["agent", "direct", "off"].includes(value.qwenImage.rewrite) &&
+        typeof value.qwenImage.thinking === "boolean" &&
+        (value.qwenImage.seed === null ||
+          (finite(value.qwenImage.seed) && Number.isInteger(value.qwenImage.seed) &&
+            value.qwenImage.seed >= 0 && value.qwenImage.seed <= 2147483647)))) &&
     (value.imageQuality === undefined ||
       value.imageQuality === "auto" ||
       value.imageQuality === "low" ||

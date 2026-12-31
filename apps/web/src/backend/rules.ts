@@ -677,18 +677,16 @@ export function serviceGenerationSettings(
   return next;
 }
 
-/** Drop a quality selection when the resolved service no longer supports it. */
 export function serviceImageSettings(
   settings: GenerationSettings,
   config: ModelConfig,
 ): GenerationSettings {
-  if (
-    settings.mode !== "image" ||
-    settings.imageQuality === undefined ||
-    config.inputRules.imageQualities?.includes(settings.imageQuality)
-  )
-    return settings;
-  return { ...settings, imageQuality: undefined };
+  if (settings.mode !== "image") return settings;
+  if (settings.qwenImage && config.inputRules.profile !== "bailian-qwen35")
+    settings = { ...settings, qwenImage: undefined };
+  if (settings.imageQuality && !config.inputRules.imageQualities?.includes(settings.imageQuality))
+    settings = { ...settings, imageQuality: undefined };
+  return settings;
 }
 
 /** Normalize a deliberate model/time change before persisting it to the canvas. */

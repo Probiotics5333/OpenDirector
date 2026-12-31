@@ -6,7 +6,7 @@ import type { CanvasDocument, CanvasEdge, CanvasNode } from "../features/provide
 
 const groups = {
   model_parameters: ["modelConfigId", "parameters", "model", "provider", "mode", "aspectRatio",
-    "durationSeconds", "resolution", "count", "imageQuality", "imagePreset", "faceEmphasis"],
+    "durationSeconds", "resolution", "count", "qwenImage", "imageQuality", "imagePreset", "faceEmphasis"],
   audio_parameters: ["audioTask", "voiceId", "speechRate", "audioOptions", "audioParameters",
     "generateAudioOptions", "audioCreationType", "audioMode", "audioEnabled", "outputVideo",
     "voiceName", "voiceSelection", "targetLanguage", "sourceLanguage", "generateSubtitles",

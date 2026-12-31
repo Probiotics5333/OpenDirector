@@ -1,3 +1,4 @@
+import math
 import re
 
 from opendirector.domain.projects import ProjectError
@@ -6,7 +7,8 @@ from opendirector.domain.rule_facts import (
 )
 
 CANONICAL_URL = f'https://{BAILIAN_CANONICAL_HOSTS[0]}/compatible-mode/v1'
-IMAGE_MODELS = ('qwen-image-3.0-pro', 'qwen-image-3.0', 'qwen-image-2.1-pro', 'qwen-image-2.1-turbo')
+QWEN35 = 'qwen-image-3.5'
+IMAGE_MODELS = (QWEN35, 'qwen-image-3.0-pro', 'qwen-image-3.0', 'qwen-image-2.1-pro', 'qwen-image-2.1-turbo')
 AUDIO_MODELS = ('qwen3-tts-flash',)
 DEFAULT_VOICE = 'Cherry'
 IMAGE_PROMPT_LIMIT = 8000
@@ -33,8 +35,33 @@ def is_bailian_url(url):
     return bailian_url_parts(url) is not None
 
 
-def validate_image_input(prompt, *, has_images=False):
-    if has_images:
+def image_parameters(width, height, options, *, watermark=False):
+    if min(width, height) < 1 or max(width, height) > 8 * min(width, height):
+        raise ProjectError('千问图像 3.5 输出宽高比须在 1:8 至 8:1 之间。', 422, code='qwen_image_ratio')
+    pixels = width * height
+    if not 512 ** 2 <= pixels <= 2048 ** 2:
+        scale = (1024 if pixels < 512 ** 2 else 2047) / math.sqrt(pixels)
+        width, height = round(width * scale), round(height * scale)
+        width, height = min(width, 8 * height), min(height, 8 * width)
+    mode = options.get('mode', 'standard')
+    rewrite = options.get('rewrite', 'agent')
+    params = dict(size=f'{width}*{height}', n=1, response_format='b64_json', watermark=watermark,
+                  prompt_extend=rewrite != 'off')
+    if rewrite != 'off':
+        params.update(prompt_extend_mode=rewrite, enable_thinking=options.get('thinking', True))
+    if mode == 'consistent':
+        params['consistent_edit'] = True
+    if mode == 'rgba':
+        params['force_rgba'] = True
+    if options.get('seed') is not None:
+        params['seed'] = options['seed']
+    return params
+
+
+def validate_image_input(prompt, *, has_images=False, model=None, mode='standard'):
+    if mode == 'consistent' and not has_images:
+        raise ProjectError('持续编辑需要参考图，请连接上一轮结果或其他底图。', 422, code='qwen_edit_reference')
+    if has_images and model != QWEN35:
         raise ProjectError('阿里云百炼图片生成仅支持文本提示词，请移除参考图片。', 422,
                            code='bailian_image_reference')
     if not isinstance(prompt, str) or not prompt.strip():

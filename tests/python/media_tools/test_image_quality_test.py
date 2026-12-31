@@ -369,3 +369,104 @@ def test_agent_submit_uses_the_same_quality_parameter_and_execution_snapshot(con
             await runner.close()
 
     asyncio.run(run())
+
+
+@pytest.mark.parametrize('mode,count', [('rgba', 0), ('consistent', 2)])
+def test_qwen35_native_generation_and_edit(context, mode, count):
+    project, configs = context
+    store, pid, session = project
+    config = configs.save('image', 'https://dashscope.aliyuncs.com/compatible-mode/v1', 'qwen-image-3.5',
+                          'fixture', protocol='bailian_image')
+    seen = []
+    stream = BytesIO()
+    Image.new('RGBA' if mode == 'rgba' else 'RGB', (32, 24), 'green').save(stream, 'PNG')
+
+    def handle(request):
+        assert request.method == 'POST'
+        seen.append(json.loads(request.content))
+        uri = 'data:image/png;base64,' + base64.b64encode(stream.getvalue()).decode()
+        return httpx.Response(200, json={'output': {'choices': [{'message': {'content': [{'image': uri}]}}]}})
+
+    async def run():
+        runner = CreationGeneration(store, configs)
+        runner.provider = GenerationProviders(runner.store, httpx.MockTransport(handle), retry_delays=(0, 0))
+        try:
+            assets = CreationToolAssets(store)
+            inputs = [png(), stream.getvalue()][:count]
+            refs = [assets.import_file(pid, uuid4(), f'reference-{index}.png', data, session)['id']
+                    for index, data in enumerate(inputs)]
+            options = dict(mode=mode, rewrite='direct', thinking=False, seed=0)
+            request = command(project, config, prompt='A green lighthouse', references=refs,
+                              parameters=dict(qwenImage=options, aspectRatio='16:9'))
+            business = AgentTools(store, runner, configs)
+            arguments = request.model_dump(mode='json', exclude={'commandId', 'projectId'})
+            receipt = await business.execute(pid, uuid4(), session, 'qwen-submit', 'execute_command', arguments, [], None)
+            assert receipt['status'] == 'accepted'
+            await settled(runner)
+            snapshot = store.snapshot(pid)
+            job = snapshot.jobs[-1]
+            assert job.status == 'succeeded', job.errorDetails
+            assert job.adopted and job.execution.qwenImage.model_dump() == options
+            assert job.inputSnapshot.spec.parameters.qwenImage == job.execution.qwenImage
+            payload, = seen
+            assert payload['model'] == 'qwen-image-3.5'
+            assert payload['parameters'] == dict(size='1920*1080', seed=0, n=1, response_format='b64_json', prompt_extend=True,
+                prompt_extend_mode='direct', enable_thinking=False, watermark=job.execution.watermark,
+                **({'force_rgba': True} if not count else {'consistent_edit': True}))
+            content = payload['input']['messages'][0]['content']
+            assert [base64.b64decode(entry['image'].split(',')[1]) for entry in content[:-1]] == inputs
+            assert content[-1] == {'text': 'A green lighthouse'}
+            assert CreationProjects(LocalProjects(store.local.repository)).snapshot(pid) == snapshot
+        finally:
+            await runner.close()
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize('agent', [False, True])
+def test_qwen35_consistent_edit_keeps_the_transparent_original(context, agent):
+    project, configs = context
+    store, pid, session = project
+    config = configs.save('image', 'https://dashscope.aliyuncs.com/compatible-mode/v1', 'qwen-image-3.5',
+                          'fixture', protocol='bailian_image')
+    transparent = BytesIO()
+    image = Image.new('RGBA', (32, 24), (0, 40, 60, 0))
+    image.putpixel((10, 10), (10, 20, 30, 255))
+    image.save(transparent, 'PNG')
+    sent = []
+
+    def handle(request):
+        content = json.loads(request.content)['input']['messages'][0]['content']
+        sent.append(content)
+        data = transparent.getvalue() if len(sent) == 1 else png()
+        uri = 'data:image/png;base64,' + base64.b64encode(data).decode()
+        return httpx.Response(200, json={'output': {'choices': [{'message': {'content': [{'image': uri}]}}]}})
+
+    async def run():
+        runner = CreationGeneration(store, configs)
+        runner.provider = GenerationProviders(runner.store, httpx.MockTransport(handle))
+        business = AgentTools(store, runner, configs)
+        try:
+            refs = []
+            for mode in ['rgba', 'consistent']:
+                request = command(project, config, prompt='Edit the roof', references=refs,
+                                  parameters={'qwenImage': {'mode': mode}})
+                if agent:
+                    args = request.model_dump(mode='json', exclude={'commandId', 'projectId'})
+                    receipt = await business.execute(pid, uuid4(), session, mode, 'execute_command', args, [], None)
+                    assert receipt['status'] == 'accepted'
+                else:
+                    assert (await runner.execute(request, session=session)).status == 'accepted'
+                await settled(runner)
+                job = store.snapshot(pid).jobs[-1]
+                assert job.status == 'succeeded' and job.adopted
+                refs.append(str(job.asset.assetId))
+            with Image.open(BytesIO(base64.b64decode(sent[1][0]['image'].split(',')[1]))) as rgb:
+                assert rgb.mode == 'RGB' and rgb.getpixel((0, 0)) == (255, 255, 255)
+                assert rgb.getpixel((10, 10)) == (10, 20, 30)
+            with Image.open(BytesIO(CreationToolAssets(store).read_bytes(pid, refs[0]))) as original:
+                assert original.mode == 'RGBA' and original.getpixel((0, 0))[3] == 0
+        finally:
+            await runner.close()
+
+    asyncio.run(run())

@@ -29,7 +29,7 @@ pytestmark = pytest.mark.cpu
     ('claude', '{"loggedIn":false}', 1, 'needs_login'),
     ('claude', 'invalid output', 0, 'unknown'),
     ('workbuddy', 'Authentication required. Please use /login command to sign in to your account', 0, 'needs_login'),
-    ('workbuddy', 'Logged in as user@example.com', 0, 'ready'),
+    ('workbuddy', 'Max turns (0) exceeded', 0, 'unknown'),
     ('workbuddy', '', 1, 'unknown'),
 ])
 @requires_posix()
@@ -148,7 +148,7 @@ def test_opencode_binary_sources(tmp_path_factory):
 def check_opencode_binary_sources(monkeypatch, tmp_path):
     monkeypatch.setattr(runtime.native, 'ROOT', tmp_path)
     monkeypatch.setattr(runtime.native, 'BUNDLED', tmp_path / 'bundled')
-    monkeypatch.setattr(runtime.native.shutil, 'which', lambda name: '/local/bin/' + name)
+    monkeypatch.setattr('shutil.which', lambda name: '/local/bin/' + name)
     assert runtime.native.executable('default') is None
     binary = tmp_path / 'node_modules/opencode-ai/bin/opencode.exe'
     binary.parent.mkdir(parents=True)

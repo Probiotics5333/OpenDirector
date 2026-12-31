@@ -5814,6 +5814,10 @@
               "zhipu_speech_text",
               "zhipu_speech_voice",
               "zhipu_speech_reference",
+              "qwen_edit_reference",
+              "qwen_image_model",
+              "qwen_image_bounds",
+              "qwen_image_ratio",
               "bailian_connection",
               "bailian_model",
               "bailian_image_prompt",
@@ -9429,6 +9433,18 @@
       "ImageExecution": {
         "additionalProperties": false,
         "properties": {
+          "qwenImage": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/QwenImageOptions"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Qwen-Image 3.5 editing, rewrite and seed options."
+          },
           "kind": {
             "const": "image",
             "description": "Business object or media type.",
@@ -9832,6 +9848,18 @@
       "ImageParameters": {
         "additionalProperties": false,
         "properties": {
+          "qwenImage": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/QwenImageOptions"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Qwen-Image 3.5 editing, rewrite and seed options."
+          },
           "quality": {
             "default": "auto",
             "description": "Image rendering quality; auto leaves the provider request unchanged.",
@@ -16221,6 +16249,56 @@
           "projectId"
         ],
         "title": "QueryBase",
+        "type": "object"
+      },
+      "QwenImageOptions": {
+        "additionalProperties": false,
+        "properties": {
+          "mode": {
+            "default": "standard",
+            "description": "Consistent editing needs an RGB reference. RGBA requests transparent output.",
+            "enum": [
+              "standard",
+              "consistent",
+              "rgba"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "rewrite": {
+            "default": "agent",
+            "description": "Prompt enhancement method.",
+            "enum": [
+              "agent",
+              "direct",
+              "off"
+            ],
+            "title": "Rewrite",
+            "type": "string"
+          },
+          "thinking": {
+            "default": true,
+            "description": "Enable thinking during prompt enhancement.",
+            "title": "Thinking",
+            "type": "boolean"
+          },
+          "seed": {
+            "anyOf": [
+              {
+                "maximum": 2147483647,
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Optional generation seed.",
+            "title": "Seed"
+          }
+        },
+        "title": "QwenImageOptions",
         "type": "object"
       },
       "ReceiptQuery": {
@@ -31189,6 +31267,10 @@
               "zhipu_speech_text",
               "zhipu_speech_voice",
               "zhipu_speech_reference",
+              "qwen_edit_reference",
+              "qwen_image_model",
+              "qwen_image_bounds",
+              "qwen_image_ratio",
               "bailian_connection",
               "bailian_model",
               "bailian_image_prompt",
@@ -34933,6 +35015,18 @@
       "ImageExecution": {
         "additionalProperties": false,
         "properties": {
+          "qwenImage": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/QwenImageOptions"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Qwen-Image 3.5 editing, rewrite and seed options."
+          },
           "kind": {
             "const": "image",
             "description": "Business object or media type.",
@@ -35355,6 +35449,18 @@
       "ImageParameters": {
         "additionalProperties": false,
         "properties": {
+          "qwenImage": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/QwenImageOptions"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Qwen-Image 3.5 editing, rewrite and seed options."
+          },
           "quality": {
             "default": "auto",
             "description": "Image rendering quality; auto leaves the provider request unchanged.",
@@ -41936,6 +42042,62 @@
           "projectId"
         ],
         "title": "QueryBase",
+        "type": "object"
+      },
+      "QwenImageOptions": {
+        "additionalProperties": false,
+        "properties": {
+          "mode": {
+            "default": "standard",
+            "description": "Consistent editing needs an RGB reference. RGBA requests transparent output.",
+            "enum": [
+              "standard",
+              "consistent",
+              "rgba"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "rewrite": {
+            "default": "agent",
+            "description": "Prompt enhancement method.",
+            "enum": [
+              "agent",
+              "direct",
+              "off"
+            ],
+            "title": "Rewrite",
+            "type": "string"
+          },
+          "thinking": {
+            "default": true,
+            "description": "Enable thinking during prompt enhancement.",
+            "title": "Thinking",
+            "type": "boolean"
+          },
+          "seed": {
+            "anyOf": [
+              {
+                "maximum": 2147483647,
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Optional generation seed.",
+            "title": "Seed"
+          }
+        },
+        "required": [
+          "mode",
+          "rewrite",
+          "thinking",
+          "seed"
+        ],
+        "title": "QwenImageOptions",
         "type": "object"
       },
       "ReceiptQuery": {

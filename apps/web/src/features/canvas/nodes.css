@@ -1625,6 +1625,29 @@
   accent-color: #aaa1e1;
   cursor: pointer;
 }
+.cw-qwen-options .cw-segment-options + .cw-field-label {
+  margin-top: 12px;
+}
+.cw-qwen-details {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+.cw-qwen-details .cw-audio-toggle {
+  gap: 6px;
+  margin-top: 10px;
+  padding-top: 0;
+  border: 0;
+}
+.cw-qwen-details input[type="number"] {
+  width: 100px;
+  padding: 5px;
+  border: 1px solid #565966;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  cursor: text;
+}
 .cw-references-popover {
   width: 270px;
 }

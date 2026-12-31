@@ -1,6 +1,10 @@
 export const errors = {
   "errors.generationFailure.higgsfieldAccount": "The Higgsfield API Key ID changed. Restore the original connection before recovering this task.",
   "errors.rules.referenceDuration": "Each reference video or audio clip must be {minimum}–{maximum} seconds. The total for each media type cannot exceed {maximum} seconds.",
+  "errors.rules.qwenReference": "Connect a previous result or another base image for consistent editing.",
+  "errors.rules.qwenModel": "These settings require Qwen-Image 3.5.",
+  "errors.rules.qwenBounds": "Use a valid reference image with sides up to 8000 pixels and an aspect ratio between 1:10 and 10:1.",
+  "errors.rules.qwenRatio": "Qwen-Image 3.5 requires an output aspect ratio between 1:8 and 8:1.",
   "errors.rules.imageQualityUnsupported": "The selected model does not support this image quality. Choose Auto or another model.",
   "errors.generationFailure.policy": "The provider rejected the prompt or reference images under its content policy. Adjust the input before generating again.",
   "errors.archive.identityConflict":

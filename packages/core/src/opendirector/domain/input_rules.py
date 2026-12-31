@@ -127,6 +127,9 @@ def _adapter_rules(config):
         bailian.validate_connection(kind, config)
         rules.update(profile='bailian-image', allowedKinds=['text'], maxImages=0,
                      maxPromptCharacters=bailian.IMAGE_PROMPT_LIMIT)
+        if config['modelId'] == bailian.QWEN35:
+            rules.update(profile='bailian-qwen35', allowedKinds=['text', 'image'], maxImages=10,
+                         imageBytes=10 * 1024 * 1024, requestBytes=141_000_000)
         return rules
     if is_bigmodel_image(config):
         rules.update(profile='bigmodel-glm-image', allowedKinds=['text'], maxImages=0)

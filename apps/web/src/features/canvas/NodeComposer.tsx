@@ -480,6 +480,7 @@ export function NodeComposer({
   const config = backendModel(settings, backendModels);
   const voiceRequired = Boolean(config?.inputRules.voiceRequired);
   const voiceLibrary = config?.inputRules.voiceLibrary;
+  const qwen = settings.qwenImage ?? { mode: "standard", rewrite: "agent", thinking: true, seed: null };
   const imageQualities =
     mode === "image" ? config?.inputRules.imageQualities : undefined;
   const serviceModels = backendModels.filter(
@@ -2265,6 +2266,49 @@ export function NodeComposer({
               {settings.videoMode === "extend" && (
                 <p className="cw-model-note">{t("generation.extendOutput")}</p>
               )}
+            </div>
+          )}
+          {mode === "image" && config?.inputRules.profile === "bailian-qwen35" && (
+            <div className="cw-parameter-section cw-qwen-options">
+              <span className="cw-field-label">{t("generation.qwen.mode")}</span>
+              <div className="cw-segment-options">
+                {(["standard", "consistent", "rgba"] as const).map((value) => (
+                  <button type="button" key={value} aria-pressed={qwen.mode === value}
+                    className={qwen.mode === value ? "cw-is-active" : ""}
+                    onClick={() => updateSettings({ qwenImage: { ...qwen, mode: value } })}>
+                    {t(`generation.qwen.${value}`)}
+                  </button>
+                ))}
+              </div>
+              {qwen.mode === "consistent" && <p className="cw-model-note">{t("generation.qwen.hint")}</p>}
+              <span className="cw-field-label">{t("generation.qwen.rewrite")}</span>
+              <div className="cw-segment-options">
+                {(["agent", "direct", "off"] as const).map((value) => (
+                  <button type="button" key={value} aria-pressed={qwen.rewrite === value}
+                    className={qwen.rewrite === value ? "cw-is-active" : ""}
+                    onClick={() => updateSettings({ qwenImage: { ...qwen, rewrite: value } })}>
+                    {t(`generation.qwen.${value}`)}
+                  </button>
+                ))}
+              </div>
+              <div className="cw-qwen-details">
+                {qwen.rewrite !== "off" && (
+                  <label className="cw-audio-toggle">
+                    {t("generation.qwen.thinking")}
+                    <input type="checkbox" checked={qwen.thinking}
+                      onChange={(event) => updateSettings({ qwenImage: { ...qwen, thinking: event.target.checked } })} />
+                  </label>
+                )}
+                <label className="cw-audio-toggle">
+                  {t("generation.qwen.seed")}
+                  <input type="number" min={0} max={2147483647} value={qwen.seed ?? ""}
+                    placeholder={t("generation.qwen.random")}
+                    onChange={(event) => {
+                      if (event.target.validity.valid)
+                        updateSettings({ qwenImage: { ...qwen, seed: event.target.value === "" ? null : event.target.valueAsNumber } });
+                    }} />
+                </label>
+              </div>
             </div>
           )}
           {Boolean(imageQualities?.length) && (

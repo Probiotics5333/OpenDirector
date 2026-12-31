@@ -1,5 +1,5 @@
 import { availabilityBlocker } from "../../backend/availability.ts";
-import { codexFailure } from "./assistantFailure";
+import { codexFailure, workbuddyLoginFailed } from "./assistantFailure";
 import { canReviewPlan, requestKey } from "./assistantActivity.ts";
 import { assistantTurnId } from "./assistantResults.ts";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
@@ -22,6 +22,7 @@ import {
   type ConversationSummary,
   chatRuntimeInventory,
   chatRuntimeStatus,
+  recordRuntimeLoginFailure,
   type AgentRuntime,
   type RuntimeInfo,
   streamChat,
@@ -1217,7 +1218,11 @@ export function useAssistantChat(
             }
             if (event.nextTurnId) turnId.current = event.nextTurnId;
             const reply = saved?.messages.at(-1);
-            if (event.error && !reply?.errorWorkspace && reply?.errorCode !== "agent_cli_cleanup_failed" && !codexFailure(reply)) {
+            if (workbuddyLoginFailed(reply)) {
+              recordRuntimeLoginFailure("workbuddy");
+              setRuntimes((items) => items.map((item) =>
+                item.id === "workbuddy" ? { ...item, status: "needs_login" } : item));
+            } else if (event.error && !reply?.errorWorkspace && reply?.errorCode !== "agent_cli_cleanup_failed" && !codexFailure(reply)) {
               setError(displayError(event.error));
             }
           }

@@ -73,7 +73,7 @@ Choose **Pi** or **OpenCode** under external harnesses to use your own CLI and i
 
 Antigravity has been verified on macOS only. On Linux and Windows, whether `agy` applies OpenDirector's sandbox policy is unverified. Antigravity keeps its conversations in the global `agy` history under `~/.gemini/antigravity-cli/`.
 
-WorkBuddy Code runs the `codebuddy` or `cbc` executable. Install the standalone npm CLI with `npm install -g @tencent-ai/codebuddy-code`, or use the CLI bundled with the WorkBuddy desktop app. Run `codebuddy` in a terminal and sign in with `/login`, then check again in OpenDirector.
+WorkBuddy Code runs the `codebuddy` or `cbc` executable. Install the standalone npm CLI with `npm install -g @tencent-ai/codebuddy-code`, or use the CLI bundled with the WorkBuddy desktop app. Run `codebuddy` in a terminal on the computer running OpenDirector and sign in with `/login`. If you use an API key, check the key configured for the CLI. Select WorkBuddy Code in the Agent menu and click **Check again**. This reads the CLI account status without sending a test message. If the model service rejects your credentials, correct them, check again and resend your message manually.
 
 Open **Settings → Model connections**. Add models for chat, image, video, or audio generation as needed.
 
@@ -169,6 +169,8 @@ and region. Open **Advanced connection settings** to see the request URL. The se
 for either frame or both, **Reference** for mixed media, and **Edit video** or
 **Extend video** with a single source video. When editing, you can also attach reference images and audio. **Save final frame** adds a JPEG
 to the same generation's version history. [HappyWan API reference](https://docs.bailian.console.aliyun.com/zh/model-studio/happywan-video-generation-api-reference)
+
+Select `qwen-image-3.5` in an image node or ask the Agent to use it. Enter a prompt to generate an image, or connect up to ten reference images in order (PNG, JPEG, WebP or GIF, up to 10 MB each). In **Generation settings**, choose **Consistent edit** and connect the previous RGB result to preserve areas outside the requested change. Use a single reference to fix the base image. Consistent edit sends an RGB copy with transparency composited over white. The original asset stays intact. Choose **Transparent** instead for an RGBA PNG. Choose a ratio and size, set an optional seed, and use Agent or Direct prompt rewriting with optional thinking, or turn rewriting off. Each requested candidate runs as a separate job. Model Studio bills input and output images. [Qwen Image API](https://help.aliyun.com/zh/model-studio/qwen-image-generation-and-editing-api-reference)
 
 In Beijing, Prime defaults to 1080P. Choose 4K in Generation settings to enable HDR. The output is an MP4 with 10-bit HEVC video. For text input, 16:9 selects UHD and 17:9 selects DCI. Frame-guided generation cannot request these two 4K formats. Editing and extension follow the source aspect ratio.
 

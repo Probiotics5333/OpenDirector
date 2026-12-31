@@ -73,7 +73,7 @@
 
 Antigravity 目前只在 macOS 上验证过；在 Linux 与 Windows 上，agy 是否执行 OpenDirector 的沙箱策略尚未验证。Antigravity 的会话保存在 `~/.gemini/antigravity-cli/` 下的 agy 全局历史中。
 
-WorkBuddy Code 使用 `codebuddy` 或 `cbc` 可执行程序。可独立安装 npm CLI（`npm install -g @tencent-ai/codebuddy-code`），或使用 WorkBuddy 桌面应用内置的 CLI。在终端运行 `codebuddy` 后执行 `/login` 完成登录，再回到 OpenDirector 重新检查。
+WorkBuddy Code 使用 `codebuddy` 或 `cbc` 可执行程序。可独立安装 npm CLI（`npm install -g @tencent-ai/codebuddy-code`），或使用 WorkBuddy 桌面应用内置的 CLI。在运行 OpenDirector 的电脑上打开终端，运行 `codebuddy` 后执行 `/login`。使用 API 密钥时，请检查 CLI 使用的密钥。在 Agent 菜单中选择 WorkBuddy Code，点击“重新检查”。检查只读取 CLI 的账号状态，不会发送测试消息。若模型服务拒绝凭据，修正后请重新检查并手动发送消息。
 
 打开“设置 → 模型接入”，按用途添加对话、图片、视频或音频模型。
 
@@ -169,6 +169,8 @@ vLLM-Omni 视频连接支持直接输入小数秒，例如 `6.583333`。CLI 可�
 使用它。「首尾帧」可只指定一帧或同时指定两帧。「参考」可混用图、音频和视频。
 「编辑视频」与「延长视频」各需要一段源视频。编辑时还可以添加参考图和音频。打开「保存尾帧」后，JPEG 尾帧
 会随该次任务保存在版本历史里。[HappyWan API 参考](https://docs.bailian.console.aliyun.com/zh/model-studio/happywan-video-generation-api-reference)
+
+在图片节点中选择 `qwen-image-3.5`，或让 Agent 使用它。输入提示词即可生成图片，也可按顺序连接最多 10 张参考图（PNG、JPEG、WebP 或 GIF，每张不超过 10 MB）。在「生成参数」中选择「持续编辑」，将上一轮的 RGB 结果连入新节点，尽量保留未要求修改的区域。只连接一张参考图可明确指定底图。持续编辑会将透明区域合成到白底上，仅发送 RGB 副本，保留项目原图。如需带透明通道的 PNG，改选「透明背景」。可设置比例、分辨率和随机种子，选择「智能体」或「直接」改写并决定是否开启思考，也可关闭改写。每张候选图独立提交任务，百炼按输入和输出图片计费。[千问图像 API](https://help.aliyun.com/zh/model-studio/qwen-image-generation-and-editing-api-reference)
 
 百炼北京地域的优速版默认输出 1080P。在「生成参数」选择 4K 后可开启 HDR，输出为 MP4（10 位 HEVC）。文生视频选择 16:9 对应 UHD，17:9 对应 DCI。首尾帧图生视频不能指定这两种 4K 画幅。视频编辑和延长跟随源视频画幅。
 

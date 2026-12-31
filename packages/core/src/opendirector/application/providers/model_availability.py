@@ -61,6 +61,11 @@ def requests_for(config, *, inputs=None):
         base = bailian.compatible_api_base(config['url'])
         return [RequestOperation('chat', 'text_response', urlsplit(endpoint(base, '/chat/completions')).path, 'text',
                                  inputs=frozenset(inputs) if inputs is not None else None)]
+    if kind == 'image' and protocol == 'bailian_image' and config.get('modelId') == bailian.QWEN35:
+        path = urlsplit(endpoint(bailian.native_api_base(config['url']), '/services/aigc/multimodal-generation/generation')).path
+        return [RequestOperation(operation, profile, path, 'image',
+                                 inputs=frozenset(inputs) if inputs is not None else None)
+                for operation, profile in [('image_generation', 'text_to_image'), ('image_edit', 'image_to_image')]]
     if kind == 'image' and protocol == 'openai':
         return [request('image_generation', 'text_to_image', '/images/generations', 'image'),
                 request('image_edit', 'image_to_image', '/images/edits', 'image')]

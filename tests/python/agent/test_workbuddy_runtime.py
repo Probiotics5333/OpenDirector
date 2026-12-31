@@ -7,7 +7,7 @@ from uuid import uuid4
 import pytest
 from fastapi.testclient import TestClient
 
-from opendirector.agent import catalog, cli_discovery, native
+from opendirector.agent import catalog, cli_discovery, native, workbuddy
 from opendirector.domain.projects import ProjectError
 from opendirector.infrastructure.local_projects import LocalProjects
 from opendirector_api.main import create_app
@@ -30,7 +30,7 @@ def test_command_pins_permission_policy_and_turn_skills(tmp_path, monkeypatch):
     assert args[0] == 'codebuddy'
     shell = 'PowerShell' if os.name == 'nt' else 'Bash'
     for flag, value in (('--output-format', 'stream-json'), ('--permission-mode', 'dontAsk'),
-                        ('--setting-sources', ''), ('--model', 'hy4-preview'),
+                        ('--setting-sources', 'user'), ('--model', 'hy4-preview'),
                         ('--tools', f'Skill,{shell},Read,ViewImage')):
         assert args[args.index(flag) + 1] == value
     allowed = args[args.index('--allowedTools') + 1:args.index('--permission-mode')]
@@ -41,6 +41,82 @@ def test_command_pins_permission_policy_and_turn_skills(tmp_path, monkeypatch):
     plugin = work / 'plugin'
     assert json.loads((plugin / '.claude-plugin/plugin.json').read_text())['name'] == 'opendirector'
     assert (plugin / 'skills').exists()
+
+
+LOGIN_GATE = 'Authentication required. Please use /login command to sign in to your account'
+
+
+@pytest.mark.parametrize(('account', 'status'), [
+    (None, 'needs_login'), ({'userId': 'user'}, 'ready'),
+    ({'uid': 'anonymous_fixture', 'token': 'fixture'}, 'ready'),
+    ({'uid': 'user', 'expired': True}, 'needs_login'),
+    ({'userId': 'user', 'loggedIn': False}, 'needs_login'),
+    ({}, 'unknown'), ('invalid', 'unknown'),
+])
+def test_readiness_uses_account_not_models_or_exit_code(tmp_path, monkeypatch, account, status):
+    from opendirector.agent import runtime
+    cli = python_cli(tmp_path / 'codebuddy', f"""import json, sys
+if '--max-turns' in sys.argv:
+    print('Max turns (0) exceeded', file=sys.stderr)
+    sys.exit(0)
+assert sys.argv[sys.argv.index('--setting-sources') + 1] == 'user'
+assert '--strict-mcp-config' in sys.argv
+request = json.loads(sys.stdin.readline())
+assert request['request']['subtype'] == 'initialize'
+response = dict(account={account!r}, models=[dict(id='fixture')])
+print(json.dumps(dict(type='control_response', response=dict(
+    subtype='success', request_id=request['request_id'], response=response))), flush=True)
+""")
+    monkeypatch.setattr(runtime.native, 'executable', lambda _: str(cli))
+    assert asyncio.run(runtime.runtime_readiness('workbuddy')) == status
+
+
+@pytest.mark.parametrize(('output', 'expected'), [
+    ('Max turns (0) exceeded', 'unknown'), ('401 Unauthorized', 'needs_login'),
+    ('unrecognized output', 'unknown'), ('', 'unknown'),
+    (json.dumps({'type': 'result', 'is_error': False, 'result': '401 Unauthorized'}, indent=2), 'unknown'),
+    (json.dumps({'type': 'error', 'error': {'statusCode': 401}}), 'needs_login'),
+])
+def test_probe_rejects_inconclusive_zero_exit(tmp_path, monkeypatch, output, expected):
+    from opendirector.agent import runtime
+    cli = python_cli(tmp_path / 'codebuddy', f"print({output!r})")
+    monkeypatch.setattr(runtime.native, 'executable', lambda _: str(cli))
+    assert asyncio.run(runtime.runtime_readiness('workbuddy')) == expected
+
+
+@pytest.mark.parametrize('event', [
+    {'type': 'result', 'is_error': True, 'errors': [LOGIN_GATE]},
+    {'type': 'result', 'is_error': True, 'errors': ['401 Fixture: unauthorized']},
+    {'type': 'result', 'is_error': True, 'result': 'HTTP 401 Unauthorized'},
+    {'type': 'result', 'is_error': True, 'result': 'Request failed with HTTP 401 Unauthorized'},
+    {'type': 'result', 'is_error': True, 'errors_info': [{'category': 'custom_model_auth', 'status': 401}]},
+    {'type': 'result', 'is_error': True, 'errors_info': [{'category': 'authentication_required'}]},
+    {'type': 'result', 'is_error': True, 'errors_info': [{'details': 'Error: 401 Unauthorized'}]},
+    {'type': 'error', 'error': {'type': 'authentication_error'}},
+    {'type': 'error', 'error': {'status': 401}},
+    {'type': 'error', 'message': 'Authentication failed. Please use /login command to sign in to your account'},
+])
+def test_failed_workbuddy_turn_recognizes_authentication(event):
+    with pytest.raises(ProjectError) as failure:
+        native.text_events('workbuddy', event)
+    assert (failure.value.status, failure.value.code) == (401, 'agent_cli_login')
+    assert '/login' in str(failure.value)
+
+
+def test_login_classification_preserves_normal_replies_and_other_failures():
+    for text in ('401 Unauthorized', LOGIN_GATE):
+        event = {'type': 'assistant', 'message': {'content': [{'type': 'text', 'text': text}]}}
+        assert native.text_events('workbuddy', event) == [{'type': 'delta', 'text': text}]
+        assert native.text_events('workbuddy', {'type': 'result', 'is_error': False, 'result': text}) == []
+    with pytest.raises(ProjectError) as failure:
+        native.text_events('workbuddy', {'type': 'result', 'is_error': True,
+            'errors_info': [{'category': 'custom_model_auth', 'details': 'model unavailable'}]})
+    assert failure.value.status == 502
+    for runtime, text in [('workbuddy', '429 limit'), ('workbuddy', 'could not open file 401'),
+                          ('claude', '401 Unauthorized')]:
+        with pytest.raises(ProjectError) as error:
+            native.text_events(runtime, {'type': 'result', 'is_error': True, 'errors': [text]})
+        assert error.value.status == 502
 
 
 def test_auth_failure_maps_to_login_error_code():
@@ -85,10 +161,23 @@ def test_discovery_macos_desktop_bundle(tmp_path, monkeypatch):
     assert cli_discovery.cli_executable('codebuddy') == str(bundled)
 
 
+def test_model_catalog_with_no_account_is_unavailable(tmp_path, monkeypatch):
+    cli = python_cli(tmp_path / 'codebuddy', """import json, sys
+request = json.loads(sys.stdin.readline())
+print(json.dumps(dict(type='control_response', response=dict(
+    subtype='success', request_id=request['request_id'], response=dict(account=None, models=[dict(id='cached')])))))
+""")
+    monkeypatch.setattr(catalog, 'executable', lambda _: str(cli))
+    with pytest.raises(ProjectError) as error:
+        asyncio.run(catalog.model_choices('workbuddy'))
+    assert error.value.code == 'agent_cli_login'
+
+
 def test_model_catalog_uses_control_response(tmp_path, monkeypatch):
     cli = python_cli(tmp_path / 'codebuddy', '''import json, sys
 request = json.loads(sys.stdin.readline())
 assert request['type'] == 'control_request'
+assert sys.argv[sys.argv.index('--setting-sources') + 1] == 'user'
 print(json.dumps({'type': 'control_response', 'response': {'subtype': 'success',
     'request_id': request['request_id'], 'response': {'models': [
         {'id': 'hy4flash-free', 'name': 'Hy4 flash'},
@@ -106,9 +195,9 @@ sys.stdin.read()
 
 
 def test_model_catalog_tolerates_slow_workbuddy_initialize(tmp_path, monkeypatch):
-    assert catalog.WORKBUDDY_INITIALIZE_TIMEOUT >= 30 > catalog.DEFAULT_INITIALIZE_TIMEOUT
+    assert workbuddy.INITIALIZE_TIMEOUT >= 30 > catalog.DEFAULT_INITIALIZE_TIMEOUT
     monkeypatch.setattr(catalog, 'DEFAULT_INITIALIZE_TIMEOUT', 0.05)
-    monkeypatch.setattr(catalog, 'WORKBUDDY_INITIALIZE_TIMEOUT', 2.0)
+    monkeypatch.setattr(workbuddy, 'INITIALIZE_TIMEOUT', 2.0)
     cli = python_cli(tmp_path / 'slow-codebuddy', '''import json, sys, time
 time.sleep(0.15)
 request = json.loads(sys.stdin.readline())
@@ -120,6 +209,41 @@ sys.stdin.read()
     monkeypatch.setattr(catalog, 'executable', lambda _: str(cli))
     rows = asyncio.run(catalog.model_choices('workbuddy'))
     assert rows == [{'id': 'hy4flash-free', 'label': 'Hy4 flash', 'efforts': []}]
+
+
+@pytest.mark.parametrize('failed', [True, False])
+@pytest.mark.parametrize('echo', ['401 Unauthorized', 'HTTP/1.1 401 Unauthorized',
+                                   'Error: ' + LOGIN_GATE.replace('required', 'failed')])
+def test_login_echo_depends_on_terminal_outcome(tmp_path, monkeypatch, failed, echo):
+    events = [
+        {'type': 'assistant', 'message': {'content': [{'type': 'text', 'text': echo}]}},
+        {'type': 'system', 'subtype': 'usage_update'},
+        {'type': 'user', 'message': {'content': []}},
+        {'type': 'assistant', 'message': {'content': [{'type': 'text', 'text': ' (example)'}]}},
+        {'type': 'result', 'is_error': failed, 'errors': [echo] if failed and echo != '401 Unauthorized' else []},
+    ]
+    cli = python_cli(tmp_path / 'codebuddy', f"""import json, sys
+json.loads(sys.stdin.readline())
+for event in {events!r}:
+    print(json.dumps(event))
+""")
+    monkeypatch.setattr(native, 'executable', lambda _: str(cli))
+    with TestClient(create_app(LocalProjects(tmp_path)), headers={'X-OpenDirector-Request': '1',
+            'X-OpenDirector-Session': str(uuid4())}) as client:
+        pid = str(uuid4())
+        path = f'/api/creation/projects/{pid}'
+        assert client.post(path + '/commands', json={'type': 'project.create', 'projectId': pid,
+            'commandId': str(uuid4()), 'payload': {'name': 'Login gate'}}).status_code == 200
+        assert client.post(path + '/open').status_code == 200
+        response = client.post(path + '/assistant/turns', json={'id': str(uuid4()),
+            'runtime': 'workbuddy', 'text': 'What does this HTTP status mean?'})
+        assert response.status_code == 200
+        stream = [json.loads(line[6:]) for line in response.text.splitlines() if line.startswith('data: ')]
+        reply = stream[-1]['conversation']['messages'][-1]
+        assert reply['text'] == ('' if failed else echo + ' (example)')
+        assert reply.get('errorCode') == ('agent_cli_login' if failed else None)
+        if not failed:
+            assert reply['status'] == 'complete'
 
 
 def test_silent_zero_exit_reports_output_invalid(tmp_path, monkeypatch):
@@ -151,7 +275,7 @@ def test_windows_cmd_shim_resolves_to_node_entry(tmp_path, monkeypatch):
     entry.parent.mkdir(parents=True)
     entry.write_text('// entry\n', encoding='utf-8')
     monkeypatch.setattr(native, 'executable', lambda _: str(shim))
-    monkeypatch.setattr(native.shutil, 'which', lambda name: 'C:\\nodejs\\node.exe' if name == 'node' else None)
+    monkeypatch.setattr('shutil.which', lambda name: 'C:\\nodejs\\node.exe' if name == 'node' else None)
     work = tmp_path / 'work'
     work.mkdir()
     args, _ = native.command('workbuddy', work, 'sock', 'tok', None, '', [])

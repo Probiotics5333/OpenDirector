@@ -1536,6 +1536,8 @@ class AgentTools:
                 narrow(schema)
                 image_parameters = schema.get('$defs', {}).get('ImageParameters')
                 if image_parameters and media_kind == 'image':
+                    if config['inputRules']['profile'] != 'bailian-qwen35':
+                        image_parameters['properties'].pop('qwenImage', None)
                     image_parameters['properties']['quality']['enum'] = config['inputRules'].get('imageQualities') or ['auto']
                 parameters = schema.get('$defs', {}).get('VideoParameters')
                 if parameters and media_kind == 'video':

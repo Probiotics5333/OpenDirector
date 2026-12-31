@@ -6,6 +6,10 @@ When implementing or reviewing a change, trace the affected behavior from its en
 
 When work exposes a consequential risk or a recurring problem, add a lesson or update an existing one with the trigger, failure, suggested check, and a verifiable issue, PR, or commit. Add evidence when a problem recurs. Move requirements proven durable in practice into the validation guide, and revise or remove outdated lessons. Do not count distinct defects as repetitions of the same problem, or add a lesson for every routine fix.
 
+## WorkBuddy can list models before sign-in
+
+[Issue #1497](https://github.com/ThinkFlowLab/OpenDirector/issues/1497) exposed a zero-turn probe that exited successfully without an account. Test a signed-out CLI with a populated model catalog. Then reject a real turn with HTTP 401 and check that the picker drops its cached ready state. A successful reply discussing the same error must still be delivered.
+
 ## Queued replies share a stream but have separate turn IDs
 
 - [PR #1316](https://github.com/ThinkFlowLab/OpenDirector/pull/1316#discussion_r5049416484) replayed a new chain with the previous chain's cursor. End A, start B in the same chat and reconnect A. Verify B starts at event zero and Stop targets B. Also resume across a queued handoff within one chain. / 同一会话中，A 结束后启动 B，再用 A 的进度重连曾跳过 B 的开头。检查 B 从第零帧恢复且停止按钮指向 B，同时验证同一执行链内的排队回复可以续读。

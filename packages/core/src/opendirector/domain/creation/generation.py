@@ -31,7 +31,17 @@ class TextParameters(Contract):
     maxTokens: Annotated[int, Field(strict=True, ge=1, le=TEXT_MAX_TOKENS)] = Field(default=TEXT_DEFAULT_MAX_TOKENS, description='Maximum generated text tokens for API models. External Harnesses use this as a prompt target and may exceed it.')
 
 
+class QwenImageOptions(Contract):
+    mode: Literal['standard', 'consistent', 'rgba'] = Field(default='standard',
+        description='Consistent editing needs an RGB reference. RGBA requests transparent output.')
+    rewrite: Literal['agent', 'direct', 'off'] = Field(default='agent', description='Prompt enhancement method.')
+    thinking: bool = Field(default=True, strict=True, description='Enable thinking during prompt enhancement.')
+    seed: int | None = Field(default=None, strict=True, ge=0, le=2147483647, description='Optional generation seed.')
+
+
 class ImageParameters(Contract):
+    qwenImage: QwenImageOptions | None = Field(default=None, exclude_if=lambda value: value is None,
+        description='Qwen-Image 3.5 editing, rewrite and seed options.')
     quality: ImageQuality = Field(default='auto', exclude_if=lambda value: value == 'auto',
         description='Image rendering quality; auto leaves the provider request unchanged.')
     size: str = Field(default='auto', pattern=r'^(?:auto|2K|[1-9]\d{2,3}x[1-9]\d{2,3})$', description='Requested image dimensions or size preset.')
@@ -418,6 +428,8 @@ class VideoExecution(Contract):
 
 
 class ImageExecution(Contract):
+    qwenImage: QwenImageOptions | None = Field(default=None, exclude_if=lambda value: value is None,
+        description='Qwen-Image 3.5 editing, rewrite and seed options.')
     kind: Literal['image'] = Field(description='Business object or media type.')
     quality: ImageQuality = Field(default='auto', exclude_if=lambda value: value == 'auto',
         description='Image rendering quality fixed for this execution; auto omits the provider field.')
@@ -739,10 +751,12 @@ def validate_generation(spec: GenerationSpec, model: ModelConfigPublic, referenc
         from opendirector.domain.providers.zhipu_speech import validate_zhipu_speech_input
         text = spec.prompt if spec.promptContent is None else ''.join(part.text for part in spec.promptContent if part.type == 'text')
         validate_zhipu_speech_input(text, spec.parameters.voice)
-    elif rules.profile == 'bailian-image':
+    elif rules.profile in {'bailian-image', 'bailian-qwen35'}:
         from opendirector.domain.providers import bailian
         text = spec.prompt if spec.promptContent is None else ''.join(part.text for part in spec.promptContent if part.type == 'text')
-        bailian.validate_image_input(text, has_images=any(ref.asset.kind == 'image' for ref in references))
+        bailian.validate_image_input(text, model=model.modelId,
+            mode=(spec.parameters.qwenImage or QwenImageOptions()).mode,
+            has_images=any(ref.asset.kind == 'image' and ref.transmission != 'context_only' for ref in references))
     elif rules.profile == 'bailian-speech':
         from opendirector.domain.providers import bailian
         text = spec.prompt if spec.promptContent is None else ''.join(part.text for part in spec.promptContent if part.type == 'text')
@@ -804,6 +818,8 @@ def validate_generation(spec: GenerationSpec, model: ModelConfigPublic, referenc
             raise ValueError(f'{label}参考素材数量超过上限。')
     if spec.kind == 'image':
         from opendirector.domain.media.image_output import resolve_image_output
+        if spec.parameters.qwenImage is not None and rules.profile != 'bailian-qwen35':
+            raise ProjectError('这些参数仅适用于千问图像 3.5。', 422, code='qwen_image_model')
         if spec.parameters.quality != 'auto' and spec.parameters.quality not in (rules.imageQualities or ()):
             raise ProjectError('当前模型不支持所选图片质量，请选择自动或切换模型。', 422, code='image_quality_unsupported')
         # Only the legacy service-side preset is unsupported here.

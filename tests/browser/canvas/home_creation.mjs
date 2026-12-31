@@ -387,6 +387,39 @@ async function checkLayout() {
   await input.waitFor();
 }
 
+async function failNextDraftSave(afterSave = false) {
+  await page.evaluate(afterSave => {
+    const original = window.fetch.bind(window);
+    const failure = { requests: [], forwardedStatus: null };
+    window.__homeDraftFailure = failure;
+    window.fetch = async (...args) => {
+      const [input, init] = args;
+      const url = new URL(input instanceof Request ? input.url : input, location.href);
+      const method = (init?.method ?? (input instanceof Request ? input.method : "GET")).toUpperCase();
+      if (failure.requests.length || method !== "PUT" || url.origin !== location.origin ||
+          !/^\/api\/creation\/projects\/[^/]+\/assistant\/draft$/.test(url.pathname))
+        return original(...args);
+      failure.requests.push({ method, path: url.pathname });
+      if (afterSave) {
+        const response = await original(...args);
+        failure.forwardedStatus = response.status;
+        if (!response.ok) return response;
+      }
+      return Response.json({ detail: afterSave ? "Response lost" : "Unavailable" }, { status: 503 });
+    };
+  }, afterSave);
+}
+
+async function checkFailedDraft(id, savedText) {
+  assert.deepEqual(await page.evaluate(() => window.__homeDraftFailure), {
+    requests: [{ method: "PUT", path: "/api/" + projects + "/" + id + "/assistant/draft" }],
+    forwardedStatus: savedText ? 200 : null,
+  });
+  const saved = await read(projects + "/" + id + "/assistant");
+  assert.equal(saved.draft, savedText);
+  assert.deepEqual(saved.messages, []);
+}
+
 async function checkLostResponse(stage) {
   const count = (await read(projects)).projects.length;
   const prior = creates.length;
@@ -395,15 +428,19 @@ async function checkLostResponse(stage) {
     assert.ok(response.ok());
     await route.fulfill({ status: 503, json: { detail: "Response lost" } });
   };
-  const path = stage === "create" ? "**/commands" : "**/assistant/draft";
   const receipt = "**/receipts/*";
-  if (stage === "create") await page.route(receipt, route => route.fulfill({ status: 503, json: {} }));
-  await page.route(path, lost, { times: 1 });
+  if (stage === "create") {
+    await page.route(receipt, route => route.fulfill({ status: 503, json: {} }));
+    await page.route("**/commands", lost, { times: 1 });
+  } else {
+    await failNextDraftSave(true);
+  }
   await input.fill(brief);
   await create.click();
   await home.getByRole("alert").waitFor();
   if (stage === "create") await page.unroute(receipt);
   const id = creates[prior];
+  if (stage !== "create") await checkFailedDraft(id, brief);
   assert.ok((await read(projects)).projects.some(project => project.id === id));
   await page.reload();
   await input.waitFor();
@@ -464,11 +501,12 @@ try {
   await checkHover();
   const text = "给冷萃咖啡拍一支广告，最后一秒出现品牌名。";
   await input.fill(text);
-  await page.route("**/assistant/draft", route => route.fulfill({ status: 503, json: { detail: "Unavailable" } }), { times: 1 });
+  await failNextDraftSave();
   await home.locator(".od-home-create").dblclick();
   await home.getByRole("alert").waitFor();
   assert.equal(await input.inputValue(), text);
   assert.equal(creates.length, 1);
+  await checkFailedDraft(creates[0], "");
   await page.reload();
   await home.getByRole("alert").getByRole("button", { name: "重试" }).click();
   const [id] = creates;

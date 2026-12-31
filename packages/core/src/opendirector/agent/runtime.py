@@ -11,7 +11,7 @@ from opendirector.agent.context import AgentEvent, RunContext, RuntimeId
 from opendirector.agent.gateway import ToolGateway
 import opendirector.agent.native as native
 import opendirector.agent.jiuwenswarm as jiuwenswarm
-from opendirector.agent import codex_failures
+from opendirector.agent import codex_failures, workbuddy
 from opendirector.agent.tools import AgentTools
 from opendirector.agent.process import terminate
 from opendirector.application.providers.harness_login import guard_harness_login
@@ -156,6 +156,9 @@ async def runtime_readiness(engine: str, *, account_identity: dict | None = None
     if engine == 'antigravity':
         from opendirector.agent.antigravity import readiness as antigravity_readiness
         return await antigravity_readiness(executable)
+    if engine == 'workbuddy':
+        status, _ = await workbuddy.initialize(str(executable))
+        return status
     if engine == 'opencode':
         return 'ready' if await native.git_available() else 'unknown'
     if engine == 'default':
@@ -163,9 +166,7 @@ async def runtime_readiness(engine: str, *, account_identity: dict | None = None
             return 'unknown'
         args, env = native.version_command(str(executable))
     else:
-        probe = (['login', 'status'] if engine == 'codex'
-                 else ['-p', '--max-turns', '0', '--output-format', 'json', '--no-session-persistence', 'ping'] if engine == 'workbuddy'
-                 else ['auth', 'status', '--json'])
+        probe = ['login', 'status'] if engine == 'codex' else ['auth', 'status', '--json']
         args = [str(executable), *probe]
         env = None
     try:
@@ -192,7 +193,7 @@ async def runtime_readiness(engine: str, *, account_identity: dict | None = None
             if 'agent_cli_login' in codes or (not any(diagnostics) and process.returncode == 1):
                 return 'needs_login'
             return 'unknown'
-        output, error = await asyncio.wait_for(process.communicate(), 30 if engine == 'workbuddy' else 5)
+        output, _ = await asyncio.wait_for(process.communicate(), 5)
         if engine == 'default':
             return 'ready' if process.returncode == 0 and output.strip() else 'unknown'
         if engine == 'claude':
@@ -206,11 +207,6 @@ async def runtime_readiness(engine: str, *, account_identity: dict | None = None
                     ('authMethod', 'apiProvider', 'configDirectory', 'userId', 'email', 'orgId', 'organizationId')
                     if isinstance(status.get(key), str) and status[key]})
             return 'ready' if logged_in is True else 'needs_login'
-        if engine == 'workbuddy':
-            text = (output + error).decode('utf-8', 'replace')
-            if 'Authentication required' in text:
-                return 'needs_login'
-            return 'ready' if process.returncode == 0 else 'unknown'
         return 'ready' if process.returncode == 0 else 'needs_login'
     except TimeoutError:
         return 'unknown'

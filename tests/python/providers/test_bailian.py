@@ -11,6 +11,7 @@ from PIL import Image
 
 from opendirector.agent.model_gateway import ModelGateway
 from opendirector.application.providers.model_availability import requests_for
+from opendirector.domain.creation.validation import ContractError
 from opendirector.domain.generation import GenerationError
 from opendirector.domain.input_rules import input_rules
 from opendirector.domain.projects import ProjectError
@@ -329,11 +330,12 @@ def test_bailian_error_codes_have_english_messages():
 
 def pages_handler(calls):
     page_one = [
+        {'model': 'qwen-image-3.5', 'capabilities': ['IG']},
         {'model': 'qwen-image-3.0-pro', 'capabilities': ['IG']},
         {'model': 'qwen3-tts-flash', 'capabilities': ['TTS']},
         {'model': 'qwen-max', 'capabilities': ['TG']},
         {'model': 'wanx-v1', 'capabilities': ['IG']},
-        *[{'model': f'filler-{index:03d}', 'capabilities': []} for index in range(96)],
+        *[{'model': f'filler-{index:03d}', 'capabilities': []} for index in range(95)],
     ]
     page_two = [
         {'model': 'qwen-image-3.0', 'capabilities': ['IG']},
@@ -356,7 +358,7 @@ def pages_handler(calls):
 
 @pytest.mark.parametrize('kind, protocol, expected', [
     ('agent', 'openai', ['qwen-max', 'qwen-plus']),
-    ('image', 'bailian_image', ['qwen-image-3.0-pro', 'qwen-image-3.0', 'qwen-image-2.1-pro', 'qwen-image-2.1-turbo']),
+    ('image', 'bailian_image', ['qwen-image-3.5', 'qwen-image-3.0-pro', 'qwen-image-3.0', 'qwen-image-2.1-pro', 'qwen-image-2.1-turbo']),
     ('audio', 'bailian_audio', ['qwen3-tts-flash']),
 ])
 def test_native_discovery_paginates_and_filters_capabilities(kind, protocol, expected):
@@ -640,3 +642,75 @@ async def test_result_redirect_to_private_network_is_rejected():
         await BailianImages(httpx.MockTransport(handle)).download(IMAGE_CONFIG, RESULT)
     assert caught.value.details.stage == 'download'
     assert len(calls) == 1
+
+
+@pytest.mark.anyio
+async def test_qwen35_reference_limits_modes_and_inline_alpha():
+    import base64
+
+    config = {**IMAGE_CONFIG, 'modelId': 'qwen-image-3.5'}
+    rules = input_rules(config)
+    assert rules['maxImages'] == 10 and rules['allowedKinds'] == ['text', 'image']
+    output = io.BytesIO()
+    Image.new('RGBA', (32, 24), (25, 50, 10, 75)).save(output, 'PNG')
+    calls = []
+
+    def handle(request):
+        calls.append(json.loads(request.content))
+        uri = 'data:image/png;base64,' + base64.b64encode(output.getvalue()).decode()
+        return httpx.Response(200, json={'output': {'choices': [{'message': {'content': [{'image': uri}]}}]}})
+
+    adapter = adapter_for(config, httpx.MockTransport(handle))
+    assert adapter.capabilities == {'image.generate', 'image.edit'}
+    refs = (picture(),) * 10
+    result = await adapter.image(config, ImageRequest('A lake', 1024, 1024, references=refs),
+                                 options={'mode': 'rgba', 'rewrite': 'off', 'seed': 2147483647})
+    with Image.open(io.BytesIO(result.data)) as image:
+        assert image.mode == 'RGBA' and image.getpixel((0, 0))[3] == 75
+    assert calls[0]['parameters'] == dict(size='1024*1024', n=1, response_format='b64_json',
+                                         watermark=False, prompt_extend=False, force_rgba=True, seed=2147483647)
+    assert len(calls[0]['input']['messages'][0]['content']) == 11
+    for images, code in [((), 'qwen_edit_reference'), (refs + refs[:1], 'image_input_count'),
+                         ((picture(size=(101, 10)),), 'qwen_image_bounds'),
+                         ((b'x' * (rules['imageBytes'] + 1),), 'image_input_bytes')]:
+        with pytest.raises(ProjectError) as exc:
+            await adapter.image(config, ImageRequest('A lake', 1024, 1024, references=images),
+                                options={'mode': 'consistent'})
+        assert exc.value.code == code
+    assert len(calls) == 1
+
+
+@pytest.mark.anyio
+async def test_qwen35_rejects_opaque_rgb_in_transparent_mode():
+    import base64
+
+    def handle(request):
+        uri = 'data:image/png;base64,' + base64.b64encode(picture()).decode()
+        return httpx.Response(200, json={'output': {'choices': [{'message': {'content': [{'image': uri}]}}]}})
+
+    config = {**IMAGE_CONFIG, 'modelId': 'qwen-image-3.5'}
+    with pytest.raises(GenerationError) as failure:
+        await adapter_for(config, httpx.MockTransport(handle)).image(
+            config, ImageRequest('A lake', 1024, 1024), options={'mode': 'rgba'})
+    assert failure.value.details.stage == 'submit'
+
+
+@pytest.mark.anyio
+async def test_qwen35_edit_tools_fit_source_sizes_to_the_provider_budget():
+    import base64
+
+    sizes = []
+
+    def handle(request):
+        sizes.append(json.loads(request.content)['parameters']['size'])
+        uri = 'data:image/png;base64,' + base64.b64encode(picture()).decode()
+        return httpx.Response(200, json={'output': {'choices': [{'message': {'content': [{'image': uri}]}}]}})
+
+    config = {**IMAGE_CONFIG, 'modelId': 'qwen-image-3.5'}
+    adapter = adapter_for(config, httpx.MockTransport(handle))
+    for width, height in [(256, 256), (3840, 2160), (1024, 1536)]:
+        await adapter.image(config, ImageRequest('A lake', width, height, image=picture(size=(width, height))))
+    assert sizes == ['1024*1024', '2729*1535', '1024*1536']
+    with pytest.raises(ProjectError, match='1:8') as failure:
+        adapter.image_parameters(1800, 200)
+    assert ContractError.from_error(failure.value).issue.code == 'qwen_image_ratio'

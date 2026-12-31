@@ -887,6 +887,16 @@ test("Assistant Failure — translates a stored failure code in the language sho
   }
 });
 
+test("WorkBuddy login failures name the CLI and recovery steps in either language", () => {
+  const message = { runtime: "workbuddy", errorCode: "agent_cli_login", error: "raw diagnostic" } as const;
+  const zh = inLocale("zh-CN", () => assistantFailureText(message, tNow));
+  const en = inLocale("en-US", () => assistantFailureText(message, tNow));
+  assert.match(zh, /codebuddy.*\/login.*重新检查/);
+  assert.match(en, /codebuddy.*\/login.*Check again/);
+  assert.doesNotMatch(zh + en, /raw diagnostic/);
+  assert.doesNotMatch(assistantFailureText({ ...message, runtime: "claude" }), /codebuddy/);
+});
+
 test("Codex recovery uses the failed turn's runtime and code, never the raw diagnostic", () => {
   const cases = [
     ["agent_cli_login", /codex login/, /codex login/],
@@ -1038,6 +1048,15 @@ test("Assistant Citations — cite / assistantCitationFormatter", () => {
 });
 
 // Assistant Tool Text
+test("Assistant tool errors retain Qwen output ratio limits in both languages", () => {
+  const message = "千问图像 3.5 输出宽高比须在 1:8 至 8:1 之间。";
+  assert.equal(inLocale("zh-CN", () => assistantToolText(message)), message);
+  assert.equal(
+    inLocale("en-US", () => assistantToolText(message)),
+    "Qwen-Image 3.5 requires an output aspect ratio between 1:8 and 8:1.",
+  );
+});
+
 test("Assistant Tool Text — setActiveLocale / assistantToolText", () => {
   // agent tool errors never show Chinese in the English reply card
   {

@@ -41,7 +41,7 @@ from opendirector.domain.projects import ProjectError
 from opendirector.domain.providers.request_constraints import constraint_failure
 from opendirector.integrations.generation_errors import checked, protocol_failure, provider_failure, transport_failure
 from opendirector.integrations.http_settings import MODEL_HTTP_HOOKS, auth_headers, trust_environment
-from opendirector.integrations.reference_inputs import data_uri, image_type, request_size
+from opendirector.integrations.reference_inputs import data_uri, image_type, request_size, prepare_qwen_reference
 from opendirector.integrations.volcengine import DEFAULT_POLL_RETRY_DELAYS, VolcengineGeneration, bounded, endpoint, retry_poll
 from opendirector.media import processing as media
 from opendirector.media.async_work import blocking
@@ -199,11 +199,34 @@ class _BailianAdapter(ModelAdapter):
 class BailianImages(_BailianAdapter):
     capabilities = frozenset({'image.generate'})
 
-    async def image(self, config, request: ImageRequest, *, result_ready=None) -> MediaResult:
-        bailian.validate_image_input(request.prompt, has_images=request.image is not None or bool(request.references))
-        payload = {'model': config['modelId'],
-                   'input': {'messages': [{'role': 'user', 'content': [{'text': request.prompt}]}]},
-                   'parameters': {'size': f'{request.width}*{request.height}'}}
+    image_policy = None
+
+    async def image(self, config, request: ImageRequest, *, result_ready=None, images=(), options=None,
+                    watermark=False) -> MediaResult:
+        from opendirector.domain.creation.generation import QwenImageOptions
+        if config['modelId'] == bailian.QWEN35:
+            validate_image_request(request, self.image_policy or image_input_policy(config))
+            raw = ([request.image] if request.image is not None else []) + list(request.references)
+            if raw:
+                images = []
+                for data in raw:
+                    mime = image_type(data)
+                    if not mime:
+                        raise ProjectError('请使用边长不超过 8000 像素、宽高比在 1:10 至 10:1 之间的有效参考图。', 422, code='qwen_image_bounds')
+                    prepared = await blocking(prepare_qwen_reference, data, consistent=(options or {}).get('mode') == 'consistent')
+                    if len(prepared) > (self.image_policy or image_input_policy(config))['imageBytes']:
+                        raise ProjectError('图片文件过大，请压缩后重试。', 413, code='image_input_bytes')
+                    images.append(data_uri(prepared, mime if prepared is data else 'image/png'))
+        elif request.image is not None or request.references:
+            bailian.validate_image_input(request.prompt, has_images=True)
+        settings = QwenImageOptions.model_validate(options or {'seed': request.seed})
+        bailian.validate_image_input(request.prompt, has_images=bool(images), model=config['modelId'], mode=settings.mode)
+        parameters = {'size': f'{request.width}*{request.height}'}
+        if config['modelId'] == bailian.QWEN35:
+            parameters = bailian.image_parameters(request.width, request.height, settings.model_dump(), watermark=watermark)
+        content = [{'image': uri} for uri in images] + [{'text': request.prompt}]
+        payload = {'model': config['modelId'], 'input': {'messages': [{'role': 'user', 'content': content}]},
+                   'parameters': parameters}
         output = await self._submit(config, payload)
         try:
             choices = output['choices']
@@ -215,8 +238,15 @@ class BailianImages(_BailianAdapter):
             urls = [item['image'] for item in content if isinstance(item, dict) and 'image' in item]
             if len(urls) != 1:
                 raise protocol_failure('submit')
+            if config['modelId'] == bailian.QWEN35:
+                header, encoded = urls[0].split(',', 1)
+                if header not in {'data:image/png;base64', 'data:image/jpeg;base64', 'data:image/webp;base64'}:
+                    raise protocol_failure('submit')
+                data = await blocking(base64.b64decode, encoded, validate=True)
+                png = await blocking(BigModelImages._png, data, stage='submit', require_alpha=settings.mode == 'rgba')
+                return MediaResult(png, 'png')
             url = _result_url(urls[0], 'submit')
-        except (KeyError, TypeError, IndexError):
+        except (KeyError, TypeError, IndexError, ValueError, AttributeError):
             raise protocol_failure('submit') from None
         if result_ready:
             await result_ready('png', url)
@@ -227,6 +257,13 @@ class BailianImages(_BailianAdapter):
         _, data = await VolcengineGeneration(None, transport=self.transport, retry_delays=self.retry_delays).resume_result(
             config, 'png', url, public_only=True)
         return await blocking(BigModelImages._png, data)
+
+
+class Qwen35Images(BailianImages):
+    capabilities = frozenset({'image.generate', 'image.edit'})
+
+    def image_parameters(self, width, height, *, seed=None, **options):
+        return bailian.image_parameters(width, height, {'seed': seed})
 
 
 class BailianSpeech(_BailianAdapter):
@@ -290,21 +327,23 @@ class BigModelImages(ModelAdapter):
         return await blocking(self._png, data)
 
     @staticmethod
-    def _png(data):
+    def _png(data, *, stage='download', require_alpha=False):
         try:
             with Image.open(BytesIO(data)) as image:
                 if image.format not in {'PNG', 'JPEG', 'WEBP'} or image.width * image.height > 2 ** 22:
-                    raise protocol_failure('download')
+                    raise protocol_failure(stage)
+                if require_alpha and 'A' not in image.getbands() and 'transparency' not in image.info:
+                    raise protocol_failure(stage)
                 image.verify()
             with Image.open(BytesIO(data)) as image:
                 output = BytesIO()
-                image.convert('RGBA' if image.mode in {'RGBA', 'LA', 'P'} else 'RGB').save(output, format='PNG')
+                image.convert('RGBA' if require_alpha or image.mode in {'RGBA', 'LA', 'P'} else 'RGB').save(output, format='PNG')
                 data = output.getvalue()
             if len(data) > MAX_ASSET_BYTES:
-                raise protocol_failure('download')
+                raise protocol_failure(stage)
             return data
         except (OSError, ValueError, UnidentifiedImageError, Image.DecompressionBombError):
-            raise protocol_failure('download') from None
+            raise protocol_failure(stage) from None
 
 
 class MossImages(ModelAdapter):
@@ -1295,6 +1334,10 @@ def adapter_for(config, transport=None, poll_interval=3, *, image_policy=None, l
         return BigModelImages(transport, poll_interval)
     if profile == 'bailian-image':
         return BailianImages(transport, poll_interval)
+    if profile == 'bailian-qwen35':
+        adapter = Qwen35Images(transport, poll_interval)
+        adapter.image_policy = policy
+        return adapter
     if profile == 'bailian-speech':
         return BailianSpeech(transport, poll_interval)
     if profile == 'minimax-h3-image':

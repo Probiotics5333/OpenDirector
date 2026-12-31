@@ -1731,3 +1731,41 @@ def check_layer_background_completion_never_selects_a_later_model_for_new_work(p
         asyncio.run(run())
     finally:
         probe.close()
+
+
+def test_qwen35_tool_admits_the_exact_wire_size_and_rejects_stretch(project, monkeypatch):
+    store, pid, session = project
+    configs = ModelConfigs(store.local.repository)
+    configs.save('image', 'https://dashscope.aliyuncs.com/compatible-mode/v1', 'qwen-image-3.5',
+                 'fixture', protocol='bailian_image')
+    checked, sent = [], []
+    require = ModelAvailability.require
+
+    def observe(self, config, request, *args, **kwargs):
+        if request and request.profile == 'image_to_image' and request.parameters:
+            checked.append(dict(request.parameters))
+        return require(self, config, request, *args, **kwargs)
+
+    monkeypatch.setattr(ModelAvailability, 'require', observe)
+
+    def handle(request):
+        assert request.url.path == '/api/v1/services/aigc/multimodal-generation/generation'
+        sent.append(json.loads(request.content)['parameters'])
+        uri = 'data:image/png;base64,' + base64.b64encode(png((128, 64), 'red')).decode()
+        return httpx.Response(200, json={'output': {'choices': [{'message': {'content': [{'image': uri}]}}]}})
+
+    source = upload(store, pid, session, 'blue.png', png((64, 64)))
+    def submit(width):
+        return run(store, configs, httpx.MockTransport(handle), pid, session,
+                   {'tool': 'multi-size', 'sourceAssetIds': [source],
+                    'parameters': {'outputWidth': width, 'outputHeight': 64}})
+
+    task = submit(128)
+    assert task['status'] == 'succeeded', task['error']
+    assert output_image(store, pid, task).size == (128, 64)
+    assert checked and sent == [checked[-1]]
+    width, height = map(int, sent[0]['size'].split('*'))
+    assert width == 2 * height and 512 ** 2 <= width * height <= 2048 ** 2
+    with pytest.raises(ProjectError, match='1:8'):
+        submit(576)
+    assert len(sent) == 1

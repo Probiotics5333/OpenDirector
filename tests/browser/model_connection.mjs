@@ -1448,7 +1448,7 @@ try {
     }).count(), 0, "Bailian setup exposes all modalities directly without an extra configure button");
     const kinds = [
       ["Chat agent", "openai", ["qwen3.8-max"]],
-      ["Image generation", "bailian_image", ["qwen-image-3.0-pro", "qwen-image-3.0", "qwen-image-2.1-pro", "qwen-image-2.1-turbo"]],
+      ["Image generation", "bailian_image", ["qwen-image-3.5", "qwen-image-3.0-pro", "qwen-image-3.0", "qwen-image-2.1-pro", "qwen-image-2.1-turbo"]],
       ["Video generation", "happywan_video", ["happywan", "happywan-prime"]],
       ["Audio generation", "bailian_audio", ["qwen3-tts-flash"]],
     ];

@@ -176,7 +176,7 @@ test("Provider Presets — MiniMax chat presets offer M4 and M3.1 Flash on both 
     assert.deepEqual(preset.kinds, ["agent", "image", "video", "audio"]);
     assert.deepEqual(preset.modelsByKind, {
       agent: ["qwen3.8-max"],
-      image: ["qwen-image-3.0-pro", "qwen-image-3.0", "qwen-image-2.1-pro", "qwen-image-2.1-turbo"],
+      image: ["qwen-image-3.5", "qwen-image-3.0-pro", "qwen-image-3.0", "qwen-image-2.1-pro", "qwen-image-2.1-turbo"],
       video: ["happywan", "happywan-prime"],
       audio: ["qwen3-tts-flash"],
     });

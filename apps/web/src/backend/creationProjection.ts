@@ -1022,6 +1022,7 @@ export class CreationProjection {
                         : spec.parameters.size,
                     imagePreset: spec.parameters.preset,
                     faceEmphasis: spec.parameters.faceEmphasis === true,
+                    qwenImage: spec.parameters.qwenImage ?? undefined,
                     imageQuality: spec.parameters.quality ?? "auto",
                   }
                 : {}),
@@ -1318,6 +1319,7 @@ export class CreationProjection {
             ...(node.data.settings?.faceEmphasis
               ? { faceEmphasis: true }
               : {}),
+            ...(node.data.settings?.qwenImage ? { qwenImage: node.data.settings.qwenImage } : {}),
             ...(node.data.settings?.imageQuality &&
             node.data.settings.imageQuality !== "auto"
               ? { quality: node.data.settings.imageQuality }

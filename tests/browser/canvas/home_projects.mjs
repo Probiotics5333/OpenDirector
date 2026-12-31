@@ -13,7 +13,7 @@ async function api(path, body) {
 
 assert.equal((await api("creation-test-health")).isolated, true);
 const catalog = "creation/projects";
-const prefix = "Orbit " + crypto.randomUUID().slice(0, 8);
+const prefix = "Orbit " + Array.from(crypto.randomUUID().slice(0, 8), hex => String.fromCharCode(97 + parseInt(hex, 16))).join("");
 const first = crypto.randomUUID();
 const other = crypto.randomUUID();
 const autoId = crypto.randomUUID();
@@ -71,6 +71,13 @@ try {
   await page.locator(".od-home textarea").fill("draft");
   const shortcuts = page.locator(".od-home-side");
   const cards = page.locator(".od-home-projects [data-project-id]");
+  const expectOnlyCanvas = async id => {
+    await page.waitForFunction(expected => {
+      const items = document.querySelectorAll(".od-home-projects [data-project-id]");
+      return items.length === 1 && items[0].getAttribute("data-project-id") === expected;
+    }, id);
+    assert.deepEqual(await cards.evaluateAll(items => items.map(item => item.dataset.projectId)), [id]);
+  };
   await cards.first().waitFor();
   const more = page.locator(".od-home-more");
   while (await more.isVisible()) await more.click();
@@ -90,11 +97,10 @@ try {
   await shortcuts.locator(".od-home-canvases").click();
   const canvasSearch = page.getByRole("searchbox", { name: "Search by canvas name or code" });
   await canvasSearch.fill(prefix + " 10");
-  assert.equal(await cards.count(), 1);
-  assert.equal(await cards.getAttribute("data-project-id"), other);
+  await expectOnlyCanvas(other);
   await canvasSearch.fill(prefix + " missing");
-  assert.equal(await cards.count(), 0);
   await page.locator(".od-library-empty").waitFor();
+  assert.equal(await cards.count(), 0);
   await canvasSearch.press("Escape");
   assert.equal(await canvasSearch.inputValue(), "");
   await shortcuts.locator(".od-project-tab").click();
@@ -281,7 +287,7 @@ try {
   await button("EN").click();
   await shortcuts.locator(".od-home-canvases").click();
   await canvasSearch.fill(code);
-  assert.equal(await cards.getAttribute("data-project-id"), autoId);
+  await expectOnlyCanvas(autoId);
   await cards.locator(".od-library-open").click();
   await page.waitForURL(base + "/projects/" + autoId);
   await page.locator('[data-edit-mode="edit"]').waitFor();
