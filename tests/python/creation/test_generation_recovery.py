@@ -981,5 +981,5 @@ def test_undispatched_video_recovers_with_accepted_input_plan(context, monkeypat
     dispatched = []
     monkeypatch.setattr(runner, '_launch', lambda task, path, config, mode: dispatched.append(config['videoInputs']))
     asyncio.run(runner.recover(project['id'], task['id'], queued_only=True))
-    assert dispatched == [plan]
-    assert configs.resolve(original['id'], 'video')['videoInputs'] == changed
+    assert dispatched == [dict(plan, resolvedFormat='fasth3')]
+    assert configs.resolve(original['id'], 'video')['videoInputs'] == dict(changed, resolvedFormat='fasth3')

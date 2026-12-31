@@ -14,9 +14,8 @@ from opendirector.workspace_directories import WorkspaceDirectories, ensure_priv
 from opendirector.domain.projects import ProjectError, identifier
 from opendirector.domain.providers import bailian
 from opendirector.domain.providers.happywan import validate_connection as validate_happywan_connection
-from opendirector.domain.creation.contract_messages import contract_text
 from opendirector.domain.creation.models import STORAGE_KEYS, storage_ready
-from opendirector.domain.input_rules import input_rules, model_input_rules, normalize_video_inputs
+from opendirector.domain.input_rules import REFERENCE_ADAPTERS, input_rules, model_input_rules, normalize_video_inputs
 from opendirector.domain.providers.capabilities import agent_input_modalities
 from opendirector.domain.providers.local_models import local_error
 from opendirector.domain.providers.model_connection import connection_fields, connection_key, model_fields
@@ -52,12 +51,18 @@ def _validate_local_capabilities(item):
         raise ProjectError('本地模型能力配置无效。', 409, code='local_h3_capabilities')
 
 
-def _set_video_inputs(item, plan):
-    if not plan or item['kind'] != 'video' or item['protocol'] != 'vllm_omni':
+def _set_video_inputs(item, plan, adapter, previous=None):
+    previous = previous or {}
+    if adapter is None and not (plan or {}).get('resolvedFormat'):
+        if not plan or plan['interface'] == (previous.get('videoInputs') or {}).get('interface'):
+            adapter = previous.get('videoAdapter')
+    item['videoAdapter'] = adapter or 'auto'
+    if item['kind'] != 'video' or item['protocol'] != 'vllm_omni':
         return
-    if item['videoAdapter'] == 'fasth3_dual':
-        raise ProjectError(contract_text('video_input_format'), 422, code='video_input_format')
-    item['videoInputs'] = normalize_video_inputs({**item, 'videoInputs': plan})
+    normalized = normalize_video_inputs({**item, 'videoInputs': plan})
+    if normalized:
+        item['videoInputs'] = normalized
+        item['videoAdapter'] = normalized['resolvedFormat']
 
 
 def _validate_model(item):
@@ -156,9 +161,9 @@ class ModelConfigs:
                 seen.add(item["id"])
                 fields = model_fields(item["url"], item["modelId"], item["apiKey"])
                 item.update(connection_fields(item['kind'], item.get('connectionType', 'api'), item.get('protocol'), item.get('authMode'), item.get('proxyMode')))
-                # Old /videos entries used the FastH3 request shape for every name.
-                # Pin that adapter while new configurations use explicit detection.
-                if 'videoAdapter' not in item:
+                if item.get('videoInputs') or item.get('videoAdapter') in REFERENCE_ADAPTERS:
+                    _set_video_inputs(item, item.get('videoInputs'), item.get('videoAdapter'))
+                elif 'videoAdapter' not in item:
                     item['videoAdapter'] = ('minimax_h3' if item['modelId'].rsplit('/', 1)[-1].lower() == 'minimax-h3'
                                             else 'fasth3') if item['kind'] == 'video' and item['protocol'] == 'vllm_omni' else 'auto'
                 ModelConfigs._upload_token(item, None, item.get('nextLabsToken'))
@@ -422,10 +427,9 @@ class ModelConfigs:
             if auto_check is not None:
                 item['capabilityAutoCheck'] = auto_check
             item['inputModalities'] = agent_input_modalities(kind, input_modalities if input_modalities is not None else (existing or {}).get('inputModalities'))
-            item['videoAdapter'] = video_adapter if video_adapter is not None else (existing or {}).get('videoAdapter', 'auto')
             if not inputs_supplied and video_inputs is None:
                 video_inputs = (existing or {}).get('videoInputs')
-            _set_video_inputs(item, video_inputs)
+            _set_video_inputs(item, video_inputs, video_adapter, existing)
             raw = video_capabilities if capabilities_supplied or video_capabilities is not None else (existing or {}).get('videoCapabilities')
             if existing and 'storage' in existing:
                 item['storage'] = existing['storage']
@@ -506,6 +510,8 @@ class ModelConfigs:
         stored = []
         for model in models:
             item = dict(model)
+            if (item.get('videoInputs') or {}).get('resolvedFormat'):
+                item.pop('videoAdapter', None)
             if 'providerId' in item:
                 keys = ('url', 'apiKey', 'connectionType', 'authMode') + (('storage',) if 'storage' in item else ())
                 services[item['providerId']] = {key: item.pop(key) for key in keys}
@@ -590,16 +596,15 @@ class ModelConfigs:
             if not append_only and old is None and len(previous) == 1 and len(fields) == 1:
                 old = existing
             item = {'id': old['id'] if old else str(uuid4()), 'kind': kind, **field, **connection,
-                    'apiKey': key, 'providerId': provider_id, 'videoAdapter': video_adapter or 'auto'}
+                    'apiKey': key, 'providerId': provider_id}
             self._upload_token(item, old or existing, next_labs_token)
             if auto_check is not None:
                 item['capabilityAutoCheck'] = auto_check
             if storage_values is not None:
                 item['storage'] = dict(storage_values)
             options = model_options.get(field['modelId'], {})
-            item['videoAdapter'] = options.get('videoAdapter') or video_adapter or (old or {}).get('videoAdapter', 'auto')
             video_inputs = options.get('videoInputs', (old or {}).get('videoInputs'))
-            _set_video_inputs(item, video_inputs)
+            _set_video_inputs(item, video_inputs, options.get('videoAdapter') or video_adapter, old)
             modalities = options.get('inputModalities', input_modalities if input_modalities is not None else (old or {}).get('inputModalities'))
             item['inputModalities'] = agent_input_modalities(kind, modalities)
             caps = options.get('videoCapabilities', video_capabilities if capabilities_supplied or video_capabilities is not None else (old or {}).get('videoCapabilities'))

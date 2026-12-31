@@ -12,7 +12,8 @@ from opendirector.domain.providers.bigmodel_video import cogvideo_capabilities, 
 from opendirector.domain.providers.higgsfield import magi2_capabilities, validate_outputs as validate_magi2_outputs
 from opendirector.domain.providers import higgsfield, opendev_magi, openrouter, runninghub_models
 
-VideoAdapter = Literal['auto', 'h3', 'fasth3', 'fasth3_dual', 'minimax_h3', 'standard', 'omni_references', 'magi2']
+VideoRequestFormat = Literal['h3', 'fasth3', 'minimax_h3', 'standard', 'omni_references', 'magi2']
+VideoAdapter = Literal['auto', VideoRequestFormat, 'fasth3_dual']
 Second = Annotated[StrictInt, Field(ge=1, le=60)]
 H3_STANDARD_VIDEO_SECONDS = (4, 15)
 FASTH3_LONG_VIDEO_MAX_SECONDS = 30

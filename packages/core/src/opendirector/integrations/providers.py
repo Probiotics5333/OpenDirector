@@ -14,7 +14,7 @@ from opendirector.integrations.downloads import PendingDownload, download_client
 from opendirector.integrations.http_settings import MODEL_HTTP_HOOKS, auth_headers, trust_environment
 
 from opendirector.domain.library.assets import MAX_ASSET_BYTES
-from opendirector.domain.input_rules import REFERENCE_ADAPTERS, input_rules
+from opendirector.domain.input_rules import REFERENCE_ADAPTERS, input_rules, video_adapter
 from opendirector.domain.providers import bailian
 from opendirector.domain.providers.local_models import local_error
 from opendirector.domain.providers.video_capabilities import validate_video_duration
@@ -339,9 +339,9 @@ class GenerationProviders(VolcengineGeneration):
                         files = []
                         fast = input_rules(config)['profile'] == 'fasth3-omni'
                         frame_indices = prepared.get('frameIndices')
-                        unified = config.get('videoAdapter') == 'h3'
+                        adapter = video_adapter(config)
+                        unified = adapter == 'h3'
                         first_frame = unified and task.get('videoMode') == 'first_frame' and frame_indices is None and bool(prepared['images'])
-                        adapter = config.get('videoAdapter')
                         extra = {}
                         if adapter in REFERENCE_ADAPTERS:
                             files, extra = _reference_parts(adapter, task.get('videoMode', 'first_frame'), prepared['uploads'])

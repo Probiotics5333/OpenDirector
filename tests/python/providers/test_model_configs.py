@@ -2001,7 +2001,7 @@ def test_custom_continuation_only_service_survives_reload(tmp_path, adapter):
         saved = client.get("/api/model-configs").json()[0]
         assert saved["videoAdapter"] == adapter
         rules = saved["inputRules"]
-        assert rules["videoInputs"] == plan
+        assert rules["videoInputs"] == {**plan, "resolvedFormat": adapter}
         assert rules["videoModes"] == ["continuation"]
 
 
@@ -2071,5 +2071,5 @@ def test_batch_video_inputs_inherit_override_and_clear(api):
                                               video_mode="reference", text_only=True)
     assert params["task"] == "t2va" and "num_inference_steps" not in params
     assert saved["fast"]["videoInputs"]["sampling"] == "default"
-    assert saved["inherited"]["videoInputs"] == {**default, "sampling": "default"}
+    assert saved["inherited"]["videoInputs"] == {**default, "sampling": "default", "resolvedFormat": "h3"}
     assert not saved["cleared"].get("videoInputs")

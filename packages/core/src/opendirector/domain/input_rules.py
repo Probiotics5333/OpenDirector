@@ -1,9 +1,9 @@
 """Explicit adapter profiles, not model-name guesses or online capability probes."""
 from urllib.parse import urlsplit
-from typing import Literal
+from typing import Literal, get_args
 from opendirector.domain.rule_facts import (AGENT_IMAGE_BYTES, DEFAULT_VIDEO_BYTES,
     REFERENCE_CONTENT_PARTS, SEED_AUDIO_MODEL_PREFIX)
-from opendirector.domain.providers.video_capabilities import capability_fields, seedance_20_variant, seedance_25_variant
+from opendirector.domain.providers.video_capabilities import VideoRequestFormat, capability_fields, seedance_20_variant, seedance_25_variant
 from .providers import bailian, happywan, openrouter
 from .providers.moss_image import MOSS_IMAGE_PROMPT_CHARACTERS, is_moss_image
 from .providers.moss_speech import is_moss_speech
@@ -27,31 +27,40 @@ REFERENCE_ADAPTERS = {'omni_references', 'magi2'}
 NATIVE_H3_INPUT_MODES = frozenset({'text', 'image', 'audio', 'first', 'continuation'})
 
 
-def normalize_video_inputs(config, *, profile=None):
-    adapter = config.get('videoAdapter', 'auto')
+def video_adapter(config):
+    plan = config.get('videoInputs') or {}
+    adapter = plan.get('resolvedFormat') or config.get('videoAdapter', 'auto')
+    if adapter == 'auto' and plan:
+        choice = plan.get('interface', 'auto')
+        return 'standard' if choice == 'auto' else choice
+    return adapter
+
+
+def normalize_video_inputs(config):
+    adapter = video_adapter(config)
     plan = config.get('videoInputs')
     if not plan:
         if adapter not in REFERENCE_ADAPTERS:
             return None
         plan = dict(interface=adapter, source='preset', modes=list(REFERENCE_VIDEO_INPUTS))
     modes = list(dict.fromkeys(plan['modes']))
-    profile = profile or _adapter_rules(config)['profile']
-    family = 'h3' if profile in {'fasth3-omni', 'vllm-omni-h3'} else (
-        adapter if adapter in REFERENCE_ADAPTERS else 'standard')
-    if plan.get('interface', 'auto') not in {'auto', family}:
+    family = 'h3' if adapter in {'minimax_h3', 'fasth3', 'h3'} else adapter
+    if (adapter not in get_args(VideoRequestFormat)
+            or config.get('videoAdapter', 'auto') not in {'auto', adapter}
+            or plan.get('interface', 'auto') not in {'auto', family}):
         raise ProjectError(contract_text('video_input_format'), 422, code='video_input_format')
-    if profile == 'vllm-omni-h3':
+    if adapter == 'minimax_h3':
         modes = [mode for mode in modes if mode in NATIVE_H3_INPUT_MODES]
         if not modes or set(modes) == {'audio'}:
             raise ProjectError(contract_text('video_input_modes'), 422, code='video_input_modes')
-    if profile == 'standard-video':
+    if family != 'h3':
         supported = REFERENCE_VIDEO_INPUTS if adapter in REFERENCE_ADAPTERS else BASIC_VIDEO_INPUTS
         if not set(modes).issubset(supported) or (
                 adapter == 'omni_references' and 'audio' in modes and not {'image', 'video'}.intersection(modes)):
             raise ProjectError(contract_text('video_input_format'), 422, code='video_input_format')
     if not modes or (adapter != 'magi2' and set(modes) == {'audio'}):
         raise ProjectError(contract_text('video_input_format'), 422, code='video_input_format')
-    return {'sampling': 'default', **plan, 'modes': modes}
+    return {'sampling': 'default', **plan, 'resolvedFormat': adapter, 'modes': modes}
 
 
 def _adapter_rules(config):
@@ -258,7 +267,7 @@ def _adapter_rules(config):
                      outputResolutions=['480P', '768P'],
                      aspectRatios=['21:9', '16:9', '4:3', '1:1', '3:4', '9:16'])
         return rules
-    adapter = config.get('videoAdapter', 'auto')
+    adapter = video_adapter(config)
     name = model.rsplit('/', 1)[-1].lower()
     if adapter == 'auto':
         adapter = ('minimax_h3' if name in {'minimax-h3', 'minimax-h3-ref2va'} else
@@ -373,7 +382,7 @@ def model_input_rules(config):
     rules = _adapter_rules(config)
     plan = None
     if rules['profile'] in {'fasth3-omni', 'vllm-omni-h3', 'standard-video'}:
-        plan = normalize_video_inputs(config, profile=rules['profile'])
+        plan = normalize_video_inputs(config)
     if plan:
         modes = set(plan['modes'])
         slots = [role for key, role in [('first', 'first_frame'), ('last', 'last_frame')]
@@ -385,8 +394,8 @@ def model_input_rules(config):
         if rules['profile'] == 'standard-video':
             kinds = ['text'] + [kind for kind in ('image', 'video', 'audio')
                                 if kind in modes or (kind == 'image' and slots)]
-            rules.update(allowedKinds=kinds, audioReferenceStandalone=config.get('videoAdapter') == 'magi2')
-            if config.get('videoAdapter') in REFERENCE_ADAPTERS:
+            rules.update(allowedKinds=kinds, audioReferenceStandalone=plan['resolvedFormat'] == 'magi2')
+            if plan['resolvedFormat'] in REFERENCE_ADAPTERS:
                 rules.update(imageBytes=30 * 1024**2, audioBytes=15 * 1024**2, requestBytes=160 * 1024**2)
         rules.update(videoInputs=plan, videoModes=allowed, frameRoles=slots,
                      maxImages=9 if 'image' in modes else len(slots),

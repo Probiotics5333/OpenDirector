@@ -1194,7 +1194,7 @@ export interface ModelConnectionInput extends ContractInput {
   readonly authMode: "none" | "bearer";
   readonly proxyMode?: "system" | "direct";
   readonly inputModalities?: ReadonlyArray<"text" | "image" | "video" | "audio"> | null;
-  readonly videoAdapter?: "auto" | "h3" | "fasth3" | "fasth3_dual" | "minimax_h3" | "standard" | "omni_references" | "magi2";
+  readonly videoAdapter?: "auto" | "h3" | "fasth3" | "minimax_h3" | "standard" | "omni_references" | "magi2" | "fasth3_dual";
   readonly videoCapabilities?: VideoCapabilitiesInput | null;
 }
 
@@ -1212,7 +1212,7 @@ export interface ModelSnapshotInput extends ContractInput {
   readonly connectionType: "api" | "self_hosted" | "harness";
   readonly proxyMode?: "system" | "direct";
   readonly inputModalities?: ReadonlyArray<"text" | "image" | "video" | "audio"> | null;
-  readonly videoAdapter?: "auto" | "h3" | "fasth3" | "fasth3_dual" | "minimax_h3" | "standard" | "omni_references" | "magi2";
+  readonly videoAdapter?: "auto" | "h3" | "fasth3" | "minimax_h3" | "standard" | "omni_references" | "magi2" | "fasth3_dual";
   readonly inputRules?: InputRulesInput | null;
 }
 
@@ -2389,6 +2389,7 @@ export interface VideoGenerationSpecInput extends GenerationSpecBaseInput {
 export interface VideoInputsInput extends ContractInput {
   readonly source: "service" | "manual" | "preset" | "pending";
   readonly interface: "auto" | "h3" | "standard" | "omni_references" | "magi2";
+  readonly resolvedFormat?: "h3" | "fasth3" | "minimax_h3" | "standard" | "omni_references" | "magi2" | null;
   readonly sampling?: "default" | "eight";
   readonly modes: ReadonlyArray<"text" | "image" | "video" | "audio" | "first" | "last" | "pair" | "continuation" | "control">;
 }
@@ -3827,7 +3828,7 @@ export interface ModelConnection extends Contract {
   readonly authMode: "none" | "bearer";
   readonly proxyMode: "system" | "direct";
   readonly inputModalities: ReadonlyArray<"text" | "image" | "video" | "audio"> | null;
-  readonly videoAdapter: "auto" | "h3" | "fasth3" | "fasth3_dual" | "minimax_h3" | "standard" | "omni_references" | "magi2";
+  readonly videoAdapter: "auto" | "h3" | "fasth3" | "minimax_h3" | "standard" | "omni_references" | "magi2" | "fasth3_dual";
   readonly videoCapabilities: VideoCapabilities | null;
 }
 
@@ -3845,7 +3846,7 @@ export interface ModelSnapshot extends Contract {
   readonly connectionType: "api" | "self_hosted" | "harness";
   readonly proxyMode?: "system" | "direct";
   readonly inputModalities?: ReadonlyArray<"text" | "image" | "video" | "audio"> | null;
-  readonly videoAdapter: "auto" | "h3" | "fasth3" | "fasth3_dual" | "minimax_h3" | "standard" | "omni_references" | "magi2";
+  readonly videoAdapter: "auto" | "h3" | "fasth3" | "minimax_h3" | "standard" | "omni_references" | "magi2" | "fasth3_dual";
   readonly inputRules: InputRules | null;
 }
 
@@ -5022,6 +5023,7 @@ export interface VideoGenerationSpec extends GenerationSpecBase {
 export interface VideoInputs extends Contract {
   readonly source: "service" | "manual" | "preset" | "pending";
   readonly interface: "auto" | "h3" | "standard" | "omni_references" | "magi2";
+  readonly resolvedFormat?: "h3" | "fasth3" | "minimax_h3" | "standard" | "omni_references" | "magi2" | null;
   readonly sampling: "default" | "eight";
   readonly modes: ReadonlyArray<"text" | "image" | "video" | "audio" | "first" | "last" | "pair" | "continuation" | "control">;
 }

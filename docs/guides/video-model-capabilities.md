@@ -18,6 +18,8 @@ A reference image can guide appearance or composition. A first frame sets the op
 
 Advanced compatibility defaults to Automatic. Unknown models start with text and a single opening image. If additional inputs require format confirmation, check the deployment’s `/videos` documentation. Selecting a format cannot add inference capabilities to the model.
 
+Saving a selection keeps the choice (`videoInputs.interface`, including `auto`) and the actual upload format (`videoInputs.resolvedFormat`) together. Rechecking a service can update suggested inputs without replacing the saved format. To change it, choose another format or restore recommendations. Older configurations keep working. OpenDirector reads their saved adapter and derives `videoAdapter` from the input plan once saved.
+
 | Request format | When to use it |
 | --- | --- |
 | Basic video | Text or one opening image in `input_reference`. |

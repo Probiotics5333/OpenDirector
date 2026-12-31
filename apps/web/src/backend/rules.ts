@@ -54,6 +54,7 @@ export type VideoInput = "text" | "image" | "video" | "audio" | "first" | "last"
 export interface VideoInputs {
   source: "service" | "preset" | "manual" | "pending";
   interface: "auto" | "h3" | "standard" | "omni_references" | "magi2";
+  resolvedFormat?: Exclude<VideoAdapter, "auto" | "fasth3_dual">;
   sampling: "default" | "eight";
   modes: VideoInput[];
 }

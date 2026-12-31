@@ -16,6 +16,7 @@ import httpx
 
 from opendirector.integrations.downloads import PendingDownload, download_client
 from opendirector.domain.generation import GenerationError, GenerationFailure
+from opendirector.domain.input_rules import video_adapter
 from opendirector.domain.projects import ProjectError
 from opendirector.domain.providers.video_capabilities import mixed_h3_guide_error
 from opendirector.integrations.fasth3 import generation_fields as fasth3_generation_fields
@@ -148,7 +149,7 @@ class VllmOmniGeneration:
         mode = task.get('videoMode', 'first_frame')
         if (prepared.get('rules') or {}).get('profile') == 'fasth3-omni':
             values, extra = fasth3_generation_fields(task['parameters'], plan=config.get('videoInputs'),
-                                                     unified=config.get('videoAdapter') == 'h3')
+                                                     unified=video_adapter(config) == 'h3')
         else:
             values, extra = generation_fields(task['parameters'], mode, has_images=bool(prepared['images']),
                                              has_audio=bool(prepared['audios']), continue_size=prepared['continueSize'],

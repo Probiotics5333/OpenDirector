@@ -12108,11 +12108,11 @@
               "auto",
               "h3",
               "fasth3",
-              "fasth3_dual",
               "minimax_h3",
               "standard",
               "omni_references",
-              "magi2"
+              "magi2",
+              "fasth3_dual"
             ],
             "title": "Videoadapter",
             "type": "string"
@@ -12315,11 +12315,11 @@
               "auto",
               "h3",
               "fasth3",
-              "fasth3_dual",
               "minimax_h3",
               "standard",
               "omni_references",
-              "magi2"
+              "magi2",
+              "fasth3_dual"
             ],
             "title": "Videoadapter",
             "type": "string"
@@ -12509,11 +12509,11 @@
               "auto",
               "h3",
               "fasth3",
-              "fasth3_dual",
               "minimax_h3",
               "standard",
               "omni_references",
-              "magi2"
+              "magi2",
+              "fasth3_dual"
             ],
             "title": "Videoadapter",
             "type": "string"
@@ -12720,11 +12720,11 @@
               "auto",
               "h3",
               "fasth3",
-              "fasth3_dual",
               "minimax_h3",
               "standard",
               "omni_references",
-              "magi2"
+              "magi2",
+              "fasth3_dual"
             ],
             "title": "Videoadapter",
             "type": "string"
@@ -22744,6 +22744,27 @@
             ],
             "title": "Interface",
             "type": "string"
+          },
+          "resolvedFormat": {
+            "anyOf": [
+              {
+                "enum": [
+                  "h3",
+                  "fasth3",
+                  "minimax_h3",
+                  "standard",
+                  "omni_references",
+                  "magi2"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Concrete request format pinned when this input selection was saved.",
+            "title": "Resolvedformat"
           },
           "sampling": {
             "default": "default",
@@ -37785,11 +37806,11 @@
               "auto",
               "h3",
               "fasth3",
-              "fasth3_dual",
               "minimax_h3",
               "standard",
               "omni_references",
-              "magi2"
+              "magi2",
+              "fasth3_dual"
             ],
             "title": "Videoadapter",
             "type": "string"
@@ -37983,11 +38004,11 @@
               "auto",
               "h3",
               "fasth3",
-              "fasth3_dual",
               "minimax_h3",
               "standard",
               "omni_references",
-              "magi2"
+              "magi2",
+              "fasth3_dual"
             ],
             "title": "Videoadapter",
             "type": "string"
@@ -38183,11 +38204,11 @@
               "auto",
               "h3",
               "fasth3",
-              "fasth3_dual",
               "minimax_h3",
               "standard",
               "omni_references",
-              "magi2"
+              "magi2",
+              "fasth3_dual"
             ],
             "title": "Videoadapter",
             "type": "string"
@@ -38398,11 +38419,11 @@
               "auto",
               "h3",
               "fasth3",
-              "fasth3_dual",
               "minimax_h3",
               "standard",
               "omni_references",
-              "magi2"
+              "magi2",
+              "fasth3_dual"
             ],
             "title": "Videoadapter",
             "type": "string"
@@ -48786,6 +48807,27 @@
             ],
             "title": "Interface",
             "type": "string"
+          },
+          "resolvedFormat": {
+            "anyOf": [
+              {
+                "enum": [
+                  "h3",
+                  "fasth3",
+                  "minimax_h3",
+                  "standard",
+                  "omni_references",
+                  "magi2"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Concrete request format pinned when this input selection was saved.",
+            "title": "Resolvedformat"
           },
           "sampling": {
             "default": "default",

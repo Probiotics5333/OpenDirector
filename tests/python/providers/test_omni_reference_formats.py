@@ -26,6 +26,80 @@ def options(adapter, modes):
                                                        sampling="default", modes=modes))
 
 
+@pytest.mark.parametrize('choice', ['auto', 'magi2'])
+def test_input_plan_owns_the_format_across_restarts_and_partial_updates(tmp_path, choice):
+    config = payload('video', modelId='alias', protocol='vllm_omni', connectionType='self_hosted')
+    plan = dict(source='manual', interface=choice, resolvedFormat='magi2', modes=['image'])
+    with make_api_case(tmp_path) as (client, store):
+        created = client.post('/api/model-configs', json={**config, 'videoInputs': plan})
+        assert created.is_success, created.text
+        path = ModelConfigs(store.repository).path
+        row, = json.loads(path.read_text(encoding='utf-8'))['models']
+        assert 'videoAdapter' not in row
+        assert row['videoInputs'] == dict(plan, sampling='default')
+    with make_api_case(tmp_path) as (client, _):
+        saved, = client.get('/api/model-configs').json()
+        assert saved['videoAdapter'] == 'magi2'
+        assert saved['inputRules']['videoInputs'] == row['videoInputs']
+        endpoint = '/api/model-configs/' + saved['id']
+        assert client.patch(endpoint, json=config).is_success
+        before = path.read_bytes()
+        for invalid in [
+            dict(videoAdapter='omni_references'),
+            dict(videoInputs=dict(plan, interface='standard')),
+            dict(videoInputs=plan, videoAdapter='omni_references'),
+            dict(videoInputs=dict(plan, resolvedFormat='fasth3_dual')),
+        ]:
+            assert client.patch(endpoint, json={**config, **invalid}).status_code == 422
+            assert path.read_bytes() == before
+        change = dict(plan, interface='omni_references', resolvedFormat='omni_references')
+        updated = client.patch(endpoint, json={**config, 'videoInputs': change})
+        assert updated.json()['videoAdapter'] == 'omni_references'
+
+
+@pytest.mark.parametrize('adapter', ['omni_references', 'magi2', 'minimax_h3', 'fasth3'])
+def test_legacy_auto_format_is_preserved_until_next_write(tmp_path, adapter):
+    configs = ModelConfigs(tmp_path)
+    saved = configs.save('video', 'https://omni.test/v1', 'alias', 'test', protocol='vllm_omni',
+                         connection_type='self_hosted', video_adapter=adapter)
+    document = json.loads(configs.path.read_text(encoding='utf-8'))
+    row, = document['models']
+    row['videoAdapter'] = adapter
+    row['videoInputs'] = dict(source='service', interface='auto', modes=['image'])
+    configs.path.write_text(json.dumps(document), encoding='utf-8')
+    before = configs.path.read_bytes()
+    configs = ModelConfigs(tmp_path)
+    plan = configs.resolve(saved['id'], 'video')['videoInputs']
+    assert plan['resolvedFormat'] == adapter and plan['interface'] == 'auto'
+    assert configs.path.read_bytes() == before
+    configs.save_many('video', 'https://omni.test/v1', ['alias'], '', config_id=saved['id'],
+                      protocol='vllm_omni', connection_type='self_hosted')
+    migrated, = json.loads(configs.path.read_text(encoding='utf-8'))['models']
+    assert migrated['videoInputs'] == plan
+    assert 'videoAdapter' not in migrated
+
+
+def test_connection_rejects_conflicting_video_group_and_preserves_other_kinds(tmp_path):
+    video = dict(kind='video', protocol='vllm_omni', modelIds=['first', 'second'])
+    plan = dict(source='manual', interface='auto', resolvedFormat='magi2', modes=['image'])
+    video['modelOptions'] = {name: dict(videoInputs=plan) for name in video['modelIds']}
+    endpoint = '/api/model-configs/connections'
+    request = dict(connectionType='self_hosted', url='https://omni.test/v1', apiKey='test', entries=[video])
+    with make_api_case(tmp_path) as (client, _):
+        saved = client.post(endpoint, json=request).raise_for_status().json()
+        assert len(saved['saved']) == 2
+        before = client.get('/api/model-configs').json()
+        video['modelOptions']['first'] = dict(videoInputs=dict(plan, resolvedFormat='omni_references'))
+        video['modelOptions']['second'] = dict(videoInputs=plan, videoAdapter='standard')
+        request.update(providerId=saved['providerId'], entries=[dict(kind='agent', modelIds=['chat']), video])
+        receipt = client.post(endpoint, json=request).raise_for_status().json()
+        assert [row['kind'] for row in receipt['saved']] == ['agent']
+        assert [error['code'] for error in receipt['rejected']] == ['video_input_format']
+    with make_api_case(tmp_path) as (client, _):
+        models = client.get('/api/model-configs').json()
+        assert [row for row in models if row['kind'] == 'video'] == before
+
+
 def test_video_formats_round_trip_and_reject_incompatible_batch(tmp_path):
     model = 'my-video'
     config = payload('video', modelId=model, protocol='vllm_omni', connectionType='self_hosted')
@@ -42,11 +116,12 @@ def test_video_formats_round_trip_and_reject_incompatible_batch(tmp_path):
     with make_api_case(tmp_path) as (client, _):
         saved = {row['modelId']: row for row in client.get('/api/model-configs').json()}
         rules = saved[model]['inputRules']
-        assert rules['videoInputs'] == mixed['videoInputs']
+        assert rules['videoInputs'] == dict(mixed['videoInputs'], resolvedFormat='omni_references')
         assert rules['videoModes'] == ['reference', 'first_frame']
         assert rules['allowedKinds'] == ['text', 'image', 'video']
         assert saved['audio-model']['inputRules']['audioReferenceStandalone']
         for invalid in [
+            dict(videoInputs=dict(mixed['videoInputs'], resolvedFormat='magi2')),
             options('standard', ['image']), options('omni_references', ['last']), options('auto', ['video']),
             options('omni_references', ['text', 'audio']), options('magi2', ['pair']),
             {**options('magi2', ['image']), 'videoAdapter': 'omni_references'},
@@ -96,7 +171,8 @@ def test_legacy_dual_without_input_plan_keeps_both_frame_roles(tmp_path):
 def test_omni_multipart(adapter, mode, kinds, field, extra):
     modes = ['text', 'first'] if adapter == 'standard' else ['text', 'image', 'video', 'audio', 'first']
     config = dict(kind='video', modelId='my-video', protocol='vllm_omni', url='http://localhost:18091/v1',
-                  apiKey='', authMode='none', **options(adapter, modes))
+                  apiKey='', authMode='none', videoInputs=dict(source='service', interface='auto',
+                                                              resolvedFormat=adapter, modes=modes))
     assert input_rules(config)['videoModes'] == ['reference', 'first_frame']
     assets = {}
     content = [dict(type='text', text='Test')]

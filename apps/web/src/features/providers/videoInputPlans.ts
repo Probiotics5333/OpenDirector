@@ -52,8 +52,10 @@ function fallback(modes: VideoInput[]): VideoAdapter {
 }
 
 function resolve(id: string, choice: VideoAdapter, modes: VideoInput[], current?: VideoAdapter): VideoAdapter {
-  if ((choice === "auto" || choice === "h3") &&
-      (current === "minimax_h3" || current === "fasth3" || current === "h3")) return current;
+  if (current && current !== "auto" && current !== "fasth3_dual") {
+    if (choice === "auto") return current === "standard" ? fallback(modes) : current;
+    if (choice === formatOf(current)) return current;
+  }
   if (choice !== "auto") return choice;
   const known = knownAdapter(id.split("/").pop()!.toLowerCase());
   return known === "auto" ? fallback(modes) : known;
@@ -67,6 +69,17 @@ function defaultInputs(name: string, adapter: VideoAdapter): VideoInput[] {
   return supportedInputs(adapter);
 }
 
+function withFormat(plan: VideoInputs, adapter: VideoAdapter) {
+  const resolvedFormat = adapter === "auto" || adapter === "fasth3_dual" ? undefined : adapter;
+  return { videoInputs: { ...plan, resolvedFormat }, videoAdapter: adapter };
+}
+
+export function saveOptions(options: ModelOptions): ModelOptions {
+  if (!options.videoInputs?.resolvedFormat) return options;
+  const { videoAdapter, ...selection } = options;
+  return selection;
+}
+
 export function recommendVideo(id: string, flags: Record<string, boolean> = {}, choice: VideoAdapter = "auto",
   current?: VideoAdapter): { videoAdapter: VideoAdapter; videoInputs: VideoInputs } {
   const name = id.split("/").pop()!.toLowerCase();
@@ -76,20 +89,13 @@ export function recommendVideo(id: string, flags: Record<string, boolean> = {}, 
   const modes = declared.length ? declared : defaults.filter(key => flags[key] !== false);
   const source = declared.length ? "service" : choice !== "auto" ? "manual"
     : knownAdapter(name) === "auto" ? "pending" : "preset";
-  return { videoAdapter: adapter, videoInputs: { interface: formatOf(choice), source, sampling: "default", modes } };
+  return withFormat({ interface: formatOf(choice), source, sampling: "default", modes }, adapter);
 }
 
 export function editInputs(id: string, plan: VideoInputs, modes: VideoInput[], choice = plan.interface, current?: VideoAdapter): ModelOptions {
-  let adapter: VideoAdapter;
-  if (current && choice === "auto" && plan.interface === "auto") {
-    adapter = current === "standard" || current === "auto" ? fallback(modes) : current;
-  } else {
-    adapter = resolve(id, choice, modes, choice === "h3" ? current : undefined);
-  }
-  return {
-    videoAdapter: adapter,
-    videoInputs: { ...plan, interface: choice, source: "manual", modes },
-  };
+  const keep = choice === plan.interface || choice === "h3";
+  const adapter = resolve(id, choice, modes, keep ? plan.resolvedFormat ?? current : undefined);
+  return withFormat({ ...plan, interface: choice, source: "manual", modes }, adapter);
 }
 
 export function displayedInputs(options: ModelOptions, saved?: ModelConfig) {

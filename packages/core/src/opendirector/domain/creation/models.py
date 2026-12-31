@@ -7,7 +7,7 @@ from pydantic import Field, SecretStr, field_validator, model_validator
 
 from opendirector.domain.providers.capabilities import AgentInputModality, agent_input_modalities
 from opendirector.domain.providers.video_capabilities import VideoCapabilities as ExistingVideoCapabilities
-from opendirector.domain.providers.video_capabilities import VideoAdapter, check_video_config
+from opendirector.domain.providers.video_capabilities import VideoAdapter, VideoRequestFormat, check_video_config
 from opendirector.domain.projects import ProjectError
 from opendirector.domain.rule_facts import SERVICE_VOICE_PATTERN
 from .base import Contract, Digest
@@ -66,6 +66,8 @@ class ReferenceImageEdges(Contract):
 class VideoInputs(Contract):
     source: Literal['service', 'manual', 'preset', 'pending'] = Field(description='Origin of the video input selection.')
     interface: Literal['auto', 'h3', 'standard', 'omni_references', 'magi2'] = Field(description='Selected interface family.')
+    resolvedFormat: VideoRequestFormat | None = Field(default=None, exclude_if=lambda value: value is None,
+        description='Concrete request format pinned when this input selection was saved.')
     sampling: Literal['default', 'eight'] = Field(default='default', description='Sampling preset for this deployment.')
     modes: tuple[Literal['text', 'image', 'video', 'audio', 'first', 'last', 'pair', 'continuation', 'control'], ...] = Field(min_length=1, max_length=9, description='Supported input combinations.')
 

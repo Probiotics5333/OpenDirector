@@ -25,7 +25,7 @@ import {
   type ServiceModelConfig,
   type ModelKind,
 } from "../../backend/rules.ts";
-import { needsCompiler, recommendVideo, videoInputIssue, type VideoSuggestion } from "./videoInputPlans.ts";
+import { needsCompiler, recommendVideo, saveOptions, videoInputIssue, type VideoSuggestion } from "./videoInputPlans.ts";
 import { VideoSummary } from "./VideoInputsEditor";
 import { ModelCapabilityCard } from "./ModelCapabilityCard";
 import { ModelRowDetails } from "./ModelRowDetails";
@@ -272,7 +272,7 @@ export function ModelServiceForm({
     if (discoveryKeyRef.current !== discoveryKey) return [];
     const updates = Object.fromEntries(result.models.map(key => {
       const { videoAdapter, videoInputs } = restore ? {} : optionsFor(key);
-      const suggestion = recommendVideo(key, result.inputs[key], videoInputs?.interface, videoAdapter);
+      const suggestion = recommendVideo(key, result.inputs[key], videoInputs?.interface, videoInputs?.resolvedFormat ?? videoAdapter);
       if (videoInputs)
         suggestion.videoInputs.sampling = videoInputs.sampling;
       return [key, suggestion];
@@ -469,7 +469,7 @@ export function ModelServiceForm({
         selectedModels,
         connection?.id,
         Object.fromEntries(
-          selectedModels.map((id) => [id, optionsFor(id)]),
+          selectedModels.map((id) => [id, saveOptions(optionsFor(id))]),
         ),
         storageNeeded && storageEntered ? storage : null,
         appendOnly,
@@ -620,7 +620,7 @@ export function ModelServiceForm({
         selected: picked,
         autoSelected: [],
         modelOptions: id === kind
-          ? Object.fromEntries(models.map((modelId) => [modelId, optionsFor(modelId)]))
+          ? Object.fromEntries(models.map((modelId) => [modelId, saveOptions(optionsFor(modelId))]))
           : {},
         discovered: [...models],
         fetched: true,
@@ -652,7 +652,7 @@ export function ModelServiceForm({
         models: offered,
         selected,
         modelOptions: Object.fromEntries(
-          selected.map((id) => [id, optionsFor(id)]),
+          selected.map((id) => [id, saveOptions(optionsFor(id))]),
         ),
       },
     } as Partial<Record<SettingsModelKind, ConnectionKindDraft>>;

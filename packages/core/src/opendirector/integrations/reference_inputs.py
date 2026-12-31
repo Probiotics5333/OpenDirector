@@ -7,7 +7,7 @@ import re
 
 from PIL import Image, ImageOps
 
-from opendirector.domain.input_rules import REFERENCE_ADAPTERS, input_rules
+from opendirector.domain.input_rules import REFERENCE_ADAPTERS, input_rules, video_adapter
 from opendirector.domain.rule_facts import (
     CONTROL_VIDEO_SECONDS, FASTH3_MEDIA_REFERENCE_LIMIT, REFERENCE_MEDIA_SECONDS, SEED_AUDIO_DUBBING_MS, SEED_AUDIO_SEPARATION_MS, SEED_AUDIO_SEPARATION_TOTAL_MS, SEED_AUDIO_REFERENCE_BYTES, SEED_AUDIO_SUBTITLE_BYTES, SEED_AUDIO_REFERENCE_MS,
     SEED_AUDIO_REFERENCE_TOTAL_MS, TEXT_REFERENCE_BYTES, keyframe_frame,
@@ -322,10 +322,11 @@ def generation_references(store, task, config, *, complete=True, overrides=None)
             rules['profile'], (rules.get('videoCapabilities') or {}).get('timelineGuides'))):
         raise unsupported_h3_segment()
     segment_video_limit = 1 if segment else rules.get('maxVideos', 0)
-    single_frame = (config.get('videoAdapter') == 'h3' and mode == 'first_frame'
+    adapter = video_adapter(config)
+    single_frame = (adapter == 'h3' and mode == 'first_frame'
                     and not any(item['role'] == 'last_frame' for item in task.get('referenceRoles') or ()))
     dual_frames = (not single_frame and kind == 'video' and mode == 'first_frame' and rules['profile'] == 'fasth3-omni'
-                   and (config.get('videoAdapter') == 'fasth3_dual' or bool(rules.get('videoInputs'))))
+                   and (adapter == 'fasth3_dual' or bool(rules.get('videoInputs'))))
     total_audio_ms, total_video_ms, media_bytes = 0, 0, 0
     source_metadata, text_context = [], []
     image_labels = {}
@@ -562,8 +563,8 @@ def generation_references(store, task, config, *, complete=True, overrides=None)
     if rules['profile'] == 'fasth3-omni' and not dual_frames and not single_frame:
         from opendirector.integrations.fasth3 import native_prompt
         result['prompt'] = native_prompt(task, source_metadata) + ''.join(text_context)
-    if rules['profile'] == 'standard-video' and config.get('videoAdapter') in REFERENCE_ADAPTERS:
-        if config['videoAdapter'] == 'magi2' and mode == 'reference' and content is not None:
+    if rules['profile'] == 'standard-video' and adapter in REFERENCE_ADAPTERS:
+        if adapter == 'magi2' and mode == 'reference' and content is not None:
             labels = {item['assetId']: f'ref_{index}' for index, item in enumerate(result['uploads'], 1)}
             prompt = project_content(content, reference_labels=labels)[0]
         result['prompt'] = prompt + ''.join(text_context)

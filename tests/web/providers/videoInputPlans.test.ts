@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { displayedInputs, editInputs, supportedInputs, needsCompiler, recommendVideo, videoInputIssue } from "../../../apps/web/src/features/providers/videoInputPlans.ts";
+import { displayedInputs, editInputs, supportedInputs, needsCompiler, recommendVideo, saveOptions, videoInputIssue } from "../../../apps/web/src/features/providers/videoInputPlans.ts";
 import type { ModelConfig, VideoAdapter } from "../../../apps/web/src/backend/rules.ts";
 
 test("the basic fallback is editable without guessing a reference format", () => {
@@ -27,6 +27,25 @@ test("changing formats keeps the input draft until the user resolves conflicts",
   const restored = editInputs("custom", basic.videoInputs!, basic.videoInputs!.modes, "omni_references");
   assert.equal(videoInputIssue(restored.videoInputs?.modes, restored.videoAdapter), undefined);
   assert.deepEqual(restored.videoInputs?.modes, ["image", "video"]);
+});
+
+test("rechecking an alias keeps its resolved format while manual changes replace it", () => {
+  for (const format of ["magi2", "omni_references", "minimax_h3", "fasth3", "h3"] as const) {
+    const checked = recommendVideo("alias", { image: true }, "auto", format);
+    assert.equal(checked.videoInputs.interface, "auto");
+    assert.equal(checked.videoInputs.resolvedFormat, format);
+    assert.equal(checked.videoAdapter, format);
+    assert.deepEqual(saveOptions(checked), { videoInputs: checked.videoInputs });
+    const edited = editInputs("alias", checked.videoInputs, ["image", "text"]);
+    assert.equal(edited.videoInputs?.resolvedFormat, format);
+    const switched = editInputs("alias", checked.videoInputs, ["text"], "standard");
+    assert.equal(switched.videoInputs?.resolvedFormat, "standard");
+  }
+  const unknown = recommendVideo("unknown", { image: true });
+  assert.equal(unknown.videoInputs.resolvedFormat, undefined);
+  assert.equal(needsCompiler(unknown), true);
+  assert.equal(recommendVideo("magi2", {}, "auto", "standard").videoInputs.resolvedFormat, "standard");
+  assert.equal(needsCompiler(recommendVideo("alias", { image: true }, "auto", "standard")), true);
 });
 
 test("MAGI-2 is an exact preset and declared inputs take precedence", () => {
@@ -89,6 +108,7 @@ test("legacy modes follow the saved profile without changing save options", () =
     assert.equal(modes.includes("first"), !["fasth3", "fasth3_dual"].includes(adapter));
     assert.equal(modes.includes("video"), !["standard", "minimax_h3"].includes(adapter));
     assert.deepEqual(options, {videoAdapter:adapter});
+    assert.deepEqual(saveOptions(options), options);
     assert.equal(displayedInputs({...options,videoInputs:null},saved),null);
   }
 });
